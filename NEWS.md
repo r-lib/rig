@@ -209,6 +209,9 @@
 * rig's code in the system `Rprofile` now avoid creating a directory
   called `'NULL'` on Windows during `R CMD check`.
 
+* A new `--sandbox` flag can be used to opt-in to building source packages
+  in a lightweight filesystem sandbox on Linux.
+
 # rig 0.11.1
 
 * New `rig proj sync --check` option to check that the project
