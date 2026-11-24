@@ -13,3 +13,7 @@ src/data/rvenv-shim/*.tar.gz binary
 # The ALLPACKAGES test fixture is embedded with include_str! and records are
 # split on "\n\n", so a CRLF checkout on Windows breaks the parser tests.
 tests/fixtures/allpackages/** text eol=lf
+
+# The connect import tests compare the generated rproject.toml byte for byte
+# with these golden files, so a CRLF checkout on Windows fails them.
+tests/fixtures/connect/** text eol=lf
