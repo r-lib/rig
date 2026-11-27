@@ -101,13 +101,20 @@ pub fn repos_for(
 
         RepoType::RUniverse => vec![PkgRepo::Cranlike(CranlikeRepo::r_universe(name, url))],
 
-        // A live PPM Git repository: the PPM API has every version of its
-        // packages, not only the current ones in `PACKAGES`.
-        RepoType::PpmGit if extend && repo.snapshot.as_deref().is_none_or(|s| s == "latest") => {
+        // A live PPM Git or local repository: the PPM API has every version
+        // of its packages, not only the current ones in `PACKAGES`.
+        RepoType::PpmGit | RepoType::PpmLocal
+            if extend && repo.snapshot.as_deref().is_none_or(|s| s == "latest") =>
+        {
             match (&repo.ppm_base, &repo.ppm_repo) {
-                (Some(base), Some(ppm_repo)) => vec![PkgRepo::Cranlike(CranlikeRepo::ppm_git(
-                    name, url, base, ppm_repo,
-                ))],
+                (Some(base), Some(ppm_repo)) => {
+                    let api = if repo.repo_type == RepoType::PpmLocal {
+                        CranlikeRepo::ppm_local
+                    } else {
+                        CranlikeRepo::ppm_git
+                    };
+                    vec![PkgRepo::Cranlike(api(name, url, base, ppm_repo))]
+                }
                 _ => cranlike(),
             }
         }
@@ -135,6 +142,7 @@ pub fn repos_for(
         | RepoType::Bioc
         | RepoType::PpmOther
         | RepoType::PpmGit
+        | RepoType::PpmLocal
         | RepoType::PpmSnapshot
         | RepoType::CranLike => cranlike(),
     }
@@ -446,6 +454,39 @@ mod tests {
             assert_eq!(
                 repos_for("x", &d, true, None),
                 vec![cranlike("x", "https://x.org/repo")]
+            );
+        }
+    }
+
+    #[test]
+    fn test_ppm_api_repos() {
+        for (rtype, kind) in [(RepoType::PpmGit, "git"), (RepoType::PpmLocal, "local")] {
+            let mut d = detected("http://localhost:4242/local/latest", rtype);
+            d.ppm_base = Some("http://localhost:4242".to_string());
+            d.ppm_repo = Some("local".to_string());
+            d.snapshot = Some("latest".to_string());
+            match repos_for("local", &d, true, None).as_slice() {
+                [PkgRepo::Cranlike(r)] => {
+                    assert_eq!(r.url, "http://localhost:4242/local/latest");
+                    assert_eq!(r.protocol, CranlikeProtocol::PpmApi);
+                    let ppm = r.ppm.as_ref().unwrap();
+                    assert_eq!(ppm.base, "http://localhost:4242");
+                    assert_eq!(ppm.repo, "local");
+                    assert_eq!(ppm.kind, kind);
+                }
+                other => panic!("{:?}", other),
+            }
+
+            // A dated snapshot, or no extended metadata, is plain.
+            let mut snap = d.clone();
+            snap.snapshot = Some("2026-11-27".to_string());
+            assert_eq!(
+                repos_for("local", &snap, true, None),
+                vec![cranlike("local", "http://localhost:4242/local/latest")]
+            );
+            assert_eq!(
+                repos_for("local", &d, false, None),
+                vec![cranlike("local", "http://localhost:4242/local/latest")]
             );
         }
     }

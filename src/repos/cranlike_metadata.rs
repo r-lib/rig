@@ -178,7 +178,7 @@ lazy_static::lazy_static! {
     static ref ANNOUNCED_REPOS: std::sync::Mutex<std::collections::HashSet<String>> =
         std::sync::Mutex::new(std::collections::HashSet::new());
 
-    /// Held while updating the history of a Package Manager Git repository,
+    /// Held while updating the history of a Package Manager Git or local repository,
     /// so that the solves of several targets do not ask the API about the
     /// same versions at the same time.
     static ref PPM_GIT_HISTORY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -298,13 +298,13 @@ fn index_versions(
     Ok(out)
 }
 
-/// Ensure the history of a Package Manager Git repository is in the
+/// Ensure the history of a Package Manager Git or local repository is in the
 /// database: every version of every package in its `PACKAGES` index, see
 /// [`crate::repos::ppm_git`]. Call it after [`ensure_cranlike_index`]
 /// refreshed the index. A no-op for other repositories.
 ///
 /// The history is stored under [`ppm_git_history_key`], and it is never
-/// refreshed, only added to: a version of a Git repository never changes.
+/// refreshed, only added to: a version of a Git or local repository never changes.
 /// rig only asks the API about a package if its current version is not in
 /// the history yet. The current version is stored last, after the older
 /// ones, so if a request fails, rig asks again next time.
@@ -387,7 +387,7 @@ pub(crate) fn ppm_git_history_rows(
 }
 
 /// The download URLs of every version in the history of the Package Manager
-/// Git repository `repo`, from the cache.
+/// Git or local repository `repo`, from the cache.
 pub(crate) fn ppm_git_history_urls(
     conn: &Connection,
     repo: &CranlikeRepo,
@@ -642,7 +642,7 @@ fn source_index_key(repo: &PkgRepo) -> String {
 /// repositories.
 pub(crate) fn ppm_git_history_key(repo: &PkgRepo) -> Option<String> {
     match repo {
-        PkgRepo::Cranlike(c) if c.protocol == CranlikeProtocol::PpmGit && c.ppm.is_some() => {
+        PkgRepo::Cranlike(c) if c.protocol == CranlikeProtocol::PpmApi && c.ppm.is_some() => {
             Some(cranlike_key(c, "ppm-git-history"))
         }
         _ => None,
@@ -664,7 +664,7 @@ pub struct DbSourcePackageLoader {
     /// repo ids of the indices to search, with the position of the
     /// repository they belong to in [`DbSourcePackageLoader::repos`], and
     /// whether the index is the fallback of the repository: the `PACKAGES`
-    /// file of a Package Manager Git repository, whose versions are also in
+    /// file of a Package Manager Git or local repository, whose versions are also in
     /// its history, with better URLs.
     repo_ids: Vec<(i64, usize, bool)>,
     /// For each repository in [`DbSourcePackageLoader::repos`], the URL of
@@ -907,7 +907,7 @@ impl PackageVersionLoader for DbSourcePackageLoader {
             ))
         })?;
         let rows = rows.collect::<Result<Vec<_>, _>>()?;
-        // The versions in the history of a Package Manager Git repository,
+        // The versions in the history of a Package Manager Git or local repository,
         // by repository. Its `PACKAGES` file is only a fallback for these,
         // even if the history version is hidden, e.g. by `--exclude-newer`.
         let in_history: std::collections::HashSet<(usize, String)> = rows

@@ -62,14 +62,14 @@ impl fmt::Display for RepoId {
 
 /// How rig talks to a CRAN-like repository. All read the `PACKAGES` files;
 /// r-universe also has an API with the git commit of each package, and a
-/// Package Manager Git repository has an API with every version ever
-/// built, see [`crate::repos::ppm_git`].
+/// Package Manager Git or local repository has an API with every version
+/// ever added, see [`crate::repos::ppm_git`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CranlikeProtocol {
     #[default]
     Cran,
     RUniverse,
-    PpmGit,
+    PpmApi,
 }
 
 /// A repository of a Package Manager instance.
@@ -79,6 +79,9 @@ pub struct PpmRepoRef {
     pub base: String,
     /// The name of the repository.
     pub repo: String,
+    /// The kind of its sources, `git` or `local`. The PPM source of a
+    /// package version is `<kind>::<source name>`.
+    pub kind: &'static str,
 }
 
 /// A plain CRAN-like repository.
@@ -88,7 +91,7 @@ pub struct CranlikeRepo {
     /// Without a trailing `/`.
     pub url: String,
     pub protocol: CranlikeProtocol,
-    /// For [`CranlikeProtocol::PpmGit`], the Package Manager repository.
+    /// For [`CranlikeProtocol::PpmApi`], the Package Manager repository.
     pub ppm: Option<PpmRepoRef>,
 }
 
@@ -116,11 +119,22 @@ impl CranlikeRepo {
     /// A Package Manager repository whose sources are all Git: repository
     /// `repo` of the instance at `base`.
     pub fn ppm_git(name: &str, url: &str, base: &str, repo: &str) -> CranlikeRepo {
+        CranlikeRepo::ppm_api(name, url, base, repo, "git")
+    }
+
+    /// A Package Manager repository whose sources are local, possibly with
+    /// Git sources: repository `repo` of the instance at `base`.
+    pub fn ppm_local(name: &str, url: &str, base: &str, repo: &str) -> CranlikeRepo {
+        CranlikeRepo::ppm_api(name, url, base, repo, "local")
+    }
+
+    fn ppm_api(name: &str, url: &str, base: &str, repo: &str, kind: &'static str) -> CranlikeRepo {
         CranlikeRepo {
-            protocol: CranlikeProtocol::PpmGit,
+            protocol: CranlikeProtocol::PpmApi,
             ppm: Some(PpmRepoRef {
                 base: base.trim_end_matches('/').to_string(),
                 repo: repo.to_string(),
+                kind,
             }),
             ..CranlikeRepo::new(name, url)
         }

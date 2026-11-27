@@ -22,12 +22,13 @@ std::include!("help-generated.in");
 // Accepted values of `--pak-version`. "rc" is deprecated: it is the same as
 // "stable" now, so we still accept it, but do not advertise it in the help.
 /// The repository types, see `RepoType` in `src/repos/detect.rs`.
-pub const REPO_TYPES: [&str; 11] = [
+pub const REPO_TYPES: [&str; 12] = [
     "cran",
     "ppm-cran",
     "ppm-bioc",
     "ppm-other",
     "ppm-git",
+    "ppm-local",
     "ppm-snapshot",
     "ppm",
     "bioc",

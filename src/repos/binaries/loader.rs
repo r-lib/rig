@@ -301,8 +301,8 @@ impl BinaryIndexLoader for CranlikeBinaryLoader {
 /// transaction.
 const PPM_GIT_BINARY_TTL_HOURS: f64 = 7.0 * 24.0;
 
-/// A [`BinaryIndexLoader`] for Package Manager Git repositories, for every
-/// version of their packages, see [`crate::repos::ppm_git`].
+/// A [`BinaryIndexLoader`] for Package Manager Git and local repositories,
+/// for every version of their packages, see [`crate::repos::ppm_git`].
 ///
 /// A version's binaries are in the snapshot of the transaction that added
 /// the version:
@@ -328,13 +328,14 @@ pub struct PpmGitBinaryLoader {
 }
 
 impl PpmGitBinaryLoader {
-    /// A loader for the Package Manager Git repositories among `repos`.
+    /// A loader for the Package Manager Git and local repositories among
+    /// `repos`.
     /// Their histories must already be in the cache, see
     /// [`crate::repos::cranlike_metadata::ensure_repos_fresh`].
     pub fn new_for(target: BinaryTarget, repos: &[CranlikeRepo]) -> Self {
         let repos: Vec<(CranlikeRepo, PpmRepoRef)> = repos
             .iter()
-            .filter(|r| r.protocol == CranlikeProtocol::PpmGit)
+            .filter(|r| r.protocol == CranlikeProtocol::PpmApi)
             .filter_map(|r| r.ppm.clone().map(|p| (r.clone(), p)))
             .collect();
         let conn = open_metadata_db()

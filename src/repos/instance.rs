@@ -87,6 +87,20 @@ impl InstanceRepo {
         })
     }
 
+    /// The type of a repository without extended metadata that rig reads
+    /// through the PPM API: all Git sources, or local sources, possibly
+    /// with Git sources. `None` for other repositories.
+    fn api_repo_type(&self) -> Option<RepoType> {
+        let types = self.source_types()?;
+        if types.is_empty() || !types.iter().all(|t| *t == "git" || *t == "local") {
+            None
+        } else if types.contains("local") {
+            Some(RepoType::PpmLocal)
+        } else {
+            Some(RepoType::PpmGit)
+        }
+    }
+
     /// The single source type of the repository, if it has exactly one
     /// kind of source.
     fn single_source_type(&self) -> Option<&str> {
@@ -337,8 +351,7 @@ pub fn instance_group(addr: &str, info: &InstanceInfo) -> Repository {
             Some("cran") => (Some(PPM_METADATA_URL.to_string()), RepoType::PpmCran),
             // Not filtered to the curated packages yet.
             Some("curated-cran") => (Some(PPM_METADATA_URL.to_string()), RepoType::PpmOther),
-            Some("git") => (None, RepoType::PpmGit),
-            _ => (None, RepoType::PpmOther),
+            _ => (None, repo.api_repo_type().unwrap_or(RepoType::PpmOther)),
         };
         let spec = EntrySpec {
             addr,
@@ -429,10 +442,8 @@ pub fn project_repositories(addr: &str, info: &InstanceInfo) -> Vec<crate::rproj
             RepoType::PpmBioc
         } else if repo.single_source_type() == Some("cran") {
             RepoType::PpmCran
-        } else if repo.single_source_type() == Some("git") {
-            RepoType::PpmGit
         } else {
-            RepoType::PpmOther
+            repo.api_repo_type().unwrap_or(RepoType::PpmOther)
         };
         ProjRepository {
             repo_type: Some(repo_type),
@@ -561,7 +572,7 @@ mod tests {
                 want("curated-bioc", "curated-bioc", RepoType::PpmBioc),
                 want("curated-cran", "curated-cran", RepoType::PpmOther),
                 want("git", "git", RepoType::PpmGit),
-                want("local", "local", RepoType::PpmOther),
+                want("local", "local", RepoType::PpmLocal),
                 want("bioc", "bioconductor", RepoType::PpmBioc),
                 want("cran", "all", RepoType::PpmOther),
             ]

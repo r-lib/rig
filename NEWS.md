@@ -53,7 +53,9 @@
   and their binary packages come from the Package Manager API, and rig
   caches them for good. `rproj.lock` records the files of a version in the
   snapshot that added it, so `rig proj sync` still works after newer
-  commits.
+  commits. The same is true for repositories with local sources, possibly
+  together with Git sources (new repository type `ppm-local`), so older
+  uploads stay available.
 
 * `rig ppm` has new subcommands to query a Posit Package Manager instance:
   `repos`, `snapshots`, `sources`, `transactions` and `whoami`. The new

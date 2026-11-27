@@ -1,8 +1,10 @@
-//! Every version of the packages of a Package Manager Git repository.
+//! Every version of the packages of a Package Manager Git or local
+//! repository.
 //!
 //! A Package Manager repository whose sources are all Git builds a new
-//! version of a package for every new commit, and its `PACKAGES` file only
-//! lists the latest one. Package Manager keeps the older ones, and its API
+//! version of a package for every new commit, and a local source gets a new
+//! version with every upload. Their `PACKAGES` file only lists the latest
+//! one. Package Manager keeps the older ones, and its API
 //! has them:
 //!
 //! * `__api__/repos/<repo>/packages/<package>` is the current version, with
@@ -48,7 +50,7 @@ pub(crate) struct ApiRecord {
     /// The sha256 of the source package.
     #[serde(default)]
     pub checksum: String,
-    /// The name of the Git source, e.g. `github`.
+    /// The name of the source, e.g. `github`.
     pub source: Option<String>,
     /// When the version was added, e.g. `2026-11-21T11:32:22.521005Z`.
     pub occurred: Option<String>,
@@ -140,7 +142,7 @@ impl ApiRecord {
             .source
             .as_deref()
             .filter(|s| !s.is_empty())
-            .map(|s| format!("git::{}", s));
+            .map(|s| format!("{}::{}", ppm.kind, s));
         Ok(pkg)
     }
 }
@@ -322,6 +324,7 @@ mod tests {
         PpmRepoRef {
             base: "http://localhost:4242".to_string(),
             repo: "git".to_string(),
+            kind: "git",
         }
     }
 
@@ -351,6 +354,28 @@ mod tests {
             transaction_of(&ppm(), pkg.download_url.as_deref().unwrap()),
             Some(9)
         );
+    }
+
+    #[test]
+    fn local_record_to_package() {
+        let json = r#"{"name":"crancache","version":"0.0.0.9001",
+            "tran_create":30,"checksum":"2fbb52","source":"local-src",
+            "occurred":"2026-11-27T09:42:26.505214Z",
+            "imports":"callr, curl","needs_compilation":"no"}"#;
+        let rec: ApiRecord = serde_json::from_str(json).unwrap();
+        let ppm = PpmRepoRef {
+            base: "http://localhost:4242".to_string(),
+            repo: "local".to_string(),
+            kind: "local",
+        };
+        let pkg = rec.to_package(&ppm).unwrap();
+        assert_eq!(
+            pkg.download_url.as_deref(),
+            Some("http://localhost:4242/local/30/src/contrib/crancache_0.0.0.9001.tar.gz")
+        );
+        assert_eq!(pkg.sha256sum.as_deref(), Some("2fbb52"));
+        assert_eq!(pkg.ppm_source.as_deref(), Some("local::local-src"));
+        assert!(!crate::dcf::is_cran_source(pkg.ppm_source.as_deref()));
     }
 
     #[test]
@@ -440,6 +465,7 @@ mod tests {
         let ppm = PpmRepoRef {
             base: server.uri(),
             repo: "git".to_string(),
+            kind: "git",
         };
         let wanted = vec![
             Wanted {

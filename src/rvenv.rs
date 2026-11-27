@@ -187,7 +187,13 @@ fn instance_repo_url(repo: &LockRepository) -> Option<&str> {
     use crate::repos::detect::RepoType;
     let ppm = matches!(
         repo.repo_type,
-        Some(RepoType::PpmCran | RepoType::PpmBioc | RepoType::PpmOther | RepoType::PpmGit)
+        Some(
+            RepoType::PpmCran
+                | RepoType::PpmBioc
+                | RepoType::PpmOther
+                | RepoType::PpmGit
+                | RepoType::PpmLocal
+        )
     );
     repo.url.as_deref().filter(|_| ppm)
 }

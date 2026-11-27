@@ -51,6 +51,8 @@ pub enum RepoType {
     PpmOther,
     /// A PPM repository whose sources are all Git.
     PpmGit,
+    /// A PPM repository whose sources are all local, or local and Git.
+    PpmLocal,
     PpmSnapshot,
     Ppm,
     Bioc,
@@ -67,6 +69,7 @@ impl RepoType {
             RepoType::PpmBioc => "ppm-bioc",
             RepoType::PpmOther => "ppm-other",
             RepoType::PpmGit => "ppm-git",
+            RepoType::PpmLocal => "ppm-local",
             RepoType::PpmSnapshot => "ppm-snapshot",
             RepoType::Ppm => "ppm",
             RepoType::Bioc => "bioc",
@@ -76,12 +79,13 @@ impl RepoType {
         }
     }
 
-    pub const ALL: [RepoType; 11] = [
+    pub const ALL: [RepoType; 12] = [
         RepoType::Cran,
         RepoType::PpmCran,
         RepoType::PpmBioc,
         RepoType::PpmOther,
         RepoType::PpmGit,
+        RepoType::PpmLocal,
         RepoType::PpmSnapshot,
         RepoType::Ppm,
         RepoType::Bioc,
@@ -525,10 +529,19 @@ struct PpmSource {
 const PPM_SOURCE_CRAN: i64 = 1;
 const PPM_SOURCE_BIOC: i64 = 7;
 const PPM_SOURCE_GIT: i64 = 3;
+const PPM_SOURCE_LOCAL: i64 = 0;
 
 /// `sources` is not empty and every source is of type `stype`.
 fn all_of(sources: &[i64], stype: i64) -> bool {
     !sources.is_empty() && sources.iter().all(|&s| s == stype)
+}
+
+/// `sources` has a local source, and every other source is local or Git.
+fn local_and_git(sources: &[i64]) -> bool {
+    sources.contains(&PPM_SOURCE_LOCAL)
+        && sources
+            .iter()
+            .all(|&s| s == PPM_SOURCE_LOCAL || s == PPM_SOURCE_GIT)
 }
 
 /// What the PPM API said about a PPM URL.
@@ -565,6 +578,7 @@ fn ppm_repo_type(
         Some(src) if own_metadata && src.contains(&PPM_SOURCE_CRAN) => (RepoType::PpmCran, false),
         Some(src) if all_of(src, PPM_SOURCE_BIOC) => (RepoType::PpmBioc, false),
         Some(src) if all_of(src, PPM_SOURCE_GIT) => (RepoType::PpmGit, false),
+        Some(src) if local_and_git(src) => (RepoType::PpmLocal, false),
         Some(_) => (RepoType::PpmOther, false),
         None if is_bioc => (RepoType::PpmBioc, true),
         None if name == "cran" => (RepoType::PpmCran, true),
@@ -697,6 +711,7 @@ pub(crate) fn describe(url: &str, rtype: RepoType) -> DetectedRepo {
         | RepoType::PpmBioc
         | RepoType::PpmOther
         | RepoType::PpmGit
+        | RepoType::PpmLocal
         | RepoType::PpmSnapshot
         | RepoType::Ppm => {
             let (base, rest) = split_ppm_url(&url, None);
@@ -1192,9 +1207,19 @@ mod tests {
         assert_eq!(d.repo_type, RepoType::PpmGit);
         assert_eq!(d.metadata, None);
 
-        // Git and local sources are neither.
-        let mixed = p3m_api(Some(vec![PPM_SOURCE_GIT, 0]));
+        // Local sources, possibly with Git sources, make a local
+        // repository.
+        let local = p3m_api(Some(vec![PPM_SOURCE_LOCAL]));
+        let d = classify_ppm("https://p3m.dev/all/latest", &local).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmLocal);
+        assert_eq!(d.metadata, None);
+        let mixed = p3m_api(Some(vec![PPM_SOURCE_GIT, PPM_SOURCE_LOCAL]));
         let d = classify_ppm("https://p3m.dev/all/latest", &mixed).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmLocal);
+
+        // But not with other sources.
+        let other = p3m_api(Some(vec![PPM_SOURCE_LOCAL, 2]));
+        let d = classify_ppm("https://p3m.dev/all/latest", &other).unwrap();
         assert_eq!(d.repo_type, RepoType::PpmOther);
 
         // And the same for the repositories of a PPM root.

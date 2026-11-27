@@ -2465,12 +2465,12 @@ pub(crate) fn sc_proj_solve_deps(
     // solver can backtrack over. Their P3M indices are fetched lazily too, one
     // request per package the solve visits. CRAN-like repositories have one
     // binary index each.
-    // A Package Manager Git repository has its own loader, for the binaries
+    // A Package Manager Git or local repository has its own loader, for the binaries
     // in the snapshots of its versions, instead of the `latest` ones.
     let (ppm_git, plain): (Vec<CranlikeRepo>, Vec<CranlikeRepo>) = cranlike
         .iter()
         .cloned()
-        .partition(|r| r.protocol == CranlikeProtocol::PpmGit && r.ppm.is_some());
+        .partition(|r| r.protocol == CranlikeProtocol::PpmApi && r.ppm.is_some());
     let binaries: Option<Box<dyn BinaryIndexLoader>> = target.map(|t| {
         let p3m = Box::new(P3mBinaryLoader::new_for(t.clone(), &feeds));
         if cranlike.is_empty() {
