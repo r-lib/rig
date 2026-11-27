@@ -24,11 +24,11 @@ use crate::dcf::{Package, RDepType, RPackageVersion};
 use crate::output::OUTPUT;
 use crate::proj::BASE_PKGS;
 use crate::repos::cranlike_metadata::{self, ArchivedPackage};
-use crate::repos::detect::{DetectedRepo, RepoType};
+use crate::repos::detect::{describe, DetectedRepo, RepoType};
 use crate::repos::feed::{BiocSetting, CranlikeRepo, MetadataFeed, PkgRepo, RepoId};
 use crate::repos::get_repos_config;
 use crate::repos::interpret_repos_args::ReposSetupArgs;
-use crate::repos::protocol::repos_for;
+use crate::repos::protocol::{repos_for, with_ppm_files};
 use crate::repos::repo_types::resolve_repo;
 use crate::repos::{
     configured_repos, interpret_pkg_repos_args, repos_with_setup, resolve_bioc_vars, PkgReposArgs,
@@ -273,7 +273,8 @@ fn repos_from_entries(
             .metadata
             .as_deref()
             .filter(|_| extend)
-            .and_then(|m| MetadataFeed::from_metadata_url(m, bioc_version));
+            .and_then(|m| MetadataFeed::from_metadata_url(m, bioc_version))
+            .map(|feed| ppm_entry_files(feed, url, setting.repo_type));
         let repos = match feed {
             Some(feed) => vec![PkgRepo::Extended(feed)],
             None => {
@@ -293,6 +294,19 @@ fn repos_from_entries(
         }
     }
     out
+}
+
+// `feed`, the extended metadata of the entry at `url`, with its package files
+// downloaded from that repository, if it is a repository of a private
+// Package Manager instance, see [`with_ppm_files`]. Otherwise they would come
+// from p3m.dev.
+fn ppm_entry_files(feed: MetadataFeed, url: &str, repo_type: Option<RepoType>) -> MetadataFeed {
+    match repo_type {
+        Some(t @ (RepoType::PpmCran | RepoType::PpmBioc | RepoType::PpmOther)) => {
+            with_ppm_files(feed, &describe(url, t))
+        }
+        _ => feed,
+    }
 }
 
 // Whether two repositories are the same feed, or have the same URL.
@@ -1039,6 +1053,49 @@ mod tests {
                 // P3M, and CRAN, which is the same feed.
                 PkgRepo::Extended(MetadataFeed::cran()),
                 PkgRepo::Cranlike(CranlikeRepo::new("acme", "https://cran.acme.com")),
+            ]
+        );
+    }
+
+    #[test]
+    fn private_ppm_entries_download_from_the_instance() {
+        let setting = |metadata: &str, rtype: RepoType| RepoSettings {
+            metadata: Some(metadata.to_string()),
+            repo_type: Some(rtype),
+            extend: None,
+        };
+        let settings = HashMap::from([
+            (
+                "curated-cran".to_string(),
+                setting("https://ppm.r-pkg.org/v1", RepoType::PpmOther),
+            ),
+            (
+                "biocsoft".to_string(),
+                setting("https://ppm-bioc.r-pkg.org/v1/%v", RepoType::PpmBioc),
+            ),
+        ]);
+        let repos = repos_from_entries(
+            &entries(&[
+                ("curated-cran", "https://ppm.acme.com/curated-cran/latest"),
+                (
+                    "BioCsoft",
+                    "https://ppm.acme.com/bioconductor/latest/packages/3.22/bioc",
+                ),
+            ]),
+            &settings,
+            true,
+            Some("3.22"),
+            &no_detect,
+        );
+        assert_eq!(
+            repos,
+            vec![
+                PkgRepo::Extended(
+                    MetadataFeed::cran().with_files("https://ppm.acme.com/curated-cran")
+                ),
+                PkgRepo::Extended(
+                    MetadataFeed::bioc("3.22").with_files("https://ppm.acme.com/bioconductor")
+                ),
             ]
         );
     }

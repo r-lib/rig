@@ -134,7 +134,7 @@ pub fn repos_for(
 /// `p3m.dev/bioconductor`, and a full CRAN or Bioconductor repository of
 /// Package Manager serves the same paths. For the public instance the files
 /// come from `p3m.dev`, see [`MetadataFeed::files`].
-fn with_ppm_files(feed: MetadataFeed, repo: &DetectedRepo) -> MetadataFeed {
+pub(crate) fn with_ppm_files(feed: MetadataFeed, repo: &DetectedRepo) -> MetadataFeed {
     let (Some(base), Some(name)) = (&repo.ppm_base, &repo.ppm_repo) else {
         return feed;
     };
