@@ -337,6 +337,7 @@ pub fn instance_group(addr: &str, info: &InstanceInfo) -> Repository {
             Some("cran") => (Some(PPM_METADATA_URL.to_string()), RepoType::PpmCran),
             // Not filtered to the curated packages yet.
             Some("curated-cran") => (Some(PPM_METADATA_URL.to_string()), RepoType::PpmOther),
+            Some("git") => (None, RepoType::PpmGit),
             _ => (None, RepoType::PpmOther),
         };
         let spec = EntrySpec {
@@ -428,6 +429,8 @@ pub fn project_repositories(addr: &str, info: &InstanceInfo) -> Vec<crate::rproj
             RepoType::PpmBioc
         } else if repo.single_source_type() == Some("cran") {
             RepoType::PpmCran
+        } else if repo.single_source_type() == Some("git") {
+            RepoType::PpmGit
         } else {
             RepoType::PpmOther
         };
@@ -520,6 +523,7 @@ mod tests {
                     vec![src("curated-bioc", Some("3.23"))],
                 ),
                 repo("curated-cran", "R", vec![src("curated-cran", None)]),
+                repo("git", "R", vec![src("git", None)]),
                 repo("local", "R", vec![src("local", None)]),
             ],
             linux_targets: Some(vec!["noble".to_string(), "manylinux_2_28".to_string()]),
@@ -556,6 +560,7 @@ mod tests {
                 want("ppm-cran", "cran", RepoType::PpmCran),
                 want("curated-bioc", "curated-bioc", RepoType::PpmBioc),
                 want("curated-cran", "curated-cran", RepoType::PpmOther),
+                want("git", "git", RepoType::PpmGit),
                 want("local", "local", RepoType::PpmOther),
                 want("bioc", "bioconductor", RepoType::PpmBioc),
                 want("cran", "all", RepoType::PpmOther),
@@ -571,7 +576,7 @@ mod tests {
         let n = names(&g);
         assert_eq!(
             &n[..4],
-            &["CRAN", "cran", "curated-cran", "local"].map(String::from)
+            &["CRAN", "cran", "curated-cran", "git"].map(String::from)
         );
         // `all` has a CRAN source among others, and it is the first one.
         assert!(g

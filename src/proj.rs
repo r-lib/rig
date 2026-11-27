@@ -43,11 +43,13 @@ use crate::platform::{
 };
 use crate::proj_repos::ProjRepos;
 use crate::repos::binaries::loader::{
-    BinaryTarget, ChainedBinaryLoader, CranlikeBinaryLoader, P3mBinaryLoader,
+    BinaryTarget, ChainedBinaryLoader, CranlikeBinaryLoader, P3mBinaryLoader, PpmGitBinaryLoader,
 };
 use crate::repos::binaries::{PpmStatus, MANYLINUX};
 use crate::repos::cranlike_metadata::{ensure_repos_fresh, minor_r_version};
-use crate::repos::feed::{BiocSetting, CranlikeProtocol, PkgRepo, RepoFilter, RepoId};
+use crate::repos::feed::{
+    BiocSetting, CranlikeProtocol, CranlikeRepo, PkgRepo, RepoFilter, RepoId,
+};
 use crate::repos::interpret_repos_args::{interpret_pkg_repos_args, PkgReposArgs};
 use crate::repos::r_universe::{lookup_remotes, url_sha256, RemoteRequest};
 use crate::repos::*;
@@ -2463,15 +2465,23 @@ pub(crate) fn sc_proj_solve_deps(
     // solver can backtrack over. Their P3M indices are fetched lazily too, one
     // request per package the solve visits. CRAN-like repositories have one
     // binary index each.
+    // A Package Manager Git repository has its own loader, for the binaries
+    // in the snapshots of its versions, instead of the `latest` ones.
+    let (ppm_git, plain): (Vec<CranlikeRepo>, Vec<CranlikeRepo>) = cranlike
+        .iter()
+        .cloned()
+        .partition(|r| r.protocol == CranlikeProtocol::PpmGit && r.ppm.is_some());
     let binaries: Option<Box<dyn BinaryIndexLoader>> = target.map(|t| {
         let p3m = Box::new(P3mBinaryLoader::new_for(t.clone(), &feeds));
         if cranlike.is_empty() {
             p3m as Box<dyn BinaryIndexLoader>
         } else {
-            Box::new(ChainedBinaryLoader::new(vec![
-                p3m,
-                Box::new(CranlikeBinaryLoader::new_for(t, &cranlike)),
-            ]))
+            let mut loaders: Vec<Box<dyn BinaryIndexLoader>> = vec![p3m];
+            if !ppm_git.is_empty() {
+                loaders.push(Box::new(PpmGitBinaryLoader::new_for(t.clone(), &ppm_git)));
+            }
+            loaders.push(Box::new(CranlikeBinaryLoader::new_for(t, &plain)));
+            Box::new(ChainedBinaryLoader::new(loaders))
         }
     });
     let reg: RPackageRegistry = RPackageRegistry::with_loaders(Box::new(loader), binaries)

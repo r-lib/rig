@@ -116,6 +116,9 @@ type = "cran"
   and other sources, e.g. GitHub, is a CRAN repository (`ppm-cran`) if it
   serves its own package history. `rproj.lock` records the name of the
   repository for its packages that do not come from CRAN.
+* A Posit Package Manager repository whose sources are all Git
+  repositories (`ppm-git`). rig uses the PPM API to learn about all package
+  version and binaries in PPM Git repositories.
 * An r-universe (`r-universe`). rig reads its `PACKAGES` files, and records
   the git commit of each package in `rproj.lock`, from the r-universe API.
   r-universe replaces the files of a package when its git repository

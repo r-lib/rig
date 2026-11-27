@@ -249,6 +249,7 @@ impl ProjRepos {
             .map(|r| match r {
                 PkgRepo::Cranlike(c) if c.name != repo.name => PkgRepo::Cranlike(CranlikeRepo {
                     protocol: c.protocol,
+                    ppm: c.ppm.clone(),
                     ..CranlikeRepo::new(&format!("{}-{}", repo.name, c.name), &c.url)
                 }),
                 r => r,

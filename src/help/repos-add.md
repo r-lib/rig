@@ -30,7 +30,7 @@ full history of CRAN, so older versions are available, too, and downloads
 source packages from the mirror first. `--no-extend` turns this off, and rig
 only reads the `PACKAGES` files of the mirror. Use `--type` to give the type
 yourself, e.g. if rig cannot reach the server now. The types are `cran`,
-`ppm-cran`, `ppm-bioc`, `ppm-other`, `ppm-snapshot`, `ppm`, `bioc`,
+`ppm-cran`, `ppm-bioc`, `ppm-other`, `ppm-git`, `ppm-snapshot`, `ppm`, `bioc`,
 `extended`, `r-universe` and `cran-like`. See ["Repositories" in `rig proj
 lock --help`](proj.qmd#repositories) for what each type means.
 

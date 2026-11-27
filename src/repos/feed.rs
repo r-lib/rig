@@ -60,13 +60,25 @@ impl fmt::Display for RepoId {
     }
 }
 
-/// How rig talks to a CRAN-like repository. Both read the `PACKAGES` files;
-/// r-universe also has an API with the git commit of each package.
+/// How rig talks to a CRAN-like repository. All read the `PACKAGES` files;
+/// r-universe also has an API with the git commit of each package, and a
+/// Package Manager Git repository has an API with every version ever
+/// built, see [`crate::repos::ppm_git`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CranlikeProtocol {
     #[default]
     Cran,
     RUniverse,
+    PpmGit,
+}
+
+/// A repository of a Package Manager instance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PpmRepoRef {
+    /// The root of the instance, without a trailing `/`.
+    pub base: String,
+    /// The name of the repository.
+    pub repo: String,
 }
 
 /// A plain CRAN-like repository.
@@ -76,6 +88,8 @@ pub struct CranlikeRepo {
     /// Without a trailing `/`.
     pub url: String,
     pub protocol: CranlikeProtocol,
+    /// For [`CranlikeProtocol::PpmGit`], the Package Manager repository.
+    pub ppm: Option<PpmRepoRef>,
 }
 
 impl CranlikeRepo {
@@ -87,6 +101,7 @@ impl CranlikeRepo {
             name: name.to_string(),
             url: url.trim_end_matches('/').to_string(),
             protocol: CranlikeProtocol::Cran,
+            ppm: None,
         }
     }
 
@@ -94,6 +109,19 @@ impl CranlikeRepo {
     pub fn r_universe(name: &str, url: &str) -> CranlikeRepo {
         CranlikeRepo {
             protocol: CranlikeProtocol::RUniverse,
+            ..CranlikeRepo::new(name, url)
+        }
+    }
+
+    /// A Package Manager repository whose sources are all Git: repository
+    /// `repo` of the instance at `base`.
+    pub fn ppm_git(name: &str, url: &str, base: &str, repo: &str) -> CranlikeRepo {
+        CranlikeRepo {
+            protocol: CranlikeProtocol::PpmGit,
+            ppm: Some(PpmRepoRef {
+                base: base.trim_end_matches('/').to_string(),
+                repo: repo.to_string(),
+            }),
             ..CranlikeRepo::new(name, url)
         }
     }

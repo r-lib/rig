@@ -101,6 +101,17 @@ pub fn repos_for(
 
         RepoType::RUniverse => vec![PkgRepo::Cranlike(CranlikeRepo::r_universe(name, url))],
 
+        // A live PPM Git repository: the PPM API has every version of its
+        // packages, not only the current ones in `PACKAGES`.
+        RepoType::PpmGit if extend && repo.snapshot.as_deref().is_none_or(|s| s == "latest") => {
+            match (&repo.ppm_base, &repo.ppm_repo) {
+                (Some(base), Some(ppm_repo)) => vec![PkgRepo::Cranlike(CranlikeRepo::ppm_git(
+                    name, url, base, ppm_repo,
+                ))],
+                _ => cranlike(),
+            }
+        }
+
         RepoType::Ppm => repo
             .ppm_repos
             .iter()
@@ -123,6 +134,7 @@ pub fn repos_for(
         | RepoType::PpmBioc
         | RepoType::Bioc
         | RepoType::PpmOther
+        | RepoType::PpmGit
         | RepoType::PpmSnapshot
         | RepoType::CranLike => cranlike(),
     }

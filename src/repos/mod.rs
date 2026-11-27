@@ -26,6 +26,7 @@ mod repos_add;
 use repos_add::sc_repos_add;
 pub mod detect;
 pub mod instance;
+pub mod ppm_git;
 pub mod protocol;
 pub mod r_universe;
 pub mod repo_types;

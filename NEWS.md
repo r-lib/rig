@@ -47,6 +47,14 @@
   vulnerabilities. The lock file records the name of the repository for the
   packages that do not come from CRAN.
 
+* rig now reads every version of the packages of a Posit Package Manager
+  repository whose sources are all Git repositories (new repository type
+  `ppm-git`), not only the latest ones. Older versions, their dependencies
+  and their binary packages come from the Package Manager API, and rig
+  caches them for good. `rproj.lock` records the files of a version in the
+  snapshot that added it, so `rig proj sync` still works after newer
+  commits.
+
 * `rig ppm` has new subcommands to query a Posit Package Manager instance:
   `repos`, `snapshots`, `sources`, `transactions` and `whoami`. The new
   `rig ppm pkg` group has the commands about packages: `list`, `info`,
