@@ -62,6 +62,19 @@ installations, or the ones you set up with `rig repos`: a project only uses
 the repositories in its `rproj.toml`, so it locks the same way on every
 machine.
 
+If you use your own Posit Package Manager instance, set with the
+`PACKAGEMANAGER_ADDRESS` environment variable or the `ppm-address` config key,
+then a project uses all R and Bioconductor repositories of that instance by
+default, instead of the public ones. The first repository with a CRAN or
+curated CRAN source is the built-in `cran` entry, the first Bioconductor
+repository is the built-in `bioc` entry, and the other repositories are added
+under their own names. A repository called `cran` or `bioc` that is not the
+main one is called `ppm-cran` or `ppm-bioc`. `rproj.lock` records the URLs of
+these repositories, so `rig proj sync` installs from the same instance on a
+machine that does not have it configured. `--without-repos` turns off
+repositories for one command, e.g. `rig proj lock
+--without-repos=curated-cran`.
+
 Add a repository with a `[[repository]]` entry:
 
 ```toml

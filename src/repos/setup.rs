@@ -1381,6 +1381,7 @@ mod tests {
 
     #[test]
     fn catalog_p3m_defaults() {
+        crate::proj_repos::use_public_ppm();
         let latest = Some("https://p3m.dev/cran/latest".to_string());
         // P3M only has x86_64 Windows binaries.
         assert_eq!(

@@ -1644,6 +1644,7 @@ mod tests {
     }
 
     fn import_report_with(json: &str, options: &ImportOptions) -> (Rproj, ImportReport) {
+        crate::proj_repos::use_public_ppm();
         let mut manifest = Rproj::minimal("proj");
         let report = apply_lockfile(&mut manifest, &lockfile(json), true, options).unwrap();
         manifest.check_repositories().unwrap();
@@ -1669,6 +1670,7 @@ mod tests {
     }
 
     fn merge_with(manifest: &mut Rproj, json: &str, options: &ImportOptions) {
+        crate::proj_repos::use_public_ppm();
         apply_lockfile(manifest, &lockfile(json), false, options).unwrap();
         manifest.check_repositories().unwrap();
     }
@@ -3540,6 +3542,7 @@ mod tests {
     // repository it would have been pinned to may be turned off.
     #[test]
     fn merging_does_not_pin_to_a_repository_that_is_turned_off() {
+        crate::proj_repos::use_public_ppm();
         let lock = lockfile(&bioc_lock(
             "3.19",
             &[cran()],
@@ -3568,6 +3571,7 @@ mod tests {
 
     #[test]
     fn merging_does_not_pin_a_package_to_two_repositories() {
+        crate::proj_repos::use_public_ppm();
         let mut manifest = Rproj::minimal("proj");
         manifest
             .repository
@@ -3596,6 +3600,7 @@ mod tests {
     // package, e.g. a CRAN mirror, but not from nowhere.
     #[test]
     fn merging_a_cran_package_needs_a_repository_that_serves_it() {
+        crate::proj_repos::use_public_ppm();
         let lock = lockfile(&lock(&[cran()], &[pkg("cli", "3.6.3", "CRAN")]));
         let mut manifest = Rproj::minimal("proj");
         manifest
@@ -3614,6 +3619,7 @@ mod tests {
     // A package that another table of the manifest pins comes from there.
     #[test]
     fn merging_a_cran_package_pinned_elsewhere_does_not_need_cran() {
+        crate::proj_repos::use_public_ppm();
         let mut manifest = Rproj::minimal("proj");
         manifest.repository.extend([
             Repository::disabled(CRAN_REPOSITORY_NAME),

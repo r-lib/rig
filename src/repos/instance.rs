@@ -408,6 +408,81 @@ pub fn instance_group(addr: &str, info: &InstanceInfo) -> Repository {
     }
 }
 
+/// The default repositories of a project with the instance at `addr`, as
+/// `[[repository]]` entries of `rproj.toml`, in order of precedence.
+///
+/// Like [`instance_group`]: the first R repository with a CRAN or curated
+/// CRAN source is the built-in `cran` entry, the first Bioconductor
+/// repository is the built-in `bioc` entry, and the other R and Bioconductor
+/// repositories follow under their own names. A repository named like a
+/// built-in entry, e.g. PPM's `cran` repository if it is not the main one, is
+/// prefixed with `ppm-`. The built-in entries come last, Bioconductor first,
+/// like in [`crate::proj_repos::ProjRepos::new`], so the other repositories
+/// can override their packages.
+pub fn project_repositories(addr: &str, info: &InstanceInfo) -> Vec<crate::rproj::Repository> {
+    use crate::rproj::{Repository as ProjRepository, BIOC_REPOSITORY_NAME, CRAN_REPOSITORY_NAME};
+
+    let addr = addr.trim_end_matches('/');
+    let entry = |name: &str, repo: &InstanceRepo| {
+        let repo_type = if repo.repo_type == "Bioconductor" {
+            RepoType::PpmBioc
+        } else if repo.single_source_type() == Some("cran") {
+            RepoType::PpmCran
+        } else {
+            RepoType::PpmOther
+        };
+        ProjRepository {
+            repo_type: Some(repo_type),
+            ..ProjRepository::at_url(name, &format!("{}/{}/latest", addr, repo.name))
+        }
+    };
+
+    let main_cran = info
+        .repos
+        .iter()
+        .position(|r| r.repo_type == "R" && r.has_cran_source());
+    let main_bioc = info
+        .repos
+        .iter()
+        .position(|r| r.repo_type == "Bioconductor");
+
+    let mut out = vec![];
+    for (i, repo) in info.repos.iter().enumerate() {
+        if Some(i) == main_cran || Some(i) == main_bioc {
+            continue;
+        }
+        if repo.repo_type != "R" && repo.repo_type != "Bioconductor" {
+            continue;
+        }
+        let name = if repo.name.eq_ignore_ascii_case(CRAN_REPOSITORY_NAME)
+            || repo.name.eq_ignore_ascii_case(BIOC_REPOSITORY_NAME)
+        {
+            format!("ppm-{}", repo.name)
+        } else {
+            repo.name.clone()
+        };
+        out.push(entry(&name, repo));
+    }
+    if let Some(i) = main_bioc {
+        out.push(entry(BIOC_REPOSITORY_NAME, &info.repos[i]));
+    }
+    if let Some(i) = main_cran {
+        out.push(entry(CRAN_REPOSITORY_NAME, &info.repos[i]));
+    }
+    out
+}
+
+/// [`project_repositories`] of the configured Package Manager instance,
+/// `None` if it is the public one.
+pub fn configured_project_repositories(
+) -> Result<Option<Vec<crate::rproj::Repository>>, Box<dyn Error>> {
+    if super::binaries::ppm_is_public_instance() {
+        return Ok(None);
+    }
+    let info = load_instance_info()?;
+    Ok(Some(project_repositories(&ppm_url(), &info)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,6 +534,33 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn project_repositories_map_to_cran_bioc_and_the_rest() {
+        let repos = project_repositories("http://localhost:4242/", &info());
+        let got: Vec<(String, String, RepoType)> = repos
+            .iter()
+            .map(|r| (r.name.clone(), r.url.clone().unwrap(), r.repo_type.unwrap()))
+            .collect();
+        let want = |name: &str, repo: &str, t: RepoType| {
+            (
+                name.to_string(),
+                format!("http://localhost:4242/{}/latest", repo),
+                t,
+            )
+        };
+        assert_eq!(
+            got,
+            vec![
+                want("ppm-cran", "cran", RepoType::PpmCran),
+                want("curated-bioc", "curated-bioc", RepoType::PpmBioc),
+                want("curated-cran", "curated-cran", RepoType::PpmOther),
+                want("local", "local", RepoType::PpmOther),
+                want("bioc", "bioconductor", RepoType::PpmBioc),
+                want("cran", "all", RepoType::PpmOther),
+            ]
+        );
     }
 
     #[test]

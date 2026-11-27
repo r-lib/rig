@@ -458,6 +458,7 @@ mod tests {
 
     #[test]
     fn catalog_default_states() {
+        crate::proj_repos::use_public_ppm();
         // The catalog's own verdicts, so that the `Default` column cannot start
         // claiming that a conditional repository is a default everywhere. Only
         // CRAN is: P3M has no URL for aarch64 Windows, and CRAN-archive's is
@@ -555,6 +556,7 @@ mod tests {
 
     #[test]
     fn catalog_names_are_unique_case_insensitively() {
+        crate::proj_repos::use_public_ppm();
         // The case insensitive lookup (and `--with-repos`) would be ambiguous
         // otherwise.
         let config = get_repos_config().unwrap();
