@@ -192,14 +192,30 @@ fn target_versions(args: &ArgMatches) -> Result<Vec<String>, Box<dyn Error>> {
 /// that [`repos_setup`] needs to update, but the current user cannot write.
 /// This is typical for admin mode installations on Linux and Windows. On
 /// macOS admin users can usually update them without `sudo`.
+///
+/// In user mode rig never asks for administrator rights, so it fails
+/// instead, and lists the files the user needs to fix.
 fn escalate_if_needed(vers: &[String], task: &str) -> Result<(), Box<dyn Error>> {
     let unwritable = setup::repos_setup_unwritable(vers)?;
-    if !unwritable.is_empty() {
-        for path in unwritable.iter() {
-            debug!("Cannot write {}", path.display());
-        }
-        escalate(task)?;
+    if unwritable.is_empty() {
+        return Ok(());
     }
+    for path in unwritable.iter() {
+        debug!("Cannot write {}", path.display());
+    }
+    if crate::utils::get_mode()? == crate::utils::Mode::User {
+        let paths: Vec<String> = unwritable
+            .iter()
+            .map(|p| format!("  {}", p.display()))
+            .collect();
+        bail!(
+            "Cannot finish {}, rig cannot write these files or directories:\n{}\n\
+             rig does not use sudo in user mode, fix their permissions and try again.",
+            task,
+            paths.join("\n")
+        );
+    }
+    escalate(task)?;
     Ok(())
 }
 
