@@ -216,7 +216,8 @@ pub fn repos_setup(vers: Option<Vec<String>>, setup: ReposSetupArgs) -> Result<(
         let setup = state.to_args();
 
         debug!("Updating repositories file at {}", repositories);
-        let repos = build_repositories(&orig, &config, &rig_names, &rdata, &setup)?;
+        let (repos, hidden) = build_repositories(&orig, &config, &rig_names, &rdata, &setup)?;
+        warn_hidden_repos(&ver, &hidden);
         write_repositories_file(repos, &repositories)?;
 
         let profile = profile_file(&ver)?;
@@ -290,14 +291,15 @@ fn stored_setup_state(
 // `orig`, with R's own repositories turned on or off, and the selected rig
 // repositories added. The entries of the original file that are rig
 // repositories, e.g. R's `@CRAN@`, are off, so `--without-repos=cran` turns
-// off CRAN. If CRAN is selected, rig adds its own entry for it.
+// off CRAN. If CRAN is selected, rig adds its own entry for it. Also returns
+// the selected repositories that are hidden by others, see [`hidden_repos`].
 fn build_repositories(
     orig: &str,
     config: &[Repository],
     rig_names: &[String],
     rdata: &RData,
     setup: &ReposSetupArgs,
-) -> Result<RepositoriesContents, Box<dyn Error>> {
+) -> Result<(RepositoriesContents, Vec<HiddenRepo>), Box<dyn Error>> {
     let mut repos = read_repositories_file(orig)?;
     set_r_own_repos(&mut repos, rig_names, setup);
     for entry in repos.data.iter_mut() {
@@ -307,14 +309,16 @@ fn build_repositories(
     }
 
     add_repositories_comment(&mut repos, "start added by rig");
-    let selected = selected_entries(config, rdata, |repo, enabled_default| {
+    let candidates = candidate_entries(config, rdata, |repo, enabled_default| {
         should_include_repo(setup, &repo.name, enabled_default)
     })?;
+    let selected = drop_replaced_fallbacks(candidates.clone());
+    let hidden = hidden_repos(&candidates, &selected);
     for (_, entry) in selected {
         add_repository(&mut repos, entry);
     }
     add_repositories_comment(&mut repos, "end added by rig");
-    Ok(repos)
+    Ok((repos, hidden))
 }
 
 /// The repositories that installation `ver` would use if `setup` was applied
@@ -348,7 +352,9 @@ pub(crate) fn repos_with_setup(
     let stored = stored_setup_state(&ver, &rdata, &repositories, &orig)?;
     let setup = stored.merge(setup).to_args();
     let rig_names = rig_entry_names(&config);
-    let mut repos = build_repositories(&orig, &config, &rig_names, &rdata, &setup)?.data;
+    let mut repos = build_repositories(&orig, &config, &rig_names, &rdata, &setup)?
+        .0
+        .data;
     repos.retain(|x| x.default);
     Ok(Some(repos))
 }
@@ -518,6 +524,19 @@ fn selected_entries<'a>(
     rdata: &RData,
     include: impl Fn(&Repository, bool) -> bool,
 ) -> Result<Vec<(&'a Repository, &'a RepoEntry)>, Box<dyn Error>> {
+    Ok(drop_replaced_fallbacks(candidate_entries(
+        config, rdata, include,
+    )?))
+}
+
+// The URLs that apply to an installation, of the repositories that `include`
+// selects, in catalog order, before the replaced fallback URLs are dropped,
+// see [`selected_entries`].
+fn candidate_entries<'a>(
+    config: &'a [Repository],
+    rdata: &RData,
+    include: impl Fn(&Repository, bool) -> bool,
+) -> Result<Vec<(&'a Repository, &'a RepoEntry)>, Box<dyn Error>> {
     let rdata_platform = rdata_platform_string(rdata);
     let mut selected = vec![];
     for repo in config.iter() {
@@ -529,6 +548,81 @@ fn selected_entries<'a>(
             }
         }
     }
+    Ok(selected)
+}
+
+/// A selected repository whose entries are not used, because a later
+/// selected repository has entries with the same names, e.g. the `CRAN` and
+/// `BioCsoft` entries of a private Package Manager (`PPM`), if the public
+/// `CRAN` and `Bioconductor` repositories are also turned on. An R
+/// `repositories` file can have only one entry with a name.
+#[derive(Debug, PartialEq)]
+struct HiddenRepo {
+    repo: String,
+    names: Vec<String>,
+    by: Vec<String>,
+}
+
+// The repositories that have entries in `candidates` (see
+// [`candidate_entries`]) that are hidden by an entry of another repository
+// with the same name in `selected`: the last one of that name wins in the
+// `repositories` file, and a fallback URL is dropped if another URL has the
+// same name.
+fn hidden_repos(
+    candidates: &[(&Repository, &RepoEntry)],
+    selected: &[(&Repository, &RepoEntry)],
+) -> Vec<HiddenRepo> {
+    let mut hidden: Vec<HiddenRepo> = vec![];
+    for (repo, entry) in candidates {
+        let Some((winner, _)) = selected.iter().rev().find(|(_, e)| e.name == entry.name) else {
+            continue;
+        };
+        if winner.name == repo.name {
+            continue;
+        }
+        let pos = match hidden.iter().position(|h| h.repo == repo.name) {
+            Some(pos) => pos,
+            None => {
+                hidden.push(HiddenRepo {
+                    repo: repo.name.clone(),
+                    names: vec![],
+                    by: vec![],
+                });
+                hidden.len() - 1
+            }
+        };
+        let h = &mut hidden[pos];
+        if !h.names.contains(&entry.name) {
+            h.names.push(entry.name.clone());
+        }
+        if !h.by.contains(&winner.name) {
+            h.by.push(winner.name.clone());
+        }
+    }
+    hidden
+}
+
+fn warn_hidden_repos(ver: &str, hidden: &[HiddenRepo]) {
+    for h in hidden {
+        OUTPUT.warn(&format!(
+            "R {}: {} of '{}' not used, '{}' set up the same name(s). \
+             Run `rig repos disable {} -r {}` to use '{}'.",
+            ver,
+            h.names.join(", "),
+            h.repo,
+            h.by.join("', '"),
+            h.by.join(" "),
+            ver,
+            h.repo,
+        ));
+    }
+}
+
+// Drop the fallback URLs of `selected` that another URL replaces, see
+// [`selected_entries`].
+fn drop_replaced_fallbacks<'a>(
+    selected: Vec<(&'a Repository, &'a RepoEntry)>,
+) -> Vec<(&'a Repository, &'a RepoEntry)> {
     let specific: Vec<&RepoEntry> = selected
         .iter()
         .filter(|(_, e)| !e.fallback)
@@ -539,10 +633,10 @@ fn selected_entries<'a>(
             .iter()
             .any(|e| e.name == fb.name || (fb.metadata.is_some() && e.metadata == fb.metadata))
     };
-    Ok(selected
+    selected
         .into_iter()
         .filter(|(_, e)| !e.fallback || !replaced(e))
-        .collect())
+        .collect()
 }
 
 // Whether `rdata_platform` matches any of the given platform globs. Invalid
@@ -779,8 +873,9 @@ fn get_r_data(ver: &str) -> Result<RData, Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        enabled_by_default, infer_setup_state, rdata_platform_string, selected_entries,
-        set_r_own_repos, should_activate_repo, should_include_repo, validate_repos_in_setup, RData,
+        candidate_entries, drop_replaced_fallbacks, enabled_by_default, hidden_repos,
+        infer_setup_state, rdata_platform_string, selected_entries, set_r_own_repos,
+        should_activate_repo, should_include_repo, validate_repos_in_setup, HiddenRepo, RData,
     };
     use crate::repos::config::{Enabled, RepoEntry, Repository};
     use crate::repos::interpret_repos_args::ReposSetupArgs;
@@ -1346,6 +1441,42 @@ mod tests {
         .into_iter()
         .map(|(_, e)| e.url.clone())
         .collect()
+    }
+
+    /// The repositories hidden by others on macOS, with `private_config()`
+    /// and `whitelist` turned on.
+    fn hidden_with(whitelist: &[&str]) -> Vec<HiddenRepo> {
+        let setup = ReposSetupArgs::Default {
+            whitelist: whitelist.iter().map(|s| s.to_string()).collect(),
+            blacklist: vec![],
+        };
+        let config = private_config();
+        let candidates = candidate_entries(
+            &config,
+            &rdata("aarch64-apple-darwin20", "aarch64", "4.5.1"),
+            |repo, default| should_include_repo(&setup, &repo.name, default),
+        )
+        .unwrap();
+        let selected = drop_replaced_fallbacks(candidates.clone());
+        hidden_repos(&candidates, &selected)
+    }
+
+    #[test]
+    fn nothing_hidden_with_the_instance_only() {
+        assert_eq!(hidden_with(&[]), vec![]);
+        assert_eq!(hidden_with(&["p3m"]), vec![]);
+    }
+
+    #[test]
+    fn public_cran_hides_the_instance_cran() {
+        assert_eq!(
+            hidden_with(&["cran"]),
+            vec![HiddenRepo {
+                repo: "PPM".to_string(),
+                names: vec!["CRAN".to_string()],
+                by: vec!["CRAN".to_string()],
+            }]
+        );
     }
 
     /// The `repositories` file of an installation set up by an older rig,
