@@ -40,6 +40,7 @@ mod repos_list;
 use repos_list::sc_repos_list;
 mod repos_status;
 use repos_status::sc_repos_status;
+pub mod allpackages_embed;
 pub mod cranlike_metadata;
 pub mod feed;
 pub mod format_version;

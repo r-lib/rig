@@ -54,6 +54,8 @@ tar = "0.4"
 xz2 = { version = "0.1", features = ["static"] }
 # zstd decompression (ALLPACKAGES.zst)
 zstd = "0.13"
+# read the embedded ALLPACKAGES data (src/repos/allpackages_embed)
+postcard = { version = "1", default-features = false, features = ["use-std"] }
 # unzip Windows binary packages
 zip = { version = "8", default-features = false, features = ["deflate"] }
 # run external commands and pipe their output
@@ -170,6 +172,10 @@ openssl-probe = "0.2.1"
 keyring = { version = "3.6", features = ["async-secret-service", "crypto-rust", "async-io"] }
 
 [build-dependencies]
+# build the embedded ALLPACKAGES data (src/repos/allpackages_embed)
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+serde = { version = "1.0", features = ["derive"] }
+zstd = "0.13"
 clap = { version = "4.3.8", features = ["cargo", "color"] }
 clap_complete = "4.5.1"
 lazy_static = "1.4.0"
@@ -182,3 +188,12 @@ assert_cmd = "2.0.8"
 insta = "1.35"
 predicates = "2.1.5"
 wiremock = "0.6"
+
+# The build script compresses the embedded ALLPACKAGES data with zstd
+# (src/repos/allpackages_embed/generate.rs). Build dependencies are not
+# optimized by default, and this halves the time of that step.
+[profile.dev.package.zstd-sys]
+opt-level = 3
+
+[profile.release.package.zstd-sys]
+opt-level = 3
