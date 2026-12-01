@@ -7,9 +7,11 @@
 //! `allpackages-cran.bin` and `allpackages-bioc.bin` to `OUT_DIR`, which
 //! `mod.rs` embeds. The build fails if the download fails.
 //!
-//! The downloads are kept in `OUT_DIR/allpackages-download`, and the data
-//! is only rebuilt if they or the format code changed. Set
-//! `RIG_ALLPACKAGES_REFRESH=1` to download the files again (cargo only
+//! The downloads are kept in `allpackages-download` in cargo's target
+//! directory, shared by all builds (profiles, targets, `cargo test`,
+//! `cargo clippy`, ...), so once the files are there, builds work offline.
+//! The data is only rebuilt if the downloads or the format code changed.
+//! Set `RIG_ALLPACKAGES_REFRESH=1` to download the files again (cargo only
 //! reruns the build script if some file of the package changed, e.g. after
 //! `touch build.rs`), or run `cargo clean`.
 //!
@@ -43,8 +45,8 @@ const FIRST_BIOC_RELEASE: (u64, u64) = (3, 10);
 /// code that builds the data; if it and the downloads did not change, the
 /// data is not rebuilt.
 pub fn generate(out_dir: &Path, bioc_versions_json: &str, fingerprint: &str) -> Result<(), String> {
-    let dl_dir = out_dir.join("allpackages-download");
-    fs::create_dir_all(&dl_dir).map_err(|e| e.to_string())?;
+    let dl_dir = download_dir(out_dir);
+    fs::create_dir_all(&dl_dir).map_err(|e| format!("{}: {}", dl_dir.display(), e))?;
     let refresh = std::env::var("RIG_ALLPACKAGES_REFRESH").is_ok_and(|v| !v.is_empty());
 
     let releases = bioc_releases(bioc_versions_json)?;
@@ -56,21 +58,32 @@ pub fn generate(out_dir: &Path, bioc_versions_json: &str, fingerprint: &str) -> 
             dl_dir.join(format!("bioc-{}.zst", rel)),
         ));
     }
-    let mut downloaded = false;
     for (_, url, path) in &downloads {
         if refresh || !path.exists() {
             download(url, path)?;
-            downloaded = true;
         }
+    }
+
+    // Another build may have downloaded newer files into the shared cache,
+    // so the fingerprint also covers the size and time of each download.
+    let mut fingerprint = fingerprint.to_string();
+    for (_, _, path) in &downloads {
+        let meta = fs::metadata(path).map_err(|e| format!("{}: {}", path.display(), e))?;
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        fingerprint.push_str(&format!("\n{} {} {}", path.display(), meta.len(), mtime));
     }
 
     let cran_out = out_dir.join("allpackages-cran.bin");
     let bioc_out = out_dir.join("allpackages-bioc.bin");
     let stamp = out_dir.join("allpackages.fingerprint");
-    if !downloaded
-        && cran_out.exists()
+    if cran_out.exists()
         && bioc_out.exists()
-        && fs::read_to_string(&stamp).ok().as_deref() == Some(fingerprint)
+        && fs::read_to_string(&stamp).ok().as_deref() == Some(fingerprint.as_str())
     {
         return Ok(());
     }
@@ -132,6 +145,17 @@ pub fn generate(out_dir: &Path, bioc_versions_json: &str, fingerprint: &str) -> 
     Ok(())
 }
 
+/// The shared download cache: `allpackages-download` in cargo's target
+/// directory, the closest parent of `out_dir` with cargo's `CACHEDIR.TAG`
+/// file. If there is none, `out_dir` itself.
+fn download_dir(out_dir: &Path) -> PathBuf {
+    let base = out_dir
+        .ancestors()
+        .find(|dir| dir.join("CACHEDIR.TAG").is_file())
+        .unwrap_or(out_dir);
+    base.join("allpackages-download")
+}
+
 /// The Bioconductor releases to embed: the ones in
 /// `r-version-to-bioc-version.json`, from `FIRST_BIOC_RELEASE`.
 fn bioc_releases(json: &str) -> Result<Vec<String>, String> {
@@ -158,7 +182,10 @@ fn bioc_releases(json: &str) -> Result<Vec<String>, String> {
 }
 
 fn download(url: &str, path: &Path) -> Result<(), String> {
-    let tmp = PathBuf::from(format!("{}.tmp", path.display()));
+    // Unique, as several builds may download at the same time. Renaming the
+    // complete file into place is atomic, so the others never see a partial
+    // download.
+    let tmp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
     let status = Command::new("curl")
         .args(["-fsSL", "--retry", "3", "-o"])
         .arg(&tmp)
@@ -166,6 +193,7 @@ fn download(url: &str, path: &Path) -> Result<(), String> {
         .status()
         .map_err(|e| format!("cannot run curl to download {}: {}", url, e))?;
     if !status.success() {
+        let _ = fs::remove_file(&tmp);
         return Err(format!("downloading {} failed ({})", url, status));
     }
     fs::rename(&tmp, path).map_err(|e| e.to_string())
