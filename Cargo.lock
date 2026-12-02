@@ -2722,6 +2722,7 @@ dependencies = [
  "regex",
  "remove_dir_all",
  "reqwest",
+ "rig-help",
  "rpassword",
  "rusqlite",
  "rustc-hash",
@@ -2752,6 +2753,13 @@ dependencies = [
  "xz2",
  "zip",
  "zstd",
+]
+
+[[package]]
+name = "rig-help"
+version = "0.0.0"
+dependencies = [
+ "pulldown-cmark",
 ]
 
 [[package]]

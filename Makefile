@@ -336,13 +336,11 @@ README.md: README.qmd website/_partials/intro.md website/_partials/feedback.md w
 fonts-asset:
 	./tools/make-fonts-asset.sh
 
-# Rewrap the prose in src/help/*.md to 75 visible columns, then regenerate
-# src/help-generated.in (the colored ANSI short `about` and long `--help`
-# strings) from them. Each file's lead paragraph is the short summary, the rest
-# is the long help. Run after editing any of those files.
+# Rewrap the prose in src/help/*.md to 75 visible columns. Run after editing
+# any of those files. The colored ANSI help strings are rendered from them at
+# build time by the `rig-help` crate.
 help:
 	cargo xtask fmt-help
-	cargo xtask gen-help
 
 # Regenerate the committed DESCRIPTION and Meta/package.rds in
 # src/data/rvenv-shim from the package source in src/data/rvenv-pkg. `rig proj

@@ -1,10 +1,11 @@
 
 [workspace]
 # `xtask` is a dev-only helper crate (build tasks, run via `cargo xtask`); it is
-# not a member's dependency and never ships in the `rig` binary. default-members
+# not a member's dependency and never ships in the `rig` binary. `rig-help`
+# renders the `--help` text from `src/help/*.md` at build time. default-members
 # is intentionally left unset so plain `cargo build`/`test` at the root operate
 # on the `rig` package only, as before.
-members = ["xtask"]
+members = ["xtask", "rig-help"]
 
 [package]
 name = "rig"
@@ -36,6 +37,8 @@ path = "src/shim/main.rs"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
+# the --help text, rendered from src/help/*.md at build time
+rig-help = { path = "rig-help" }
 # CLI
 clap = { version = "4.3.8", features = ["cargo", "color", "wrap_help"] }
 # to ignore a SIGINT (CTRL+C) when running external commands
@@ -172,6 +175,8 @@ openssl-probe = "0.2.1"
 keyring = { version = "3.6", features = ["async-secret-service", "crypto-rust", "async-io"] }
 
 [build-dependencies]
+# the --help text, for the shell completions (src/args.rs)
+rig-help = { path = "rig-help" }
 # build the embedded ALLPACKAGES data (src/repos/allpackages_embed)
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 serde = { version = "1.0", features = ["derive"] }
