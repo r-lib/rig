@@ -218,6 +218,14 @@ The project produces two artifacts:
 
 Shell completions (bash, zsh, fish, elvish, PowerShell) are auto-generated during build via `build.rs`.
 
+`build.rs` also downloads the current CRAN and Bioconductor (3.10 and later)
+`ALLPACKAGES.zst` metadata with `curl` and builds the compressed copy that
+rig embeds (`src/repos/allpackages_embed/`), so a build needs network
+access the first time. The downloads are cached in
+`target/allpackages-download/`, shared by all builds, so later builds work
+offline; set `RIG_ALLPACKAGES_REFRESH=1` (and touch a source file) or
+`cargo clean` to download them again.
+
 ## Key Dependencies
 
 - **clap** - CLI argument parsing
