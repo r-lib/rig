@@ -2689,6 +2689,22 @@ mod tests {
         assert!(dep_table(&manifest, "ts").git.is_some());
     }
 
+    // A pin does not replace a git or other source of the manifest, which
+    // could not have a repository too.
+    #[test]
+    fn pins_do_not_override_other_sources() {
+        let mut manifest = Rproj::minimal("proj");
+        manifest.dependencies.insert(
+            "acme".to_string(),
+            Dependency::Detailed(Box::new(DepTable {
+                git: Some("https://github.com/x/acme".to_string()),
+                ..Default::default()
+            })),
+        );
+        assert!(!set_repository(&mut manifest, "acme", Some("internal")));
+        manifest.check_repositories().unwrap();
+    }
+
     // A package that was installed from git is no longer taken from the
     // repository the manifest pinned it to, nor limited to its version
     // requirement, in every table that lists it, so that the manifest has one
