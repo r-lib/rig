@@ -11,11 +11,13 @@ mod pager;
 include!("src/args.rs");
 
 // The embedded ALLPACKAGES data, see `src/repos/allpackages_embed/`.
-#[allow(dead_code)]
-#[path = "src/repos/allpackages_embed/codec.rs"]
-mod allpackages_codec;
 #[path = "src/repos/allpackages_embed/generate.rs"]
 mod allpackages_generate;
+// Named `codec`, as in rig, because `generate.rs` refers to it as
+// `super::codec`.
+#[allow(dead_code)]
+#[path = "src/repos/allpackages_embed/codec.rs"]
+mod codec;
 
 fn main() -> Result<(), Error> {
     #[cfg(target_os = "windows")]
