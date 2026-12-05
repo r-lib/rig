@@ -45,6 +45,7 @@ mod cache;
 mod cache_cmd;
 mod common;
 mod config;
+mod connect;
 mod dcf;
 mod dirs;
 mod download;
