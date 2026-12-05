@@ -24,6 +24,9 @@
 #![allow(dead_code)]
 
 mod codec;
+// Only part of the build script, but compiled here for its tests.
+#[cfg(test)]
+mod generate;
 #[allow(unused_imports)]
 pub use codec::{Embedded, Record};
 
@@ -40,80 +43,29 @@ pub fn bioc() -> Result<Embedded, String> {
     codec::decode(BIOC)
 }
 
+// The parsing and encoding are tested with a small fixture in `generate.rs`
+// and `codec.rs`. These tests only check that the data embedded from the
+// live download decodes, and is not empty or very old.
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn find<'a>(data: &'a Embedded, pkg: &str, ver: &str) -> Vec<&'a Record> {
-        data.records
-            .iter()
-            .filter(|r| r.package == pkg && r.version == ver)
-            .collect()
-    }
 
     #[test]
     fn embedded_cran() {
         let cran = cran().unwrap();
         assert!(cran.records.len() > 200_000);
         assert!(cran.cutoff.as_str() > "2026-01-01");
-        let ts = cran.timestamp.as_deref().unwrap();
-        assert_eq!(ts.len(), 19);
-        assert!(ts.starts_with(cran.cutoff.as_str()));
-        assert!(cran.release_timestamps.is_empty());
-
-        let r = find(&cran, "AlgDesign", "1.0-1");
-        assert_eq!(r.len(), 1);
-        assert_eq!(r[0].snapshot, "2017-10-10");
-        assert_eq!(
-            r[0].download_url,
-            "2017-10-10/src/contrib/Archive/AlgDesign/AlgDesign_1.0-1.tar.gz"
-        );
-        assert_eq!(r[0].release, None);
-        assert_eq!(r[0].id, None);
-        assert!(r[0]
-            .fields
-            .iter()
-            .any(|(k, v)| k == "License" && !v.is_empty()));
-
-        let boot = find(&cran, "boot", "1.3-20");
-        assert!(boot.iter().any(
-            |r| r.download_url == "2017-12-06/src/contrib/3.5.0/Recommended/boot_1.3-20.tar.gz"
-        ));
-
-        let rcpp: Vec<_> = cran
-            .records
-            .iter()
-            .filter(|r| r.package == "Rcpp")
-            .collect();
-        assert!(!rcpp.is_empty());
-        assert!(rcpp
-            .iter()
-            .all(|r| r.id.as_ref().is_some_and(|id| id.len() == 64)));
+        assert!(cran.timestamp.is_some());
     }
 
     #[test]
     fn embedded_bioc() {
         let bioc = bioc().unwrap();
         assert!(bioc.records.len() > 100_000);
-        let releases: std::collections::BTreeSet<_> = bioc
+        assert!(bioc
             .records
             .iter()
-            .map(|r| r.release.clone().unwrap())
-            .collect();
-        assert!(releases.contains("3.10"));
-        assert!(releases.contains("3.24"));
-        assert!(!releases.contains("3.9"));
-        assert_eq!(bioc.timestamp, None);
-        let stamped: std::collections::BTreeSet<_> =
-            bioc.release_timestamps.keys().cloned().collect();
-        assert_eq!(stamped, releases);
-        let limma = bioc
-            .records
-            .iter()
-            .find(|r| r.package == "limma" && r.release.as_deref() == Some("3.22"))
-            .unwrap();
-        assert!(limma
-            .download_url
-            .contains("/packages/3.22/bioc/src/contrib/limma_"));
+            .any(|r| r.release.as_deref() == Some("3.10")));
+        assert!(!bioc.release_timestamps.is_empty());
     }
 }

@@ -1,5 +1,5 @@
-//! Builds the embedded ALLPACKAGES data. This file is only compiled into
-//! rig's build script (`build.rs`), not into rig itself.
+//! Builds the embedded ALLPACKAGES data. This file is compiled into rig's
+//! build script (`build.rs`), and into rig itself only for its tests.
 //!
 //! It downloads the current ALLPACKAGES files of CRAN and of the
 //! Bioconductor releases from 3.10 (the releases listed in
@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
-use crate::allpackages_codec as codec;
+use super::codec;
 use codec::Record;
 
 const CRAN_URL: &str = "https://ppm.r-pkg.org/v1/ALLPACKAGES.zst";
@@ -114,17 +114,7 @@ pub fn generate(out_dir: &Path, bioc_versions_json: &str, fingerprint: &str) -> 
         }
     }
 
-    let mut linked: HashSet<String> = HashSet::new();
-    for r in cran.iter().chain(bioc.iter()) {
-        if let Some((_, v)) = r.fields.iter().find(|(k, _)| k == "LinkingTo") {
-            for dep in v.split(',') {
-                let name = dep.split('(').next().unwrap().trim();
-                if !name.is_empty() {
-                    linked.insert(name.to_string());
-                }
-            }
-        }
-    }
+    let linked = linked_packages(cran.iter().chain(bioc.iter()));
 
     let no_timestamps = BTreeMap::new();
     for (path, records, timestamp, release_timestamps) in [
@@ -143,6 +133,23 @@ pub fn generate(out_dir: &Path, bioc_versions_json: &str, fingerprint: &str) -> 
     }
     fs::write(&stamp, fingerprint).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// The packages that some record names in `LinkingTo`. These keep their
+/// `Id` field.
+fn linked_packages<'a>(records: impl Iterator<Item = &'a Record>) -> HashSet<String> {
+    let mut linked = HashSet::new();
+    for r in records {
+        if let Some((_, v)) = r.fields.iter().find(|(k, _)| k == "LinkingTo") {
+            for dep in v.split(',') {
+                let name = dep.split('(').next().unwrap().trim();
+                if !name.is_empty() {
+                    linked.insert(name.to_string());
+                }
+            }
+        }
+    }
+    linked
 }
 
 /// The shared download cache: `allpackages-download` in cargo's target
@@ -273,9 +280,8 @@ fn timestamp_comment(line: &str) -> Option<&str> {
     }
 }
 
-/// The records of an ALLPACKAGES file, and its last timestamp comment, if
-/// any. The timestamp must be the last line of the file, otherwise it does
-/// not cover all records.
+/// The records of a zstd compressed ALLPACKAGES file, and its last
+/// timestamp comment, if any, see [`parse_records`].
 fn read_records(
     path: &Path,
     release: Option<&str>,
@@ -285,15 +291,24 @@ fn read_records(
     let bytes =
         zstd::decode_all(&compressed[..]).map_err(|e| format!("{}: {}", path.display(), e))?;
     let text = String::from_utf8(bytes).map_err(|e| format!("{}: {}", path.display(), e))?;
+    parse_records(&text, &path.display().to_string(), release)
+}
 
+/// The records of the ALLPACKAGES file `text`, and its last timestamp
+/// comment, if any. The timestamp must be the last line of the file,
+/// otherwise it does not cover all records. `name` is used in errors.
+fn parse_records(
+    text: &str,
+    name: &str,
+    release: Option<&str>,
+) -> Result<(Vec<Record>, Option<String>), String> {
     let timestamp = text.lines().rev().find_map(timestamp_comment);
     if let Some(ts) = timestamp {
         let last = text.lines().rev().find(|l| !l.trim().is_empty());
         if last.and_then(timestamp_comment) != Some(ts) {
             return Err(format!(
                 "{}: records after the last timestamp comment ({})",
-                path.display(),
-                ts
+                name, ts
             ));
         }
     }
@@ -309,23 +324,22 @@ fn read_records(
             if line.starts_with(' ') || line.starts_with('\t') {
                 let last = fields
                     .last_mut()
-                    .ok_or_else(|| format!("{}: continuation line first", path.display()))?;
+                    .ok_or_else(|| format!("{}: continuation line first", name))?;
                 last.1.push('\n');
                 last.1.push_str(line);
                 continue;
             }
             let (k, v) = line
                 .split_once(':')
-                .ok_or_else(|| format!("{}: bad line: {}", path.display(), line))?;
+                .ok_or_else(|| format!("{}: bad line: {}", name, line))?;
             fields.push((k.to_string(), v.trim_start().to_string()));
         }
         if fields.is_empty() {
             continue;
         }
         let get = |k: &str| fields.iter().find(|(f, _)| f == k).map(|(_, v)| v.clone());
-        let need = |k: &str| {
-            get(k).ok_or_else(|| format!("{}: record without {}: {:?}", path.display(), k, fields))
-        };
+        let need =
+            |k: &str| get(k).ok_or_else(|| format!("{}: record without {}: {:?}", name, k, fields));
         records.push(Record {
             package: need("Package")?,
             version: need("Version")?,
@@ -341,4 +355,152 @@ fn read_records(
         });
     }
     Ok((records, timestamp))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIXTURE: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/allpackages/ALLPACKAGES"
+    ));
+
+    fn field<'a>(r: &'a Record, key: &str) -> Option<&'a str> {
+        r.fields
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    }
+
+    #[test]
+    fn parse_records_reads_the_fixture() {
+        let (records, timestamp) = parse_records(FIXTURE, "fixture", None).unwrap();
+        // The last timestamp comment, not the first one. It may be on a
+        // later day than the newest snapshot.
+        assert_eq!(timestamp.as_deref(), Some("2017-12-07 03:15:42"));
+        let names: Vec<_> = records.iter().map(|r| r.package.as_str()).collect();
+        assert_eq!(names, ["AlgDesign", "Rcpp", "boot", "fastpkg"]);
+
+        let alg = &records[0];
+        assert_eq!(alg.version, "1.0-1");
+        assert_eq!(alg.snapshot, "2017-10-10");
+        assert_eq!(alg.release, None);
+        assert_eq!(alg.id.as_deref(), Some(&"a".repeat(64)[..]));
+        assert_eq!(
+            alg.download_url,
+            "2017-10-10/src/contrib/Archive/AlgDesign/AlgDesign_1.0-1.tar.gz"
+        );
+        // The special fields are not kept as other fields, the rest are, in
+        // their original order.
+        let keys: Vec<_> = alg.fields.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, ["Depends", "License", "NeedsCompilation"]);
+        assert_eq!(field(alg, "License"), Some("GPL (>= 2)"));
+
+        // Continuation lines are kept.
+        assert_eq!(
+            field(&records[1], "Imports"),
+            Some("methods,\n        utils")
+        );
+    }
+
+    #[test]
+    fn parse_records_sets_the_release() {
+        let (records, _) = parse_records(FIXTURE, "fixture", Some("3.10")).unwrap();
+        assert!(records.iter().all(|r| r.release.as_deref() == Some("3.10")));
+    }
+
+    #[test]
+    fn parse_records_without_timestamp() {
+        let text: String = FIXTURE
+            .lines()
+            .filter(|l| !l.starts_with("# 20"))
+            .map(|l| format!("{}\n", l))
+            .collect();
+        let (records, timestamp) = parse_records(&text, "fixture", None).unwrap();
+        assert_eq!(records.len(), 4);
+        assert_eq!(timestamp, None);
+    }
+
+    #[test]
+    fn parse_records_errors() {
+        let after = format!(
+            "{}\nPackage: late\nVersion: 1.0\nSnapshot: 2017-12-08\n\
+             DownloadURL: 2017-12-08/src/contrib/late_1.0.tar.gz\n",
+            FIXTURE
+        );
+        let err = parse_records(&after, "fixture", None).unwrap_err();
+        assert!(err.contains("records after the last timestamp comment"));
+
+        let err = parse_records("Package: x\nnot a field\n", "fixture", None).unwrap_err();
+        assert!(err.contains("bad line"));
+
+        let err = parse_records("  continued\n", "fixture", None).unwrap_err();
+        assert!(err.contains("continuation line first"));
+
+        let err = parse_records("Package: x\nVersion: 1.0\n", "fixture", None).unwrap_err();
+        assert!(err.contains("record without Snapshot"));
+    }
+
+    #[test]
+    fn timestamp_comments() {
+        assert_eq!(
+            timestamp_comment("# 2026-12-04 04:32:46"),
+            Some("2026-12-04 04:32:46")
+        );
+        assert_eq!(timestamp_comment("# Format-Version: 1.0"), None);
+        assert_eq!(timestamp_comment("# 2026-12-04"), None);
+        assert_eq!(timestamp_comment("2026-12-04 04:32:46"), None);
+    }
+
+    #[test]
+    fn format_timestamp_is_utc() {
+        let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_764_822_766);
+        assert_eq!(format_timestamp(t), "2025-12-04 04:32:46");
+    }
+
+    #[test]
+    fn linked_packages_reads_linking_to() {
+        let (records, _) = parse_records(FIXTURE, "fixture", None).unwrap();
+        let linked = linked_packages(records.iter());
+        let want: HashSet<String> = ["Rcpp", "BH"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(linked, want);
+    }
+
+    #[test]
+    fn fixture_round_trip() {
+        let (records, timestamp) = parse_records(FIXTURE, "fixture", None).unwrap();
+        let linked = linked_packages(records.iter());
+        let keep_id = |p: &str| linked.contains(p);
+        let data =
+            codec::encode(&records, keep_id, timestamp.as_deref(), &BTreeMap::new()).unwrap();
+        check(&records, &data, keep_id).unwrap();
+
+        let got = codec::decode(&data).unwrap();
+        assert_eq!(got.cutoff, "2017-12-06");
+        assert_eq!(got.timestamp.as_deref(), Some("2017-12-07 03:15:42"));
+        assert!(got.release_timestamps.is_empty());
+        for r in &got.records {
+            assert_eq!(r.id.is_some(), r.package == "Rcpp", "{}", r.package);
+        }
+        let boot = got.records.iter().find(|r| r.package == "boot").unwrap();
+        assert_eq!(
+            boot.download_url,
+            "2017-12-06/src/contrib/3.5.0/Recommended/boot_1.3-20.tar.gz"
+        );
+    }
+
+    #[test]
+    fn read_records_decompresses() {
+        let dir = std::env::temp_dir().join(format!("rig-allpackages-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ALLPACKAGES.zst");
+        fs::write(&path, zstd::encode_all(FIXTURE.as_bytes(), 0).unwrap()).unwrap();
+        let got = read_records(&path, None);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            got.unwrap(),
+            parse_records(FIXTURE, "fixture", None).unwrap()
+        );
+    }
 }
