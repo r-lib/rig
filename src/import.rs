@@ -727,8 +727,8 @@ impl ApplyReport {
         if !self.incomplete_git.is_empty() {
             warnings.push(format!(
                 "{} package(s) in {} come from GitHub, GitLab, Bitbucket or git, but \
-                 {} does not say where (it needs `RemoteUsername` and `RemoteRepo`, \
-                 or `RemoteUrl`); they were imported as ordinary version requirements: {}",
+                 {} does not say where (it needs the user and the repository, \
+                 or a git URL); they were imported as ordinary version requirements: {}",
                 self.incomplete_git.len(),
                 self.input,
                 self.input,
