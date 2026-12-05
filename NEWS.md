@@ -23,6 +23,13 @@
   CRAN mirrors rig reads the full history of CRAN, so older versions are
   available, too.
 
+* New repository type: `ppm-cran-extended-offline`. A CRAN repository of
+  Posit Package Manager is this type if rig cannot reach
+  <https://ppm.r-pkg.org/v1>, e.g. behind a firewall. rig then builds the
+  full package history from the repository itself and from a copy of the
+  CRAN package history that is built into rig, so older versions are still
+  available, as binaries, too.
+
 * `rig proj lock` and `rig pkg install` now record the git commit of
   packages from r-universe repositories. If r-universe later replaces the
   package file, `rig proj sync` builds the package from git at the locked

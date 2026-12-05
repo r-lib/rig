@@ -44,6 +44,7 @@ pub mod allpackages_embed;
 pub mod cranlike_metadata;
 pub mod feed;
 pub mod format_version;
+pub mod offline;
 pub mod policy;
 pub use cranlike_metadata::DbSourcePackageLoader;
 pub mod binaries;

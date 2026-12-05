@@ -94,6 +94,7 @@ const PREFETCH_CONCURRENCY: usize = 16;
 
 pub mod blob;
 pub mod loader;
+pub mod offline;
 use crate::rversion::OsVersion;
 use crate::utils::http_client;
 use crate::utils::is_r_package_name;
