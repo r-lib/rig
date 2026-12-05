@@ -1139,18 +1139,24 @@ pub struct ImportArgs {
 }
 
 impl ImportArgs {
-    /// Read args from the CLI.
+    /// Read args from the CLI. An importer's command may leave out any of
+    /// these arguments, which then have their defaults.
     pub fn from_args(args: &ArgMatches, default_input: &str) -> ImportArgs {
+        let flag = |id: &str| {
+            args.try_get_one::<bool>(id)
+                .ok()
+                .flatten()
+                .copied()
+                .unwrap_or(false)
+        };
+        let string = |id: &str| args.try_get_one::<String>(id).ok().flatten().cloned();
         ImportArgs {
-            input: args
-                .get_one::<String>("input")
-                .cloned()
-                .unwrap_or_else(|| default_input.to_string()),
-            merge_dependencies: args.get_flag("dependencies"),
-            overwrite: args.get_flag("force"),
-            lock_versions: !args.get_flag("no-lock-versions"),
-            keep_ppm_snapshots: args.get_flag("keep-ppm-snapshots"),
-            r_version_override: args.get_one::<String>("r-version").cloned(),
+            input: string("input").unwrap_or_else(|| default_input.to_string()),
+            merge_dependencies: flag("dependencies"),
+            overwrite: flag("force"),
+            lock_versions: !flag("no-lock-versions"),
+            keep_ppm_snapshots: flag("keep-ppm-snapshots"),
+            r_version_override: string("r-version"),
         }
     }
 
@@ -3373,5 +3379,30 @@ mod tests {
             "{:?}",
             lines
         );
+    }
+
+    // An importer's command does not need to define every argument.
+    #[test]
+    fn import_args_that_a_command_leaves_out_have_their_defaults() {
+        let args = clap::Command::new("import").get_matches_from(["import"]);
+        let options = ImportArgs::from_args(&args, "default.lock");
+        assert_eq!(options.input(), "default.lock");
+        assert!(!options.merge_dependencies);
+        assert!(!options.overwrite);
+        assert!(options.lock_versions);
+        assert!(!options.keep_ppm_snapshots);
+        assert_eq!(options.r_version_override, None);
+
+        let args = clap::Command::new("import")
+            .arg(clap::Arg::new("input"))
+            .arg(
+                clap::Arg::new("no-lock-versions")
+                    .long("no-lock-versions")
+                    .action(clap::ArgAction::SetTrue),
+            )
+            .get_matches_from(["import", "other.lock", "--no-lock-versions"]);
+        let options = ImportArgs::from_args(&args, "default.lock");
+        assert_eq!(options.input(), "other.lock");
+        assert!(!options.lock_versions);
     }
 }
