@@ -50,6 +50,7 @@ mod dirs;
 mod download;
 mod exclude_newer;
 mod hardcoded;
+mod import;
 mod install;
 mod install_receipt;
 mod library;
