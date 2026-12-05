@@ -105,6 +105,10 @@ pub const CRAN_NAMES: [&str; 4] = ["CRAN", "RSPM", "PPM", "P3M"];
 /// `BiocManager::repositories()`.
 const BIOC_SOFTWARE_NAME: &str = "BioCsoft";
 
+/// The names that R tools give the Bioconductor repositories that have no
+/// software packages, e.g. annotation or experiment data.
+const BIOC_OTHER_NAMES: [&str; 4] = ["BioCann", "BioCexp", "BioCworkflows", "BioCbooks"];
+
 /// Whether `name` is a name that R tools take for Bioconductor.
 pub fn is_bioc_repository_name(name: &str) -> bool {
     name.eq_ignore_ascii_case("bioc") || name.eq_ignore_ascii_case("bioconductor")
@@ -473,12 +477,19 @@ impl<'a> RepositoryPlan<'a> {
             if repo.bioconductor && name != BIOC_REPOSITORY_NAME && name != CRAN_REPOSITORY_NAME {
                 plan.bioc_repos.push(name.clone());
                 // The software packages are in the `bioc` repository of a
-                // release, so a mirror whose layout is unknown may have them.
+                // release, so a mirror whose layout is unknown may have them,
+                // unless its name says that it holds other packages.
                 let subrepo = plan
                     .detected
                     .get(repo.url.trim())
                     .and_then(|d| d.bioc_subrepo.as_deref());
-                if subrepo.is_none_or(|s| s == "bioc") {
+                let software = match subrepo {
+                    Some(s) => s == "bioc",
+                    None => !BIOC_OTHER_NAMES
+                        .iter()
+                        .any(|n| repo.name.eq_ignore_ascii_case(n)),
+                };
+                if software {
                     if repo.name.eq_ignore_ascii_case(BIOC_SOFTWARE_NAME) {
                         plan.bioc_software.insert(0, name.clone());
                     } else {
@@ -725,8 +736,8 @@ impl ApplyReport {
         if !self.incomplete_git.is_empty() {
             warnings.push(format!(
                 "{} package(s) in {} come from GitHub, GitLab, Bitbucket or git, but \
-                 {} does not say where (it needs `RemoteUsername` and `RemoteRepo`, \
-                 or `RemoteUrl`); they were imported as ordinary version requirements: {}",
+                 {} does not say where (it needs the user and the repository, \
+                 or a git URL); they were imported as ordinary version requirements: {}",
                 self.incomplete_git.len(),
                 self.input,
                 self.input,
@@ -1191,18 +1202,24 @@ pub struct ImportArgs {
 }
 
 impl ImportArgs {
-    /// Read args from the CLI.
+    /// Read args from the CLI. An importer's command may leave out any of
+    /// these arguments, which then have their defaults.
     pub fn from_args(args: &ArgMatches, default_input: &str) -> ImportArgs {
+        let flag = |id: &str| {
+            args.try_get_one::<bool>(id)
+                .ok()
+                .flatten()
+                .copied()
+                .unwrap_or(false)
+        };
+        let string = |id: &str| args.try_get_one::<String>(id).ok().flatten().cloned();
         ImportArgs {
-            input: args
-                .get_one::<String>("input")
-                .cloned()
-                .unwrap_or_else(|| default_input.to_string()),
-            merge_dependencies: args.get_flag("dependencies"),
-            overwrite: args.get_flag("force"),
-            lock_versions: !args.get_flag("no-lock-versions"),
-            keep_ppm_snapshots: args.get_flag("keep-ppm-snapshots"),
-            r_version_override: args.get_one::<String>("r-version").cloned(),
+            input: string("input").unwrap_or_else(|| default_input.to_string()),
+            merge_dependencies: flag("dependencies"),
+            overwrite: flag("force"),
+            lock_versions: !flag("no-lock-versions"),
+            keep_ppm_snapshots: flag("keep-ppm-snapshots"),
+            r_version_override: string("r-version"),
         }
     }
 
@@ -2701,6 +2718,25 @@ pub(crate) mod tests {
         assert_eq!(repository_of(&m, "Biobase").as_deref(), Some("bioc"));
     }
 
+    // If the layout of a repository is unknown, its name tells whether it has
+    // software packages.
+    #[test]
+    fn bioconductor_packages_without_a_version_are_not_from_a_data_repository() {
+        for name in BIOC_OTHER_NAMES {
+            let m = import(imported(
+                &[cran(), bioc_repo(name, "https://data.example.com/bioc")],
+                &[bioc_pkg("Biobase", "2.42.0", None)],
+            ));
+            assert_eq!(repository_of(&m, "Biobase").as_deref(), Some("bioc"));
+        }
+
+        let m = import(imported(
+            &[cran(), bioc_repo("mirror", "https://data.example.com/bioc")],
+            &[bioc_pkg("Biobase", "2.42.0", None)],
+        ));
+        assert_eq!(repository_of(&m, "Biobase").as_deref(), Some("mirror"));
+    }
+
     // A repository that the record does not list, or that rig cannot use,
     // is reported, not replaced by another one.
     #[test]
@@ -2873,6 +2909,22 @@ pub(crate) mod tests {
         );
         let report = try_merge(&mut manifest, &record).unwrap();
         assert_eq!(report.kept_sources, ["a", "b"]);
+    }
+
+    // A pin does not replace a git or other source of the manifest, which
+    // could not have a repository too.
+    #[test]
+    fn pins_do_not_override_other_sources() {
+        let mut manifest = Rproj::minimal("proj");
+        manifest.dependencies.insert(
+            "acme".to_string(),
+            Dependency::Detailed(Box::new(DepTable {
+                git: Some("https://github.com/x/acme".to_string()),
+                ..Default::default()
+            })),
+        );
+        assert!(!set_repository(&mut manifest, "acme", Some("internal")));
+        manifest.check_repositories().unwrap();
     }
 
     // A package that was installed from git is no longer taken from the
@@ -3567,5 +3619,30 @@ pub(crate) mod tests {
             "{:?}",
             lines
         );
+    }
+
+    // An importer's command does not need to define every argument.
+    #[test]
+    fn import_args_that_a_command_leaves_out_have_their_defaults() {
+        let args = clap::Command::new("import").get_matches_from(["import"]);
+        let options = ImportArgs::from_args(&args, "default.lock");
+        assert_eq!(options.input(), "default.lock");
+        assert!(!options.merge_dependencies);
+        assert!(!options.overwrite);
+        assert!(options.lock_versions);
+        assert!(!options.keep_ppm_snapshots);
+        assert_eq!(options.r_version_override, None);
+
+        let args = clap::Command::new("import")
+            .arg(clap::Arg::new("input"))
+            .arg(
+                clap::Arg::new("no-lock-versions")
+                    .long("no-lock-versions")
+                    .action(clap::ArgAction::SetTrue),
+            )
+            .get_matches_from(["import", "other.lock", "--no-lock-versions"]);
+        let options = ImportArgs::from_args(&args, "default.lock");
+        assert_eq!(options.input(), "other.lock");
+        assert!(!options.lock_versions);
     }
 }
