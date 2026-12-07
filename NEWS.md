@@ -33,12 +33,32 @@
 
 ## Posit Package Manager
 
+* If `PACKAGEMANAGER_ADDRESS`, or the new `ppm-address` configuration entry,
+  names your own Posit Package Manager instance, then new R installations
+  use all R and Bioconductor repositories of that instance, and none of the
+  public repositories. On Linux rig uses the instance's binary URLs for your
+  distribution. `rig repos setup` switches installed R versions to it.
+  `PACKAGEMANAGER_ADDRESS` is now also kept when rig runs `sudo`.
+
+* rig now uses the shorter `https://p3m.dev` URL for the public P3M. It
+  still recognizes `https://packagemanager.posit.co` as the same instance.
+
 * A Posit Package Manager repository that has CRAN and other sources, e.g.
   CRAN and GitHub, now replaces CRAN if it serves its own package metadata,
   like a CRAN-only Package Manager repository does. rig reads the full
   history of the repository, with its blocked versions and known
   vulnerabilities. The lock file records the name of the repository for the
   packages that do not come from CRAN.
+
+* rig now reads every version of the packages of a Posit Package Manager
+  repository whose sources are all Git repositories (new repository type
+  `ppm-git`), not only the latest ones. Older versions, their dependencies
+  and their binary packages come from the Package Manager API, and rig
+  caches them for good. `rproj.lock` records the files of a version in the
+  snapshot that added it, so `rig proj sync` still works after newer
+  commits. The same is true for repositories with local sources, possibly
+  together with Git sources (new repository type `ppm-local`), so older
+  uploads stay available.
 
 * `rig ppm` has new subcommands to query a Posit Package Manager instance:
   `repos`, `snapshots`, `sources`, `transactions` and `whoami`. The new

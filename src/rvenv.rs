@@ -110,6 +110,9 @@ const RVENV_CRAN_NAME: &str = "CRAN";
 /// The menu name of the P3M entry in the repositories file.
 const PPM_MENU_NAME: &str = "Posit Public Package Manager";
 
+/// The menu name of the CRAN entry of a private Package Manager instance.
+const INSTANCE_MENU_NAME: &str = "Posit Package Manager";
+
 /// Where a lock file target's P3M binaries live: `Some(None)` for macOS and
 /// Windows, which are served from the top-level repository, `Some(Some(name))`
 /// for Linux, with P3M's name for the target, e.g. `jammy`, which goes into
@@ -148,21 +151,62 @@ fn ppm_binary_path(platform: &str) -> Option<Option<String>> {
 /// file's package URLs point at: an `install.packages()` in the environment
 /// is by definition installing something the lock file does not have, so it
 /// should see current versions.
+#[cfg(test)]
 fn ppm_repo_url(platform: &str) -> Option<String> {
+    ppm_snapshot_url(&format!("{}/cran", ppm_url()), platform)
+}
+
+/// [`ppm_repo_url`] for the Package Manager repository at `base`, e.g.
+/// `https://p3m.dev/cran`.
+fn ppm_snapshot_url(base: &str, platform: &str) -> Option<String> {
     match ppm_binary_path(platform)? {
-        None => Some(format!("{}/cran/latest", ppm_url())),
-        Some(linux) => Some(format!("{}/cran/__linux__/{}/latest", ppm_url(), linux)),
+        None => Some(format!("{}/latest", base)),
+        Some(linux) => Some(format!("{}/__linux__/{}/latest", base, linux)),
     }
 }
 
-/// The P3M Bioconductor repositories of release `bioc_version`, as
-/// `(name, URL)`, under the names R and BiocManager use for them. Like
-/// [`ppm_repo_url`], the `latest` snapshot, and on Linux the binary URL of
-/// the lock file's platform.
-fn bioc_repo_urls(platform: &str, bioc_version: &str) -> Vec<(&'static str, String)> {
+/// The Package Manager repository of the built-in `cran` or `bioc` entry of
+/// a lock file, without the snapshot, e.g. `https://p3m.dev/cran`. The
+/// repository `default` of the configured Package Manager, unless the entry
+/// has the URL of a repository of a private instance, see
+/// [`crate::proj_repos::ProjRepos::with_instance`].
+fn ppm_repo_base(repo: &LockRepository, default: &str) -> String {
+    match instance_repo_url(repo) {
+        Some(url) => {
+            let url = url.trim_end_matches('/');
+            url.strip_suffix("/latest").unwrap_or(url).to_string()
+        }
+        None => format!("{}/{}", ppm_url(), default),
+    }
+}
+
+/// The URL of the built-in `cran` or `bioc` entry of a lock file, if it is a
+/// repository of a private Package Manager instance. Any other URL of these
+/// entries is ignored, they are P3M.
+fn instance_repo_url(repo: &LockRepository) -> Option<&str> {
+    use crate::repos::detect::RepoType;
+    let ppm = matches!(
+        repo.repo_type,
+        Some(
+            RepoType::PpmCran
+                | RepoType::PpmBioc
+                | RepoType::PpmOther
+                | RepoType::PpmGit
+                | RepoType::PpmLocal
+        )
+    );
+    repo.url.as_deref().filter(|_| ppm)
+}
+
+/// The Bioconductor repositories of release `bioc_version` of the Package
+/// Manager repository at `base`, see [`ppm_repo_base`], as `(name, URL)`,
+/// under the names R and BiocManager use for them. Like [`ppm_repo_url`], the
+/// `latest` snapshot, and on Linux the binary URL of the lock file's
+/// platform.
+fn bioc_repo_urls(platform: &str, base: &str, bioc_version: &str) -> Vec<(&'static str, String)> {
     let base = match ppm_binary_path(platform).flatten() {
-        None => format!("{}/bioconductor/latest", ppm_url()),
-        Some(linux) => format!("{}/bioconductor/__linux__/{}/latest", ppm_url(), linux),
+        None => format!("{}/latest", base),
+        Some(linux) => format!("{}/__linux__/{}/latest", base, linux),
     };
     [
         ("BioCsoft", "bioc"),
@@ -1391,22 +1435,34 @@ fn repositories_contents(
     let mut data = vec![];
     // The lock file only lists the repositories that are on. Without `cran`
     // the first of the project's own repositories is the main one.
-    let cran_enabled = repos.iter().any(|r| r.is_cran());
+    let cran = repos.iter().find(|r| r.is_cran());
+    let cran_enabled = cran.is_some();
     let url_repos: Vec<&LockRepository> = repos
         .iter()
         .filter(|r| !r.is_cran() && !r.is_bioc() && r.url.is_some())
         .collect();
-    match ppm_repo_url(platform).filter(|_| cran_enabled) {
+    match cran.and_then(|c| ppm_snapshot_url(&ppm_repo_base(c, "cran"), platform)) {
         // `rig proj sync` installs P3M binaries for the lock file's target,
         // so an `install.packages()` in the environment should reach the
         // same packages. That means P3M first, at the target's own binary
         // URL -- the project's own repositories keep their names and follow
         // it at lower precedence.
-        Some(url) => data.push(entry(RVENV_CRAN_NAME, &url, PPM_MENU_NAME)),
+        Some(url) => {
+            let menu = if cran.and_then(instance_repo_url).is_some() {
+                INSTANCE_MENU_NAME
+            } else {
+                PPM_MENU_NAME
+            };
+            data.push(entry(RVENV_CRAN_NAME, &url, menu))
+        }
         // A source-only lock file has no P3M target, so there is nothing to
-        // prefer over what the project asks for.
+        // prefer over what the project asks for. A private Package Manager's
+        // CRAN repository is still the main one.
         None if url_repos.is_empty() && cran_enabled => {
-            data.push(entry(RVENV_CRAN_NAME, RVENV_DEFAULT_REPO_URL, "CRAN"))
+            let url = cran
+                .and_then(instance_repo_url)
+                .unwrap_or(RVENV_DEFAULT_REPO_URL);
+            data.push(entry(RVENV_CRAN_NAME, url, "CRAN"))
         }
         None => {}
     }
@@ -1416,7 +1472,7 @@ fn repositories_contents(
         // is.
         if r.is_bioc() {
             if let Some(v) = bioc_version {
-                for (name, url) in bioc_repo_urls(platform, v) {
+                for (name, url) in bioc_repo_urls(platform, &ppm_repo_base(r, "bioconductor"), v) {
                     data.push(entry(name, &url, name));
                 }
             }
@@ -1429,6 +1485,19 @@ fn repositories_contents(
         let Some(url) = &r.url else {
             continue;
         };
+        // A Bioconductor repository of a private Package Manager, e.g. a
+        // curated one, has R's Bioconductor repositories below it.
+        if r.repo_type == Some(crate::repos::detect::RepoType::PpmBioc) {
+            if let Some(v) = bioc_version {
+                for (sub, url) in bioc_repo_urls(platform, &ppm_repo_base(r, ""), v) {
+                    let name = format!("{}-{}", r.name, sub);
+                    if !data.iter().any(|e: &RepoFileEntry| e.name == name) {
+                        data.push(entry(&name, &url, &name));
+                    }
+                }
+            }
+            continue;
+        }
         let is_first = url_repos.first().is_some_and(|f| std::ptr::eq(*f, r));
         let name = if is_first && !first_is_ppm {
             RVENV_CRAN_NAME
@@ -2775,6 +2844,62 @@ mod tests {
                     "https://example.com/extra".to_string()
                 ),
             ]
+        );
+    }
+
+    #[test]
+    fn private_instance_repositories_are_used_for_cran_and_bioc() {
+        use crate::repos::detect::RepoType;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let typed = |name: &str, url: &str, t: RepoType| LockRepository {
+            repo_type: Some(t),
+            ..repo_at(name, url)
+        };
+        let repos = vec![
+            typed(
+                "bioc",
+                "https://ppm.acme.com/bioconductor/latest",
+                RepoType::PpmBioc,
+            ),
+            typed(
+                "cran",
+                "https://ppm.acme.com/all/latest",
+                RepoType::PpmOther,
+            ),
+        ];
+        rvenv_sync(root, &test_cfg_for("jammy-x86_64"), &repos, Some("3.23")).unwrap();
+        let written = written_repositories(root);
+        assert_eq!(
+            written[0].2,
+            "https://ppm.acme.com/all/__linux__/jammy/latest"
+        );
+        assert_eq!(
+            written[1].2,
+            "https://ppm.acme.com/bioconductor/__linux__/jammy/latest/packages/3.23/bioc"
+        );
+        assert_eq!(written[0].1, INSTANCE_MENU_NAME);
+    }
+
+    #[test]
+    fn a_private_bioc_repository_has_the_bioc_subrepositories() {
+        use crate::repos::detect::RepoType;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let repos = vec![
+            builtin("cran"),
+            LockRepository {
+                repo_type: Some(RepoType::PpmBioc),
+                ..repo_at("curated-bioc", "https://ppm.acme.com/curated-bioc/latest")
+            },
+        ];
+        rvenv_sync(root, &test_cfg(), &repos, Some("3.23")).unwrap();
+        let written = written_repositories(root);
+        assert_eq!(written.len(), 6);
+        assert_eq!(written[1].0, "curated-bioc-BioCsoft");
+        assert_eq!(
+            written[1].2,
+            "https://ppm.acme.com/curated-bioc/latest/packages/3.23/bioc"
         );
     }
 

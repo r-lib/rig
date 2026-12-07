@@ -15,13 +15,18 @@ use log::*;
 use crate::dcf::RPackageVersion;
 use crate::platform::platform_to_pkg_type;
 use crate::repos::binaries::{
-    load_binary_index_in, prefetch_binary_indices_in, BinaryIndex, PpmStatus,
+    load_binary_index_in, prefetch_binary_indices_in, resolve_index_url, BinaryIndex, PpmStatus,
 };
 use crate::repos::cranlike_metadata::{
-    cranlike_index_rows, cranlike_key, ensure_cranlike_index, feed_package_names, minor_r_version,
-    open_metadata_db, package_type_to_path,
+    cranlike_index_rows, cranlike_key, ensure_cranlike_index, ensure_cranlike_index_ttl,
+    feed_package_names, minor_r_version, open_metadata_db, package_type_to_path,
+    ppm_git_history_rows, ppm_git_history_urls, ppm_git_linux_binary_cached,
+    ppm_git_linux_binary_store,
 };
-use crate::repos::feed::{CranlikeRepo, MetadataFeed, RepoId};
+use crate::repos::feed::{CranlikeProtocol, CranlikeRepo, MetadataFeed, PpmRepoRef, RepoId};
+use crate::repos::ppm_git::{
+    linux_binary_tag, linux_binary_url, probe_linux_binaries, snapshot_url, transaction_of,
+};
 use crate::rversion::OsVersion;
 use crate::solver::{BinaryArtifact, BinaryIndexLoader, PackageArtifacts};
 
@@ -132,6 +137,10 @@ impl BinaryIndexLoader for P3mBinaryLoader {
             let mut artifacts = artifacts_for_target(&cached.index, &self.target);
             for bin in &mut artifacts.binaries {
                 bin.repository = Some(feed.repo.clone());
+                bin.url = resolve_index_url(feed, package, &bin.url);
+            }
+            for url in artifacts.source_urls.values_mut() {
+                *url = resolve_index_url(feed, package, url);
             }
             out.merge(artifacts);
         }
@@ -278,6 +287,230 @@ impl BinaryIndexLoader for CranlikeBinaryLoader {
                     linkingto: vec![],
                     repository: Some(repo.clone()),
                     built: row.built,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    fn target_name(&self) -> String {
+        self.target.name()
+    }
+}
+
+/// How long a snapshot's binary `PACKAGES` file, or a Linux binary URL
+/// without a binary, is cached, in hours. Package Manager may still build a
+/// binary of an old version, which then appears in the snapshot of its
+/// transaction.
+const PPM_GIT_BINARY_TTL_HOURS: f64 = 7.0 * 24.0;
+
+/// A [`BinaryIndexLoader`] for Package Manager Git and local repositories,
+/// for every version of their packages, see [`crate::repos::ppm_git`].
+///
+/// A version's binaries are in the snapshot of the transaction that added
+/// the version:
+///
+/// * On macOS and Windows they are in the binary `PACKAGES` file of that
+///   snapshot, e.g. `<repo>/<tran>/bin/macosx/sonoma-arm64/contrib/4.6`.
+///   These are cached for a week, as a binary may be added later.
+/// * On Linux, the binary `PACKAGES` files of Package Manager are not
+///   usable (the arm64 one lists the x86_64 binaries), so rig asks the
+///   `__linux__` URL of each version with a `HEAD` request, see
+///   [`probe_linux_binaries`]. A binary is cached for good, no binary for a
+///   week.
+///
+/// Like for P3M, the hash of a binary is the sha256 of the source package
+/// it was built from, which the history has for every version.
+pub struct PpmGitBinaryLoader {
+    target: BinaryTarget,
+    repos: Vec<(CranlikeRepo, PpmRepoRef)>,
+    /// The binary package type and its path in a snapshot, on macOS and
+    /// Windows.
+    layout: Option<(String, String)>,
+    conn: Option<rusqlite::Connection>,
+}
+
+impl PpmGitBinaryLoader {
+    /// A loader for the Package Manager Git and local repositories among
+    /// `repos`.
+    /// Their histories must already be in the cache, see
+    /// [`crate::repos::cranlike_metadata::ensure_repos_fresh`].
+    pub fn new_for(target: BinaryTarget, repos: &[CranlikeRepo]) -> Self {
+        let repos: Vec<(CranlikeRepo, PpmRepoRef)> = repos
+            .iter()
+            .filter(|r| r.protocol == CranlikeProtocol::PpmApi)
+            .filter_map(|r| r.ppm.clone().map(|p| (r.clone(), p)))
+            .collect();
+        let conn = open_metadata_db()
+            .map_err(|e| debug!("Cannot open the package metadata database: {}", e))
+            .ok();
+        let mut loader = PpmGitBinaryLoader {
+            target,
+            repos,
+            layout: None,
+            conn,
+        };
+        let Some(conn) = &loader.conn else {
+            return loader;
+        };
+        if let Some((pkg_type, path, ext)) = cranlike_binary_layout(&loader.target) {
+            for (repo, ppm) in &loader.repos {
+                for tran in transactions(conn, repo, ppm) {
+                    let snap = snapshot_repo(repo, ppm, tran);
+                    if let Err(e) = ensure_cranlike_index_ttl(
+                        &snap,
+                        &path,
+                        &pkg_type,
+                        Some(&loader.target.r_version),
+                        ext,
+                        PPM_GIT_BINARY_TTL_HOURS,
+                    ) {
+                        debug!("Cannot load binary packages of {}: {}", snap.url, e);
+                    }
+                }
+            }
+            loader.layout = Some((pkg_type, path));
+        } else if loader.is_linux() {
+            loader.probe_linux();
+        }
+        loader
+    }
+
+    fn is_linux(&self) -> bool {
+        !matches!(self.target.platform.as_str(), "macos" | "windows")
+    }
+
+    /// The `__linux__` URL of a version, from its source URL in the history.
+    fn linux_url(&self, ppm: &PpmRepoRef, source_url: &str) -> Option<String> {
+        let tran = transaction_of(ppm, source_url)?;
+        let file = source_url.rsplit('/').next()?;
+        Some(linux_binary_url(
+            ppm,
+            &self.target.platform,
+            tran,
+            file,
+            &self.target.r_version,
+            &self.target.arch,
+        ))
+    }
+
+    /// Find out which versions have a Linux binary for the target, for the
+    /// ones not in the cache.
+    fn probe_linux(&self) {
+        let Some(conn) = &self.conn else {
+            return;
+        };
+        let mut todo = vec![];
+        for (repo, ppm) in &self.repos {
+            let urls = ppm_git_history_urls(conn, repo).unwrap_or_else(|e| {
+                debug!("Cannot read the versions of {}: {}", repo.name, e);
+                vec![]
+            });
+            for url in urls {
+                let Some(url) = self.linux_url(ppm, &url) else {
+                    continue;
+                };
+                if ppm_git_linux_binary_cached(conn, &url, PPM_GIT_BINARY_TTL_HOURS).is_none() {
+                    todo.push(url);
+                }
+            }
+        }
+        if todo.is_empty() {
+            return;
+        }
+        debug!("Looking for {} Linux binaries", todo.len());
+        let tag = linux_binary_tag(
+            &self.target.r_version,
+            &self.target.platform,
+            &self.target.arch,
+        );
+        let found = probe_linux_binaries(&todo, &tag);
+        for (url, is_binary) in todo.iter().zip(found) {
+            let Some(is_binary) = is_binary else {
+                continue;
+            };
+            if let Err(e) = ppm_git_linux_binary_store(conn, url, is_binary) {
+                debug!("Cannot cache {}: {}", url, e);
+            }
+        }
+    }
+}
+
+/// The transactions of the versions in the history of `repo`.
+fn transactions(conn: &rusqlite::Connection, repo: &CranlikeRepo, ppm: &PpmRepoRef) -> Vec<i64> {
+    let urls = ppm_git_history_urls(conn, repo).unwrap_or_else(|e| {
+        debug!("Cannot read the versions of {}: {}", repo.name, e);
+        vec![]
+    });
+    let mut out: Vec<i64> = urls.iter().filter_map(|u| transaction_of(ppm, u)).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// The snapshot of transaction `tran` of `repo`, as a CRAN-like repository.
+fn snapshot_repo(repo: &CranlikeRepo, ppm: &PpmRepoRef, tran: i64) -> CranlikeRepo {
+    CranlikeRepo {
+        name: repo.name.clone(),
+        url: snapshot_url(ppm, tran),
+        protocol: CranlikeProtocol::Cran,
+        ppm: None,
+    }
+}
+
+impl BinaryIndexLoader for PpmGitBinaryLoader {
+    fn load_artifacts(&self, package: &str) -> Result<PackageArtifacts, Box<dyn Error>> {
+        let mut out = PackageArtifacts::default();
+        let Some(conn) = &self.conn else {
+            return Ok(out);
+        };
+        for (idx, (repo, ppm)) in self.repos.iter().enumerate() {
+            for row in ppm_git_history_rows(conn, repo, package)? {
+                let Some(source_url) = row.download_url else {
+                    continue;
+                };
+                let sha256 = row.checksum.clone().unwrap_or_default();
+                out.source_urls
+                    .entry(row.version.clone())
+                    .or_insert_with(|| source_url.clone());
+                if !sha256.is_empty() {
+                    out.source_sha256
+                        .entry(row.version.clone())
+                        .or_insert_with(|| sha256.clone());
+                }
+                let binary = match &self.layout {
+                    Some((pkg_type, path)) => {
+                        let Some(tran) = transaction_of(ppm, &source_url) else {
+                            continue;
+                        };
+                        let key = cranlike_key(&snapshot_repo(repo, ppm, tran), path);
+                        cranlike_index_rows(conn, &key, pkg_type, package)?
+                            .into_iter()
+                            .find(|b| b.version == row.version)
+                            .and_then(|b| b.download_url.map(|url| (url, b.built)))
+                    }
+                    None if self.is_linux() => self
+                        .linux_url(ppm, &source_url)
+                        .filter(|url| {
+                            ppm_git_linux_binary_cached(conn, url, PPM_GIT_BINARY_TTL_HOURS)
+                                == Some(true)
+                        })
+                        .map(|url| (url, None)),
+                    None => None,
+                };
+                let Some((url, built)) = binary else {
+                    continue;
+                };
+                out.binaries.push(BinaryArtifact {
+                    version: row.version,
+                    // Apart from the rows of P3M and of other CRAN-like
+                    // repositories, see `CranlikeBinaryLoader`.
+                    row: u32::MAX - 1000 - idx as u32,
+                    url,
+                    sha256,
+                    linkingto: vec![],
+                    repository: Some(repo.repo_id()),
+                    built,
                 });
             }
         }

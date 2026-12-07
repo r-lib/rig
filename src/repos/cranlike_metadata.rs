@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::error::Error;
@@ -26,7 +25,8 @@ use crate::download::{
 use crate::output::{Context, OUTPUT};
 use crate::rds::*;
 use crate::repos::feed::{
-    resolve_download_url, CranlikeRepo, MetadataFeed, OfflineSource, PkgRepo, RepoFilter, RepoId,
+    resolve_download_url, CranlikeProtocol, CranlikeRepo, MetadataFeed, OfflineSource, PkgRepo,
+    RepoFilter, RepoId,
 };
 use crate::repos::policy::VersionPolicy;
 use crate::solver::PackageVersionLoader;
@@ -184,6 +184,11 @@ lazy_static::lazy_static! {
     /// process, see [`announce_update`].
     static ref ANNOUNCED_REPOS: std::sync::Mutex<std::collections::HashSet<String>> =
         std::sync::Mutex::new(std::collections::HashSet::new());
+
+    /// Held while updating the history of a Package Manager Git or local repository,
+    /// so that the solves of several targets do not ask the API about the
+    /// same versions at the same time.
+    static ref PPM_GIT_HISTORY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 }
 
 /// Report that the metadata of repository `name` is being updated, once per
@@ -260,7 +265,14 @@ fn ensure_cranlike_sources_fresh(repos: &[PkgRepo]) -> Vec<PkgRepo> {
             continue;
         }
         match ensure_cranlike_index(cranlike, "src/contrib", "source", None, ".tar.gz") {
-            Ok(()) => out.push(repo.clone()),
+            Ok(()) => {
+                // Without its history, the solve still has the current
+                // versions, from `PACKAGES`.
+                if let Err(e) = ensure_ppm_git_history(cranlike) {
+                    debug!("Cannot update the versions of {}: {}", cranlike.name, e);
+                }
+                out.push(repo.clone())
+            }
             Err(e) => {
                 debug!("Cannot load package metadata from {}: {}", key, e);
                 OUTPUT.warn(&format!(
@@ -272,6 +284,167 @@ fn ensure_cranlike_sources_fresh(repos: &[PkgRepo]) -> Vec<PkgRepo> {
         }
     }
     out
+}
+
+/// The versions of each package in the index with database key `key`.
+fn index_versions(
+    conn: &Connection,
+    key: &str,
+) -> Result<HashMap<String, Vec<String>>, Box<dyn Error>> {
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    let mut stmt = conn.prepare("SELECT name, version FROM packages WHERE repo_id = ?1")?;
+    for id in source_repo_ids(conn, key, "source")? {
+        let rows = stmt.query_map(params![id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (name, version) = row?;
+            out.entry(name).or_default().push(version);
+        }
+    }
+    Ok(out)
+}
+
+/// Ensure the history of a Package Manager Git or local repository is in the
+/// database: every version of every package in its `PACKAGES` index, see
+/// [`crate::repos::ppm_git`]. Call it after [`ensure_cranlike_index`]
+/// refreshed the index. A no-op for other repositories.
+///
+/// The history is stored under [`ppm_git_history_key`], and it is never
+/// refreshed, only added to: a version of a Git or local repository never changes.
+/// rig only asks the API about a package if its current version is not in
+/// the history yet. The current version is stored last, after the older
+/// ones, so if a request fails, rig asks again next time.
+fn ensure_ppm_git_history(repo: &CranlikeRepo) -> Result<(), Box<dyn Error>> {
+    let Some(key) = ppm_git_history_key(&PkgRepo::Cranlike(repo.clone())) else {
+        return Ok(());
+    };
+    let Some(ppm) = &repo.ppm else {
+        return Ok(());
+    };
+    let _guard = PPM_GIT_HISTORY_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let db = metadata_db_file()?;
+    ensure_db_schema(&db)?;
+    let conn = open_db(&db)?;
+    let current = index_versions(&conn, &cranlike_key(repo, "src/contrib"))?;
+    let known = index_versions(&conn, &key)?;
+    let mut wanted: Vec<crate::repos::ppm_git::Wanted> = current
+        .iter()
+        .filter(|(name, versions)| {
+            let known = known.get(*name);
+            !versions
+                .iter()
+                .all(|v| known.is_some_and(|k| k.contains(v)))
+        })
+        .map(|(name, _)| crate::repos::ppm_git::Wanted {
+            package: name.clone(),
+            known: known.get(name).cloned().unwrap_or_default(),
+        })
+        .collect();
+    let has_history = !source_repo_ids(&conn, &key, "source")?.is_empty();
+    drop(conn);
+    if wanted.is_empty() && has_history {
+        debug!("Versions of {} are up to date (cached)", repo.name);
+        return Ok(());
+    }
+    wanted.sort_by(|a, b| a.package.cmp(&b.package));
+
+    announce_update(&repo.name);
+    let fetched = crate::repos::ppm_git::fetch_new_versions(ppm, &wanted);
+    let mut packages = vec![];
+    for (name, records) in fetched {
+        for rec in records {
+            match rec.to_package(ppm) {
+                Ok(pkg) => packages.push(pkg),
+                Err(e) => debug!("Skipping {} {}: {}", name, rec.version, e),
+            }
+        }
+    }
+    debug!(
+        "Adding {} versions to the history of {}",
+        packages.len(),
+        repo.name
+    );
+    save_packages_to_db(
+        &packages,
+        &db,
+        &key,
+        None,
+        "source",
+        "ppm-git-history",
+        None,
+        false,
+        None,
+    )
+}
+
+/// The versions of `package` in the history of the Package Manager Git
+/// repository `repo`, from the cache, see [`ensure_ppm_git_history`].
+pub(crate) fn ppm_git_history_rows(
+    conn: &Connection,
+    repo: &CranlikeRepo,
+    package: &str,
+) -> Result<Vec<CranlikeRow>, Box<dyn Error>> {
+    match ppm_git_history_key(&PkgRepo::Cranlike(repo.clone())) {
+        Some(key) => cranlike_index_rows(conn, &key, "source", package),
+        None => Ok(vec![]),
+    }
+}
+
+/// The download URLs of every version in the history of the Package Manager
+/// Git or local repository `repo`, from the cache.
+pub(crate) fn ppm_git_history_urls(
+    conn: &Connection,
+    repo: &CranlikeRepo,
+) -> Result<Vec<String>, Box<dyn Error>> {
+    let Some(key) = ppm_git_history_key(&PkgRepo::Cranlike(repo.clone())) else {
+        return Ok(vec![]);
+    };
+    let mut out = vec![];
+    let mut stmt = conn.prepare(
+        "SELECT download_url FROM packages WHERE repo_id = ?1 AND download_url IS NOT NULL",
+    )?;
+    for id in source_repo_ids(conn, &key, "source")? {
+        for url in stmt.query_map(params![id], |row| row.get::<_, String>(0))? {
+            out.push(url?);
+        }
+    }
+    Ok(out)
+}
+
+/// A cached answer of [`crate::repos::ppm_git::probe_linux_binaries`] for
+/// `url`: whether it serves a binary. A binary is cached for good, no binary
+/// for `negative_ttl_hours`, as Package Manager may still build it.
+pub(crate) fn ppm_git_linux_binary_cached(
+    conn: &Connection,
+    url: &str,
+    negative_ttl_hours: f64,
+) -> Option<bool> {
+    conn.query_row(
+        "SELECT is_binary FROM ppm_git_linux_binaries
+         WHERE url = ?1
+           AND (is_binary = 1 OR (julianday('now') - julianday(checked)) * 24 < ?2)",
+        params![url, negative_ttl_hours],
+        |row| row.get::<_, bool>(0),
+    )
+    .ok()
+}
+
+/// Remember whether `url` serves a binary, see
+/// [`ppm_git_linux_binary_cached`].
+pub(crate) fn ppm_git_linux_binary_store(
+    conn: &Connection,
+    url: &str,
+    is_binary: bool,
+) -> Result<(), Box<dyn Error>> {
+    conn.execute(
+        "INSERT OR REPLACE INTO ppm_git_linux_binaries (url, is_binary, checked)
+         VALUES (?1, ?2, CURRENT_TIMESTAMP)",
+        params![url, is_binary],
+    )?;
+    Ok(())
 }
 
 /// Ensure the `PACKAGES` index at `path` of a CRAN-like repository is in the
@@ -292,10 +465,22 @@ pub(crate) fn ensure_cranlike_index(
     r_version: Option<&str>,
     ext: &str,
 ) -> Result<(), Box<dyn Error>> {
+    ensure_cranlike_index_ttl(repo, path, pkg_type, r_version, ext, 24.0)
+}
+
+/// [`ensure_cranlike_index`], with a cached index fresh for `ttl_hours`.
+pub(crate) fn ensure_cranlike_index_ttl(
+    repo: &CranlikeRepo,
+    path: &str,
+    pkg_type: &str,
+    r_version: Option<&str>,
+    ext: &str,
+    ttl_hours: f64,
+) -> Result<(), Box<dyn Error>> {
     let key = cranlike_key(repo, path);
     let db = metadata_db_file()?;
     ensure_db_schema(&db)?;
-    if is_repo_cache_recent(&db, &key, pkg_type).unwrap_or(false) {
+    if is_repo_cache_recent_(&db, &key, pkg_type, ttl_hours).unwrap_or(false) {
         debug!("Metadata of {} is up to date (cached)", key);
         return Ok(());
     }
@@ -441,7 +626,8 @@ pub(crate) fn cranlike_index_rows(
         }
         out.push(CranlikeRow {
             version: RPackageVersion::from_str(&ver)?,
-            download_url,
+            // A plain CRAN-like repository, never a P3M feed.
+            download_url: download_url.map(|url| resolve_download_url(key, &url, None)),
             checksum,
             built: built_timestamp(built.as_deref()),
         });
@@ -458,6 +644,18 @@ fn source_index_key(repo: &PkgRepo) -> String {
     }
 }
 
+/// The database key of the version history of a Package Manager Git
+/// repository, see [`ensure_ppm_git_history`]. `None` for other
+/// repositories.
+pub(crate) fn ppm_git_history_key(repo: &PkgRepo) -> Option<String> {
+    match repo {
+        PkgRepo::Cranlike(c) if c.protocol == CranlikeProtocol::PpmApi && c.ppm.is_some() => {
+            Some(cranlike_key(c, "ppm-git-history"))
+        }
+        _ => None,
+    }
+}
+
 /// A [`PackageVersionLoader`] backed by the shared SQLite database. It queries a
 /// single package's versions on demand from the ALLPACKAGES histories of its
 /// feeds (CRAN, and possibly a Bioconductor release), so the solver only
@@ -471,8 +669,15 @@ fn source_index_key(repo: &PkgRepo) -> String {
 pub struct DbSourcePackageLoader {
     conn: Connection,
     /// repo ids of the indices to search, with the position of the
-    /// repository they belong to in [`DbSourcePackageLoader::repos`].
-    repo_ids: Vec<(i64, usize)>,
+    /// repository they belong to in [`DbSourcePackageLoader::repos`], and
+    /// whether the index is the fallback of the repository: the `PACKAGES`
+    /// file of a Package Manager Git or local repository, whose versions are also in
+    /// its history, with better URLs.
+    repo_ids: Vec<(i64, usize, bool)>,
+    /// For each repository in [`DbSourcePackageLoader::repos`], the URL of
+    /// its index, that its download URLs are relative to, and the repository
+    /// of the package files of a P3M feed, see [`resolve_download_url`].
+    download_bases: Vec<(String, Option<String>)>,
     /// The repositories to search, in order: if several of them have the same
     /// version of a package, the first one wins.
     repos: Vec<RepoId>,
@@ -506,10 +711,23 @@ impl DbSourcePackageLoader {
         let repos = ensure_repos_fresh(repos)?;
         let conn = open_metadata_db()?;
         let mut repo_ids = vec![];
+        let mut download_bases = vec![];
         for (idx, repo) in repos.iter().enumerate() {
-            for id in source_repo_ids(&conn, &source_index_key(repo), "source")? {
-                repo_ids.push((id, idx));
+            let key = source_index_key(repo);
+            let history = ppm_git_history_key(repo);
+            for id in source_repo_ids(&conn, &key, "source")? {
+                repo_ids.push((id, idx, history.is_some()));
             }
+            if let Some(history) = &history {
+                for id in source_repo_ids(&conn, history, "source")? {
+                    repo_ids.push((id, idx, false));
+                }
+            }
+            let files = match repo {
+                PkgRepo::Extended(feed) => feed.files.clone(),
+                PkgRepo::Cranlike(_) => None,
+            };
+            download_bases.push((key, files));
         }
         let offline = repos
             .iter()
@@ -524,6 +742,7 @@ impl DbSourcePackageLoader {
         Ok(DbSourcePackageLoader {
             conn,
             repo_ids,
+            download_bases,
             repos: repos.iter().map(|r| r.repo_id()).collect(),
             exclude_newer: None,
             filter: RepoFilter::default(),
@@ -541,12 +760,16 @@ impl DbSourcePackageLoader {
         let mut repo_ids = vec![];
         for (idx, (key, _)) in keys.iter().enumerate() {
             for id in source_repo_ids(&conn, key, "source").unwrap() {
-                repo_ids.push((id, idx));
+                repo_ids.push((id, idx, false));
             }
         }
         DbSourcePackageLoader {
             conn,
             repo_ids,
+            download_bases: keys
+                .iter()
+                .map(|(key, _)| (key.to_string(), None))
+                .collect(),
             repos: keys.iter().map(|(_, repo)| repo.clone()).collect(),
             exclude_newer: None,
             filter: RepoFilter::default(),
@@ -585,10 +808,17 @@ impl DbSourcePackageLoader {
 
     /// The position and the repository of a database repo id.
     fn repo_of(&self, repo_id: i64) -> Option<(usize, &RepoId)> {
+        self.repo_index(repo_id)
+            .map(|(idx, _)| (idx, &self.repos[idx]))
+    }
+
+    /// The position of the repository of a database repo id, and whether
+    /// it is a fallback index, see [`DbSourcePackageLoader::repo_ids`].
+    fn repo_index(&self, repo_id: i64) -> Option<(usize, bool)> {
         self.repo_ids
             .iter()
-            .find(|(id, _)| *id == repo_id)
-            .map(|(_, idx)| (*idx, &self.repos[*idx]))
+            .find(|(id, _, _)| *id == repo_id)
+            .map(|(_, idx, fallback)| (*idx, *fallback))
     }
 }
 
@@ -708,6 +938,17 @@ impl PackageVersionLoader for DbSourcePackageLoader {
                 row.get::<_, Option<String>>(10)?,
             ))
         })?;
+        let rows = rows.collect::<Result<Vec<_>, _>>()?;
+        // The versions in the history of a Package Manager Git or local repository,
+        // by repository. Its `PACKAGES` file is only a fallback for these,
+        // even if the history version is hidden, e.g. by `--exclude-newer`.
+        let in_history: std::collections::HashSet<(usize, String)> = rows
+            .iter()
+            .filter_map(|r| match self.repo_index(r.3) {
+                Some((idx, false)) => Some((idx, r.0.clone())),
+                _ => None,
+            })
+            .collect();
         for row in rows {
             let (
                 ver,
@@ -721,10 +962,17 @@ impl PackageVersionLoader for DbSourcePackageLoader {
                 policy,
                 snapshot,
                 ppm_source,
-            ) = row?;
+            ) = row;
             let Some((rank, repo)) = self.repo_of(repo_id) else {
                 continue; // row from a repo we do not source from
             };
+            if self
+                .repo_index(repo_id)
+                .is_some_and(|(_, fallback)| fallback)
+                && in_history.contains(&(rank, ver.clone()))
+            {
+                continue; // the history of the repository has this version
+            }
             if self
                 .os_type
                 .is_some_and(|os| !os.allows(os_type.as_deref()))
@@ -772,7 +1020,12 @@ impl PackageVersionLoader for DbSourcePackageLoader {
             let deps: PackageDependencies = serde_json::from_str(&row.deps_json)?;
             let mut pkg = Package::from_crandb(package.to_string(), version, deps.dependencies);
             pkg.sha256sum = row.sha256sum;
-            pkg.download_url = row.download_url;
+            pkg.download_url = match (row.download_url, self.download_bases.get(row.rank)) {
+                (Some(url), Some((index, files))) => {
+                    Some(resolve_download_url(index, &url, files.as_deref()))
+                }
+                (url, _) => url,
+            };
             pkg.built = row
                 .built
                 .and_then(|b| serde_json::from_str::<DCFBuilt>(&b).ok());
@@ -1245,28 +1498,6 @@ fn touch_repo_last_updated(
     Ok(())
 }
 
-/// `packages` of the ALLPACKAGES file at `allpackages_url`, with full
-/// download URLs. A `DownloadURL` may also be an absolute path or a path
-/// relative to the ALLPACKAGES file, see [`resolve_download_url`]. Only copies
-/// `packages` if some of them need it.
-fn resolve_download_urls<'a>(packages: &'a [Package], allpackages_url: &str) -> Cow<'a, [Package]> {
-    let full = |pkg: &Package| {
-        pkg.download_url
-            .as_deref()
-            .is_none_or(|url| url.is_empty() || reqwest::Url::parse(url).is_ok())
-    };
-    if packages.iter().all(full) {
-        return Cow::Borrowed(packages);
-    }
-    let mut packages = packages.to_vec();
-    for pkg in packages.iter_mut() {
-        if let Some(url) = &pkg.download_url {
-            pkg.download_url = Some(resolve_download_url(allpackages_url, url));
-        }
-    }
-    Cow::Owned(packages)
-}
-
 /// Parse `packages` and store them, dispatching to the feed's table.
 #[allow(clippy::too_many_arguments)]
 fn store_packages(
@@ -1283,7 +1514,7 @@ fn store_packages(
 ) -> Result<(), Box<dyn Error>> {
     match feed {
         Feed::Cranlike => save_packages_to_db(
-            &resolve_download_urls(packages, repo_url_key),
+            packages,
             repo_db,
             repo_url_key,
             r_version,
@@ -2061,6 +2292,18 @@ pub(crate) fn ensure_db_schema(db_path: &PathBuf) -> Result<(), Box<dyn Error>> 
         [],
     )?;
 
+    // Whether the `__linux__` URL of a version of a Package Manager Git
+    // repository serves a binary, see
+    // [`crate::repos::binaries::loader::PpmGitBinaryLoader`].
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS ppm_git_linux_binaries (
+            url TEXT PRIMARY KEY,
+            is_binary INTEGER NOT NULL,
+            checked TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )",
+        [],
+    )?;
+
     Ok(())
 }
 
@@ -2089,21 +2332,31 @@ pub(crate) fn is_repo_cache_recent(
     repo_url: &str,
     pkg_type: &str,
 ) -> Result<bool, Box<dyn Error>> {
+    is_repo_cache_recent_(db_path, repo_url, pkg_type, 24.0)
+}
+
+/// Whether the index of `repo_url` was updated in the last `hours`.
+fn is_repo_cache_recent_(
+    db_path: &PathBuf,
+    repo_url: &str,
+    pkg_type: &str,
+    hours: f64,
+) -> Result<bool, Box<dyn Error>> {
     let conn = open_db(db_path)?;
 
     // Normalize repo_url by removing trailing slashes
     let repo_url = repo_url.trim_end_matches('/');
 
-    // Check if last_updated is within the last 24 hours using SQLite's datetime functions
+    // Check if last_updated is within the last `hours` using SQLite's datetime functions
     let is_recent: bool = conn.query_row(
         "SELECT
             CASE
-                WHEN (julianday('now') - julianday(last_updated)) * 24 < 24 THEN 1
+                WHEN (julianday('now') - julianday(last_updated)) * 24 < ?3 THEN 1
                 ELSE 0
             END as is_recent
          FROM repos
          WHERE url = ?1 AND pkg_type = ?2",
-        params![repo_url, pkg_type],
+        params![repo_url, pkg_type, hours],
         |row| row.get(0),
     )?;
 
@@ -2312,7 +2565,9 @@ fn repo_db_file(dcf_path: &Path) -> Result<PathBuf, Box<dyn Error>> {
     let parent = dcf_path
         .parent()
         .ok_or("Cannot determine parent directory for database file")?;
-    let db_path = parent.join("packages.db");
+    // The version is bumped when the stored data changes, e.g. version 2
+    // keeps the download URLs as they are in the metadata.
+    let db_path = parent.join("packages-v2.db");
     Ok(db_path)
 }
 
@@ -2552,6 +2807,118 @@ DownloadURL: 2019-12-11/src/contrib/cli_2.0.1.tar.gz
         let _ = std::fs::remove_file(&db);
     }
 
+    #[test]
+    fn ppm_git_history_wins_over_packages() {
+        let mut db = std::env::temp_dir();
+        db.push(format!("rig-test-ppm-git-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&db);
+        ensure_db_schema(&db).unwrap();
+
+        let repo = CranlikeRepo::ppm_git(
+            "git",
+            "http://ppm.test/git/latest",
+            "http://ppm.test",
+            "git",
+        );
+        let packages_key = cranlike_key(&repo, "src/contrib");
+        let history_key = ppm_git_history_key(&PkgRepo::Cranlike(repo.clone())).unwrap();
+        let ppm = repo.ppm.clone().unwrap();
+
+        // `PACKAGES` has the current version only, with a `latest` URL.
+        let current = parse_cranlike_packages(
+            b"Package: pkg\nVersion: 3.0\n",
+            &repo,
+            "src/contrib",
+            ".tar.gz",
+        )
+        .unwrap();
+        save_packages_to_db(
+            &current,
+            &db,
+            &packages_key,
+            None,
+            "source",
+            "src/contrib",
+            None,
+            true,
+            None,
+        )
+        .unwrap();
+        // The history has every version, with snapshot URLs and hashes.
+        let rec = |v: &str, tran: i64, date: &str| crate::repos::ppm_git::ApiRecord {
+            name: "pkg".to_string(),
+            version: v.to_string(),
+            tran_create: tran,
+            checksum: format!("sha-{}", v),
+            occurred: Some(format!("{}T10:00:00Z", date)),
+            ..Default::default()
+        };
+        let history: Vec<Package> = [rec("1.0", 10, "2026-01-01"), rec("3.0", 30, "2026-03-01")]
+            .iter()
+            .map(|r| r.to_package(&ppm).unwrap())
+            .collect();
+        save_packages_to_db(
+            &history,
+            &db,
+            &history_key,
+            None,
+            "source",
+            "ppm-git-history",
+            None,
+            false,
+            None,
+        )
+        .unwrap();
+
+        let loader = |cutoff: Option<&str>| {
+            let id = RepoId::Cranlike {
+                name: "git".to_string(),
+                url: repo.url.clone(),
+            };
+            let conn = open_db(&db).unwrap();
+            let mut l = DbSourcePackageLoader::from_conn(
+                conn,
+                &[(&history_key, id.clone()), (&packages_key, id)],
+            );
+            // Both indices are of the same repository, `PACKAGES` is the
+            // fallback, as in `new_for_repos`.
+            for r in l.repo_ids.iter_mut() {
+                if r.1 == 1 {
+                    *r = (r.0, 0, true);
+                }
+            }
+            l.with_exclude_newer(cutoff.map(|c| c.to_string()))
+        };
+        let versions = |cutoff: Option<&str>| {
+            let mut out: Vec<(String, Option<String>, Option<String>)> = loader(cutoff)
+                .load_versions("pkg")
+                .unwrap()
+                .into_iter()
+                .map(|p| (p.version.to_string(), p.download_url, p.sha256sum))
+                .collect();
+            out.sort();
+            out
+        };
+
+        let all = versions(None);
+        assert_eq!(all.len(), 2);
+        assert_eq!(
+            all[1],
+            (
+                "3.0".to_string(),
+                Some("http://ppm.test/git/30/src/contrib/pkg_3.0.tar.gz".to_string()),
+                Some("sha-3.0".to_string())
+            )
+        );
+        // The `PACKAGES` row does not bring back a version that the
+        // history hides.
+        let old = versions(Some("2026-02-01"));
+        assert_eq!(old.len(), 1);
+        assert_eq!(old[0].0, "1.0");
+
+        let _ = std::fs::remove_file(&db);
+    }
+
     /// Store `dcf` as the ALLPACKAGES feed at `url` in the database `db`.
     fn store_feed(db: &PathBuf, url: &str, dcf: &str) {
         let packages = parse_dcf_bytes(dcf.as_bytes()).unwrap();
@@ -2569,39 +2936,68 @@ DownloadURL: 2019-12-11/src/contrib/cli_2.0.1.tar.gz
         .unwrap();
     }
 
+    /// The cache keeps the download URLs as they are in the metadata, and
+    /// the loader resolves them against the index, and the files of the P3M
+    /// feeds against the configured repository that serves them.
     #[test]
-    fn allpackages_download_urls_are_resolved() {
-        let url = "https://example.com/cran/ALLPACKAGES.zst";
-        let full = parse_dcf_bytes(
-            b"Package: a\nVersion: 1.0\nDownloadURL: https://p3m.dev/cran/a_1.0.tar.gz\n\n\
-              Package: b\nVersion: 1.0\n",
-        )
-        .unwrap();
-        assert!(matches!(
-            resolve_download_urls(&full, url),
-            Cow::Borrowed(_)
-        ));
+    fn loader_resolves_download_urls() {
+        let url = "https://ppm.r-pkg.org/v1/ALLPACKAGES.zst";
+        let mut db = std::env::temp_dir();
+        db.push(format!("rig-test-download-urls-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&db);
+        ensure_db_schema(&db).unwrap();
+        store_feed(
+            &db,
+            url,
+            "\
+Package: a
+Version: 1.0
+DownloadURL: https://example.com/cran/a_1.0.tar.gz
 
-        let mixed = parse_dcf_bytes(
-            b"Package: a\nVersion: 1.0\nDownloadURL: https://p3m.dev/cran/a_1.0.tar.gz\n\n\
-              Package: b\nVersion: 1.0\nDownloadURL: src/contrib/b_1.0.tar.gz\n\n\
-              Package: c\nVersion: 1.0\nDownloadURL: /other/c_1.0.tar.gz\n\n\
-              Package: d\nVersion: 1.0\n",
-        )
-        .unwrap();
-        let urls: Vec<Option<String>> = resolve_download_urls(&mixed, url)
-            .iter()
-            .map(|p| p.download_url.clone())
-            .collect();
+Package: a
+Version: 2.0
+DownloadURL: 2026-04-10/src/contrib/a_2.0.tar.gz
+
+Package: a
+Version: 3.0
+DownloadURL: /other/a_3.0.tar.gz
+
+Package: a
+Version: 4.0
+",
+        );
+        let stored: Vec<Option<String>> = open_db(&db)
+            .unwrap()
+            .prepare("SELECT download_url FROM packages ORDER BY version")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            stored[1].as_deref(),
+            Some("2026-04-10/src/contrib/a_2.0.tar.gz")
+        );
+
+        let mut loader =
+            DbSourcePackageLoader::from_conn(open_db(&db).unwrap(), &[(url, RepoId::Cran)]);
+        loader.download_bases[0].1 = Some("http://localhost:4242/cran-mirror".to_string());
+        let mut versions: Vec<Package> = loader.load_versions("a").unwrap();
+        versions.sort_by(|a, b| a.version.cmp(&b.version));
+        let urls: Vec<Option<String>> = versions.iter().map(|p| p.download_url.clone()).collect();
         assert_eq!(
             urls,
             vec![
-                Some("https://p3m.dev/cran/a_1.0.tar.gz".to_string()),
-                Some("https://example.com/cran/src/contrib/b_1.0.tar.gz".to_string()),
-                Some("https://example.com/other/c_1.0.tar.gz".to_string()),
+                Some("https://example.com/cran/a_1.0.tar.gz".to_string()),
+                Some(
+                    "http://localhost:4242/cran-mirror/2026-04-10/src/contrib/a_2.0.tar.gz"
+                        .to_string()
+                ),
+                Some("https://p3m.dev/other/a_3.0.tar.gz".to_string()),
                 None,
             ]
         );
+        let _ = std::fs::remove_file(&db);
     }
 
     #[test]

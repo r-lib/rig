@@ -20,12 +20,14 @@ use rig_help::*;
 // Accepted values of `--pak-version`. "rc" is deprecated: it is the same as
 // "stable" now, so we still accept it, but do not advertise it in the help.
 /// The repository types, see `RepoType` in `src/repos/detect.rs`.
-pub const REPO_TYPES: [&str; 11] = [
+pub const REPO_TYPES: [&str; 13] = [
     "cran",
     "ppm-cran",
     "ppm-cran-extended-offline",
     "ppm-bioc",
     "ppm-other",
+    "ppm-git",
+    "ppm-local",
     "ppm-snapshot",
     "ppm",
     "bioc",

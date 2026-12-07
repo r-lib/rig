@@ -67,12 +67,58 @@ impl ProjRepos {
         }
     }
 
+    /// The repositories `repos` and the pins `pins`, with the repositories
+    /// of a private Package Manager instance `instance`, see
+    /// [`crate::repos::instance::project_repositories`]. The built-in `cran`
+    /// and `bioc` entries are the instance's, also if `repos` lists them,
+    /// e.g. to turn one off. The instance's repositories that `repos` does
+    /// not list come after the ones of `repos`, in the order of `instance`.
+    pub fn with_instance(
+        repos: &[Repository],
+        pins: BTreeMap<String, String>,
+        instance: &[Repository],
+    ) -> ProjRepos {
+        let mut entries = repos.to_vec();
+        for entry in entries.iter_mut().filter(|e| e.is_builtin()) {
+            if let Some(i) = instance
+                .iter()
+                .find(|i| i.name.eq_ignore_ascii_case(&entry.name))
+            {
+                entry.url = i.url.clone();
+                entry.repo_type = i.repo_type;
+            }
+        }
+        for i in instance {
+            if !entries.iter().any(|e| e.name.eq_ignore_ascii_case(&i.name)) {
+                entries.push(i.clone());
+            }
+        }
+        ProjRepos::new(&entries, pins)
+    }
+
+    /// The default repositories, without a manifest: the built-in ones, or
+    /// the ones of the configured private Package Manager instance.
+    pub fn configured_default() -> Result<ProjRepos, Box<dyn Error>> {
+        ProjRepos::configured(&[], BTreeMap::new())
+    }
+
+    /// [`ProjRepos::with_instance`] with the configured private Package
+    /// Manager instance, if any, [`ProjRepos::new`] otherwise.
+    fn configured(
+        repos: &[Repository],
+        pins: BTreeMap<String, String>,
+    ) -> Result<ProjRepos, Box<dyn Error>> {
+        Ok(
+            match crate::repos::instance::configured_project_repositories()? {
+                Some(instance) => ProjRepos::with_instance(repos, pins, &instance),
+                None => ProjRepos::new(repos, pins),
+            },
+        )
+    }
+
     /// The repositories and pins of a single manifest.
     pub fn from_manifest(manifest: &Rproj) -> Result<ProjRepos, Box<dyn Error>> {
-        Ok(ProjRepos::new(
-            &manifest.repository,
-            manifest.repository_pins()?,
-        ))
+        ProjRepos::configured(&manifest.repository, manifest.repository_pins()?)
     }
 
     /// The repositories of the project in `root`, after the `--with-repos`
@@ -132,9 +178,94 @@ impl ProjRepos {
 
     /// The repositories of a solve for the entry `repo`, with Bioconductor
     /// release `bioc_version`.
+    ///
+    /// A solve has one feed of extended metadata for CRAN and one for each
+    /// Bioconductor release. If another repository that is on has the same
+    /// feed, but downloads its files from another repository, e.g. a curated
+    /// Bioconductor repository of a private Package Manager next to its full
+    /// Bioconductor repository, then only one of them uses the feed: the
+    /// built-in `cran` or `bioc` entry, or else the first one. The others are
+    /// read from their `PACKAGES` files, see [`ProjRepos::without_feed`].
     fn repos_of(&self, repo: &Repository, bioc_version: Option<&str>) -> Vec<PkgRepo> {
+        let own = self.own_repos_of(repo, bioc_version);
+        let shared = own.iter().any(|r| match r {
+            PkgRepo::Extended(feed) => !self.owns_feed(repo, feed, bioc_version),
+            PkgRepo::Cranlike(_) => false,
+        });
+        if shared {
+            self.without_feed(repo, bioc_version)
+        } else {
+            own
+        }
+    }
+
+    /// Whether `repo` uses `feed`, one of its feeds, see
+    /// [`ProjRepos::repos_of`].
+    fn owns_feed(
+        &self,
+        repo: &Repository,
+        feed: &MetadataFeed,
+        bioc_version: Option<&str>,
+    ) -> bool {
+        let users: Vec<&Repository> = self
+            .enabled()
+            .filter(|r| {
+                self.own_repos_of(r, bioc_version).iter().any(|o| {
+                    matches!(o, PkgRepo::Extended(f) if f.repo == feed.repo && f.files != feed.files)
+                })
+            })
+            .collect();
+        if users.is_empty() {
+            return true;
+        }
+        let mut candidates: Vec<&Repository> = users.clone();
+        candidates.push(repo);
+        let owner = candidates
+            .iter()
+            .filter(|r| r.is_builtin())
+            .min_by_key(|r| self.position(r))
+            .or_else(|| candidates.iter().min_by_key(|r| self.position(r)));
+        owner.is_some_and(|o| o.name.eq_ignore_ascii_case(&repo.name))
+    }
+
+    /// The position of `repo` in the precedence order.
+    fn position(&self, repo: &Repository) -> usize {
+        self.entries
+            .iter()
+            .position(|r| r.name.eq_ignore_ascii_case(&repo.name))
+            .unwrap_or(usize::MAX)
+    }
+
+    /// The repositories of `repo` from its `PACKAGES` files, without
+    /// extended metadata. The repositories below it, e.g. the `BioCsoft`
+    /// repository of a Bioconductor repository, are prefixed with its name,
+    /// e.g. `curated-bioc-BioCsoft`.
+    fn without_feed(&self, repo: &Repository, bioc_version: Option<&str>) -> Vec<PkgRepo> {
+        let Some(_) = repo.url else {
+            return vec![];
+        };
+        repos_for(&repo.name, &self.detected(repo), false, bioc_version)
+            .into_iter()
+            .map(|r| match r {
+                PkgRepo::Cranlike(c) if c.name != repo.name => PkgRepo::Cranlike(CranlikeRepo {
+                    protocol: c.protocol,
+                    ppm: c.ppm.clone(),
+                    ..CranlikeRepo::new(&format!("{}-{}", repo.name, c.name), &c.url)
+                }),
+                r => r,
+            })
+            .collect()
+    }
+
+    /// The repositories of a solve for the entry `repo`, on its own, see
+    /// [`ProjRepos::repos_of`].
+    fn own_repos_of(&self, repo: &Repository, bioc_version: Option<&str>) -> Vec<PkgRepo> {
         let extend = repo.is_extended();
-        if repo.is_cran() {
+        // The built-in entries of a private Package Manager instance have
+        // the URL of its repository, see `with_instance`.
+        if repo.url.is_some() {
+            repos_for(&repo.name, &self.detected(repo), extend, bioc_version)
+        } else if repo.is_cran() {
             if extend {
                 vec![PkgRepo::Extended(MetadataFeed::cran())]
             } else {
@@ -147,7 +278,8 @@ impl ProjRepos {
             let mirror = DetectedRepo::new(&crate::repos::bioc_mirror(), RepoType::Bioc);
             repos_for(BIOC_REPOSITORY_NAME, &mirror, extend, bioc_version)
         } else {
-            repos_for(&repo.name, &self.detected(repo), extend, bioc_version)
+            // A repository without a URL is built-in, see `check_repositories`.
+            vec![]
         }
     }
 
@@ -336,13 +468,14 @@ impl ProjRepos {
         self.enabled()
             .map(|repo| {
                 let extended = repo.is_extended();
-                let (name, metadata, repo_type) = if repo.is_cran() {
+                let builtin = repo.url.is_none();
+                let (name, metadata, repo_type) = if builtin && repo.is_cran() {
                     (
                         CRAN_REPOSITORY_NAME.to_string(),
                         extended.then(MetadataFeed::cran_metadata_url),
                         None,
                     )
-                } else if repo.is_bioc() {
+                } else if builtin && repo.is_bioc() {
                     (
                         BIOC_REPOSITORY_NAME.to_string(),
                         extended.then(MetadataFeed::bioc_metadata_url),
@@ -397,6 +530,17 @@ impl ProjRepos {
             None => !self.enabled().filter(|r| r.is_explicit()).any(is),
         }
     }
+}
+
+/// For tests: use the public Package Manager, whatever
+/// `PACKAGEMANAGER_ADDRESS` or the `ppm-address` config key of the machine
+/// say, so the default repositories of a project are the built-in ones, see
+/// [`ProjRepos::from_manifest`]. Setting the variable to the public instance,
+/// instead of removing it, also overrides the config key.
+#[cfg(test)]
+pub(crate) fn use_public_ppm() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| std::env::set_var("PACKAGEMANAGER_ADDRESS", "https://p3m.dev"));
 }
 
 #[cfg(test)]
@@ -591,6 +735,117 @@ mod tests {
         cran_first.enabled = Some(true);
         let repos = ProjRepos::new(&[cran_first, acme()], BTreeMap::new());
         assert_eq!(names(&repos), vec!["CRAN", "acme", "bioc"]);
+    }
+
+    /// A private Package Manager with a mixed CRAN + git repository `all`,
+    /// a `cran` repository, a Bioconductor repository and a curated
+    /// Bioconductor repository.
+    fn instance() -> Vec<Repository> {
+        vec![
+            typed(
+                "ppm-cran",
+                "https://ppm.acme.com/cran/latest",
+                RepoType::PpmCran,
+            ),
+            typed(
+                "curated-bioc",
+                "https://ppm.acme.com/curated-bioc/latest",
+                RepoType::PpmBioc,
+            ),
+            typed(
+                "bioc",
+                "https://ppm.acme.com/bioconductor/latest",
+                RepoType::PpmBioc,
+            ),
+            typed(
+                "cran",
+                "https://ppm.acme.com/all/latest",
+                RepoType::PpmOther,
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_private_instance_replaces_the_builtin_repositories() {
+        let repos = ProjRepos::with_instance(&[acme()], BTreeMap::new(), &instance());
+        assert_eq!(
+            names(&repos),
+            vec!["acme", "ppm-cran", "curated-bioc", "bioc", "cran"]
+        );
+
+        let mut repos = repos;
+        repos.set_type(
+            "acme",
+            describe("https://cran.acme.com", RepoType::CranLike),
+        );
+        let pkg = repos.pkg_repos(Some("3.22"));
+        let cranlike = |name: &str, url: &str| RepoId::Cranlike {
+            name: name.to_string(),
+            url: url.to_string(),
+        };
+        let curated = |sub: &str, path: &str| {
+            cranlike(
+                &format!("curated-bioc-{}", sub),
+                &format!(
+                    "https://ppm.acme.com/curated-bioc/latest/packages/3.22/{}",
+                    path
+                ),
+            )
+        };
+        assert_eq!(
+            pkg.iter().map(|r| r.repo_id()).collect::<Vec<_>>(),
+            vec![
+                cranlike("acme", "https://cran.acme.com"),
+                RepoId::Cran,
+                // The curated repository is not dropped, the built-in `bioc`
+                // has the Bioconductor feed, so it is read from its PACKAGES
+                // files.
+                curated("BioCsoft", "bioc"),
+                curated("BioCann", "data/annotation"),
+                curated("BioCexp", "data/experiment"),
+                curated("BioCworkflows", "workflows"),
+                curated("BioCbooks", "books"),
+                RepoId::Bioc("3.22".to_string()),
+                cranlike("cran", "https://ppm.acme.com/all/latest"),
+            ]
+        );
+        // The CRAN and Bioconductor feeds download from the instance.
+        let files = |r: &PkgRepo| match r {
+            PkgRepo::Extended(f) => f.files.clone(),
+            PkgRepo::Cranlike(_) => None,
+        };
+        assert_eq!(files(&pkg[1]).as_deref(), Some("https://ppm.acme.com/cran"));
+        assert_eq!(
+            files(&pkg[7]).as_deref(),
+            Some("https://ppm.acme.com/bioconductor")
+        );
+
+        // The lock file has their URLs and types.
+        let lock = repos.lock_repositories();
+        let bioc = lock.iter().find(|r| r.name == "bioc").unwrap();
+        assert_eq!(
+            bioc.url.as_deref(),
+            Some("https://ppm.acme.com/bioconductor/latest")
+        );
+        assert_eq!(bioc.repo_type, Some(RepoType::PpmBioc));
+        assert_eq!(bioc.metadata, None);
+    }
+
+    #[test]
+    fn a_private_instance_keeps_the_settings_of_the_builtin_entries() {
+        let off = Repository::disabled("bioc");
+        let repos = ProjRepos::with_instance(&[off], BTreeMap::new(), &instance());
+        assert_eq!(names(&repos), vec!["ppm-cran", "curated-bioc", "cran"]);
+        let bioc = repos.find("bioc").unwrap();
+        assert_eq!(
+            bioc.url.as_deref(),
+            Some("https://ppm.acme.com/bioconductor/latest")
+        );
+        // Without `bioc`, the curated repository has the feed.
+        let pkg = repos.pkg_repos(Some("3.22"));
+        assert!(pkg
+            .iter()
+            .any(|r| r.repo_id() == RepoId::Bioc("3.22".to_string())));
     }
 
     #[test]

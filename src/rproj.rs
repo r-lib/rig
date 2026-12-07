@@ -6173,6 +6173,7 @@ foo = "bar"
 
     #[test]
     fn bioc_repository_entry_is_checked() {
+        crate::proj_repos::use_public_ppm();
         let parse = |text: &str| -> Rproj {
             let m: Rproj = toml::from_str(&format!(
                 "[project]\nname = \"p\"\nversion = \"1.0.0\"\n{}",

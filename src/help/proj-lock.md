@@ -61,6 +61,19 @@ installations, or the ones you set up with `rig repos`: a project only uses
 the repositories in its `rproj.toml`, so it locks the same way on every
 machine.
 
+If you use your own Posit Package Manager instance, set with the
+`PACKAGEMANAGER_ADDRESS` environment variable or the `ppm-address` config key,
+then a project uses all R and Bioconductor repositories of that instance by
+default, instead of the public ones. The first repository with a CRAN or
+curated CRAN source is the built-in `cran` entry, the first Bioconductor
+repository is the built-in `bioc` entry, and the other repositories are added
+under their own names. A repository called `cran` or `bioc` that is not the
+main one is called `ppm-cran` or `ppm-bioc`. `rproj.lock` records the URLs of
+these repositories, so `rig proj sync` installs from the same instance on a
+machine that does not have it configured. `--without-repos` turns off
+repositories for one command, e.g. `rig proj lock
+--without-repos=curated-cran`.
+
 Add a repository with a `[[repository]]` entry:
 
 ```toml
@@ -90,7 +103,10 @@ type = "cran"
   vulnerabilities of each version. A source package of CRAN is downloaded
   from the mirror first, and from Posit Package Manager if the mirror does
   not have it. A binary package is always downloaded from Posit Package
-  Manager. `extend = false` turns this off, and rig only reads the `PACKAGES`
+  Manager. For a CRAN or Bioconductor repository of your own Package
+  Manager instance, older versions and binary packages come from that
+  repository, for a mirror or the public Package Manager they come from
+  `p3m.dev`. `extend = false` turns this off, and rig only reads the `PACKAGES`
   files of the repository. A CRAN repository of Posit Package Manager may
   serve its own full package history, and then rig reads that instead
   of <https://ppm.r-pkg.org/v1>. It also says which versions the repository
@@ -100,6 +116,11 @@ type = "cran"
   e.g. GitHub, is a CRAN repository (`ppm-cran`) if it serves its own package
   history. `rproj.lock` records the name of the repository for its packages
   that do not come from CRAN.
+* A Posit Package Manager repository whose sources are all Git repositories
+  (`ppm-git`), or whose sources are local, possibly with Git sources
+  (`ppm-local`). rig uses the PPM API to learn about all package versions and
+  binaries in these repositories, and `rproj.lock` records the files of each
+  version in the snapshot that added it.
 * A CRAN repository of Posit Package Manager, when rig cannot
   reach <https://ppm.r-pkg.org/v1> (`ppm-cran-extended-offline`). rig finds
   this out when it detects the type, and checks again after a day. Older

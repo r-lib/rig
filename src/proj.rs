@@ -43,12 +43,14 @@ use crate::platform::{
 };
 use crate::proj_repos::ProjRepos;
 use crate::repos::binaries::loader::{
-    BinaryTarget, ChainedBinaryLoader, CranlikeBinaryLoader, P3mBinaryLoader,
+    BinaryTarget, ChainedBinaryLoader, CranlikeBinaryLoader, P3mBinaryLoader, PpmGitBinaryLoader,
 };
 use crate::repos::binaries::offline::OfflineBinaryLoader;
 use crate::repos::binaries::{PpmStatus, MANYLINUX};
 use crate::repos::cranlike_metadata::{ensure_repos_fresh, minor_r_version};
-use crate::repos::feed::{BiocSetting, CranlikeProtocol, PkgRepo, RepoFilter, RepoId};
+use crate::repos::feed::{
+    BiocSetting, CranlikeProtocol, CranlikeRepo, PkgRepo, RepoFilter, RepoId,
+};
 use crate::repos::interpret_repos_args::{interpret_pkg_repos_args, PkgReposArgs};
 use crate::repos::r_universe::{lookup_remotes, url_sha256, RemoteRequest};
 use crate::repos::*;
@@ -2304,7 +2306,7 @@ pub(crate) fn sc_proj_solve_project_deps(
 ) -> Result<(RPackageRegistry, RegistrySolution), Box<dyn Error>> {
     let roots = [SolveRoot::project(deps.clone())?];
     let bioc_version = solve_bioc_version(&BiocSetting::default(), r_version, None);
-    let repos = ProjRepos::default();
+    let repos = ProjRepos::configured_default()?;
     let os_type = target.as_ref().map(BinaryTarget::os_type);
     sc_proj_solve_deps(
         r_version,
@@ -2466,6 +2468,12 @@ pub(crate) fn sc_proj_solve_deps(
     // binary index each.
     // A `ppm-cran-extended-offline` feed has no binary index; its binaries
     // come from asking PPM about each build, see `OfflineBinaryLoader`.
+    // A Package Manager Git or local repository has its own loader, for the binaries
+    // in the snapshots of its versions, instead of the `latest` ones.
+    let (ppm_git, plain): (Vec<CranlikeRepo>, Vec<CranlikeRepo>) = cranlike
+        .iter()
+        .cloned()
+        .partition(|r| r.protocol == CranlikeProtocol::PpmApi && r.ppm.is_some());
     let binaries: Option<Box<dyn BinaryIndexLoader>> = target.map(|t| {
         let mut loaders: Vec<Box<dyn BinaryIndexLoader>> =
             vec![Box::new(P3mBinaryLoader::new_for(t.clone(), &feeds))];
@@ -2475,8 +2483,11 @@ pub(crate) fn sc_proj_solve_deps(
                 loaders.push(Box::new(offline));
             }
         }
-        if !cranlike.is_empty() {
-            loaders.push(Box::new(CranlikeBinaryLoader::new_for(t, &cranlike)));
+        if !ppm_git.is_empty() {
+            loaders.push(Box::new(PpmGitBinaryLoader::new_for(t.clone(), &ppm_git)));
+        }
+        if !plain.is_empty() {
+            loaders.push(Box::new(CranlikeBinaryLoader::new_for(t, &plain)));
         }
         if loaders.len() == 1 {
             loaders.pop().unwrap()
@@ -9014,6 +9025,7 @@ mod tests {
 
     #[test]
     fn lock_fits_an_unchanged_manifest() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         write_dplyr_project(dir.path(), &[("R", "*"), ("dplyr", "*")]);
         assert!(lock_fits_manifest(dir.path()).unwrap());
@@ -9021,6 +9033,7 @@ mod tests {
 
     #[test]
     fn lock_fits_settings_the_manifest_does_not_have() {
+        crate::proj_repos::use_public_ppm();
         // E.g. from the user config of whoever made the lock.
         let dir = tempfile::tempdir().unwrap();
         write_dplyr_project(dir.path(), &[("dplyr", "*")]);
@@ -9048,6 +9061,7 @@ mod tests {
 
     #[test]
     fn lock_does_not_fit_a_changed_manifest() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         write_dplyr_project(dir.path(), &[("dplyr", "*"), ("cli", "*")]);
         assert!(!lock_fits_manifest(dir.path()).unwrap());
@@ -9072,6 +9086,7 @@ mod tests {
 
     #[test]
     fn proj_lock_check_fails_for_a_missing_or_stale_lock() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         write_dplyr_project(dir.path(), &[("dplyr", "*")]);
         assert!(proj_lock_check(dir.path(), RPROJ_LOCK_FILE, "rig proj lock").is_ok());
@@ -9518,6 +9533,7 @@ mod tests {
 
     #[test]
     fn a_workspace_has_one_solve_root_per_member() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         two_member_workspace(dir.path());
         let solve = proj_read_solve_roots(dir.path()).unwrap();
@@ -9536,6 +9552,7 @@ mod tests {
 
     #[test]
     fn a_plain_project_has_one_synthetic_solve_root() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         write_manifest(dir.path(), &Rproj::minimal("mypkg"));
         let solve = proj_read_solve_roots(dir.path()).unwrap();
@@ -9810,6 +9827,7 @@ mod tests {
 
     #[test]
     fn a_plain_package_project_gets_a_self_alias() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         let mut manifest = Rproj::minimal("rlang");
         manifest.project.type_ = Some("package".to_string());
@@ -9825,6 +9843,7 @@ mod tests {
 
     #[test]
     fn a_workspace_has_no_self_alias() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         two_member_workspace(dir.path());
         let solve = proj_read_solve_roots(dir.path()).unwrap();
@@ -9855,6 +9874,7 @@ mod tests {
 
     #[test]
     fn the_merged_r_requirement_intersects_the_members() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         two_member_workspace(dir.path());
         let mut b = Rproj::minimal("b");
@@ -9877,6 +9897,7 @@ mod tests {
 
     #[test]
     fn compute_package_groups_unions_every_members_direct_deps() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         two_member_workspace(dir.path());
 

@@ -1526,6 +1526,7 @@ mod tests {
         imported: &ImportedProject,
         options: &ApplyOptions,
     ) -> (Rproj, ApplyReport) {
+        crate::proj_repos::use_public_ppm();
         let mut manifest = Rproj::minimal("proj");
         let report = apply_imported(&mut manifest, imported, ApplyTo::New, options).unwrap();
         manifest.check_repositories().unwrap();
@@ -1553,6 +1554,7 @@ mod tests {
         manifest: &mut Rproj,
         imported: &ImportedProject,
     ) -> Result<ApplyReport, Box<dyn Error>> {
+        crate::proj_repos::use_public_ppm();
         apply_imported(manifest, imported, ApplyTo::Existing, &OPTIONS)
     }
 
@@ -1630,6 +1632,7 @@ mod tests {
     // Neither an R version, nor a Bioconductor release that tells it.
     #[test]
     fn without_an_r_version_the_r_requirement_stays() {
+        crate::proj_repos::use_public_ppm();
         for bioc_version in [None, Some("99.9")] {
             let mut manifest = Rproj::minimal("proj");
             manifest.add_dependency("R", ">= 4.2", false);
@@ -2859,6 +2862,7 @@ mod tests {
     // repository it would have been pinned to may be turned off.
     #[test]
     fn merging_does_not_pin_to_a_repository_that_is_turned_off() {
+        crate::proj_repos::use_public_ppm();
         let record = bioc_imported("3.19", &[cran()], &[bioc_pkg("Biobase", "2.64.0", None)]);
         let bioc_off_manifest = || {
             let mut manifest = Rproj::minimal("proj");
@@ -2883,6 +2887,7 @@ mod tests {
 
     #[test]
     fn merging_does_not_pin_a_package_to_two_repositories() {
+        crate::proj_repos::use_public_ppm();
         let mut manifest = Rproj::minimal("proj");
         manifest
             .repository
@@ -2911,6 +2916,7 @@ mod tests {
     // package, e.g. a CRAN mirror, but not from nowhere.
     #[test]
     fn merging_a_cran_package_needs_a_repository_that_serves_it() {
+        crate::proj_repos::use_public_ppm();
         let record = imported(&[cran()], &[pkg("cli", "3.6.3", "CRAN")]);
         let mut manifest = Rproj::minimal("proj");
         manifest
@@ -2929,6 +2935,7 @@ mod tests {
     // A package that another table of the manifest pins comes from there.
     #[test]
     fn merging_a_cran_package_pinned_elsewhere_does_not_need_cran() {
+        crate::proj_repos::use_public_ppm();
         let mut manifest = Rproj::minimal("proj");
         manifest.repository.extend([
             Repository::disabled(CRAN_REPOSITORY_NAME),

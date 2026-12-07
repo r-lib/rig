@@ -30,7 +30,9 @@ pub const OFFLINE_CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 /// `https://ppm.r-pkg.org/v1`. Version 4 knows that a PPM repository with
 /// CRAN and other sources, with its own extended metadata, is a CRAN
 /// repository. Version 5 has the `ppm-cran-extended-offline` type.
-const CACHE_FILE: &str = "repo-types-5.json";
+/// Version 6 knows about PPM Git repositories, version 7 about PPM local
+/// repositories.
+const CACHE_FILE: &str = "repo-types-7.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CacheEntry {
