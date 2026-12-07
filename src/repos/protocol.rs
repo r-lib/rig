@@ -5,6 +5,9 @@
 //!   Bioconductor release. CRAN mirrors, PPM's CRAN and Bioconductor
 //!   repositories, and Bioconductor mirrors use it, unless `extend` is false.
 //!   A CRAN mirror stays the first place to download source packages from.
+//!   A `ppm-cran-extended-offline` repository uses an extended feed that rig
+//!   builds itself, from the files of the repository and the metadata
+//!   embedded in rig, see [`crate::repos::offline`].
 //! * `r-universe`: the `PACKAGES` files, plus the r-universe API for the git
 //!   commit of each package.
 //! * `cran`: the `PACKAGES` files, for everything else.
@@ -57,6 +60,14 @@ pub fn repos_for(
                 feed.with_mirror(&ppm_source_url(repo)).with_name(name),
             )]
         }
+
+        // A PPM CRAN repository, without access to CRAN's extended metadata.
+        RepoType::PpmCranExtendedOffline if extend => match (&repo.ppm_base, &repo.ppm_repo) {
+            (Some(base), Some(ppm_repo)) => vec![PkgRepo::Extended(
+                MetadataFeed::offline(base, ppm_repo).with_name(name),
+            )],
+            _ => cranlike(),
+        },
 
         RepoType::PpmBioc | RepoType::Bioc if repo.bioc_subrepo.is_none() => {
             // A URL ending in `packages/<version>` is that version only.
@@ -138,6 +149,7 @@ pub fn repos_for(
         // snapshots, and any other CRAN-like repository.
         RepoType::Cran
         | RepoType::PpmCran
+        | RepoType::PpmCranExtendedOffline
         | RepoType::PpmBioc
         | RepoType::Bioc
         | RepoType::PpmOther
@@ -237,6 +249,49 @@ mod tests {
         );
         // The feed knows its repository, for the lock file.
         assert_eq!(feed.name.as_deref(), Some("ppm"));
+    }
+
+    #[test]
+    fn test_ppm_cran_offline() {
+        let mut d = detected(
+            "https://ppm.acme.com/cran/__linux__/jammy/latest",
+            RepoType::PpmCranExtendedOffline,
+        );
+        d.ppm_base = Some("https://ppm.acme.com".to_string());
+        d.ppm_repo = Some("cran".to_string());
+        let repos = repos_for("acme", &d, true, None);
+        let [PkgRepo::Extended(feed)] = repos.as_slice() else {
+            panic!("not one feed: {:?}", repos);
+        };
+        assert_eq!(feed.repo, RepoId::Cran);
+        assert_eq!(
+            feed.allpackages_url,
+            "https://ppm.acme.com/cran/latest/src/contrib/Meta/archive.rds"
+        );
+        assert_eq!(
+            feed.mirror.as_deref(),
+            Some("https://ppm.acme.com/cran/latest")
+        );
+        assert_eq!(feed.name.as_deref(), Some("acme"));
+        let source = feed.offline.as_ref().unwrap();
+        assert_eq!(source.ppm_base, "https://ppm.acme.com");
+        assert_eq!(source.ppm_repo, "cran");
+
+        // It replaces the default CRAN feed.
+        let all = PkgRepo::one_cran_feed(vec![
+            PkgRepo::Extended(MetadataFeed::cran()),
+            repos[0].clone(),
+        ]);
+        assert_eq!(all, repos);
+
+        // Without the extended metadata it is the PACKAGES files.
+        assert_eq!(
+            repos_for("acme", &d, false, None),
+            vec![cranlike(
+                "acme",
+                "https://ppm.acme.com/cran/__linux__/jammy/latest"
+            )]
+        );
     }
 
     #[test]

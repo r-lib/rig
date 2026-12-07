@@ -130,32 +130,33 @@ pub(crate) fn parse_plain_version(str: &str) -> Option<semver::Version> {
     Some(semver::Version::new(major, minor, patch))
 }
 
-#[tokio::main]
-pub async fn resolve_versions(
+pub fn resolve_versions(
     vers: Vec<String>,
     platform: &str,
     arch: &str,
 ) -> Result<Vec<Rversion>, Box<dyn Error>> {
-    let client = http_client();
-    let client = &client;
-    let out: Vec<Result<Rversion, Box<dyn Error>>> = future::join_all(
-        vers.into_iter()
-            .map(move |ver| async move { resolve_version(client, &ver, platform, arch).await }),
-    )
-    .await;
+    crate::utils::block_on(async move {
+        let client = http_client();
+        let client = &client;
+        let out: Vec<Result<Rversion, Box<dyn Error>>> =
+            future::join_all(vers.into_iter().map(move |ver| async move {
+                resolve_version(client, &ver, platform, arch).await
+            }))
+            .await;
 
-    // We quit with the first error we found
-    let mut out2: Vec<Rversion> = vec![];
-    for o in out {
-        match o {
-            Ok(x) => out2.push(x),
-            Err(x) => {
-                bail!("Failed to resolve R version: {}", x.to_string())
-            }
-        };
-    }
+        // We quit with the first error we found
+        let mut out2: Vec<Rversion> = vec![];
+        for o in out {
+            match o {
+                Ok(x) => out2.push(x),
+                Err(x) => {
+                    bail!("Failed to resolve R version: {}", x.to_string())
+                }
+            };
+        }
 
-    Ok(out2)
+        Ok(out2)
+    })
 }
 
 async fn resolve_version(

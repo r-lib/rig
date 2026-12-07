@@ -78,7 +78,8 @@ jobs:
         cargo clippy --all-targets -- -D warnings
         cargo test
         cargo test -p xtask
-        cargo xtask gen-help --check
+        cargo test -p rig-help
+        cargo xtask fmt-help --check
         cargo xtask gen-rvenv-shim --check
 
     - name: Build rig

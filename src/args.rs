@@ -13,18 +13,17 @@ use crate::windows_arch::*;
 
 // The command help text is written in Markdown in `src/help/*.md`: the lead
 // paragraph is the short summary (`about`, `ABOUT_*`) and the rest is the long
-// `--help` text (`long_about`, `HELP_*`). The `xtask` crate
-// (`cargo xtask gen-help`) renders both to colored ANSI into the generated,
-// committed `src/help-generated.in` below. Edit the Markdown, then regenerate
-// with `make help`. Do not edit `src/help-generated.in` by hand.
-std::include!("help-generated.in");
+// `--help` text (`long_about`, `HELP_*`). The build script of the `rig-help`
+// crate renders both to colored ANSI string constants at build time.
+use rig_help::*;
 
 // Accepted values of `--pak-version`. "rc" is deprecated: it is the same as
 // "stable" now, so we still accept it, but do not advertise it in the help.
 /// The repository types, see `RepoType` in `src/repos/detect.rs`.
-pub const REPO_TYPES: [&str; 12] = [
+pub const REPO_TYPES: [&str; 13] = [
     "cran",
     "ppm-cran",
+    "ppm-cran-extended-offline",
     "ppm-bioc",
     "ppm-other",
     "ppm-git",
@@ -1574,6 +1573,14 @@ pub fn rig_app() -> Command {
                             .help("key=value pair to set")
                             .required(true),
                     ),
+            )
+            .subcommand(
+                Command::new("delete")
+                    .aliases(["rm", "del", "remove"])
+                    .about(ABOUT_CONFIG_DELETE)
+                    .long_about(HELP_CONFIG_DELETE)
+                    .display_order(0)
+                    .arg(Arg::new("key").help("config key to delete").required(true)),
             );
         rig = rig.subcommand(cmd_config);
     }

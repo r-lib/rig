@@ -28,6 +28,9 @@
   package file, `rig proj sync` builds the package from git at the locked
   commit.
 
+* New `rig config delete` command, to remove an entry from the rig
+  configuration file.
+
 ## Posit Package Manager
 
 * If `PACKAGEMANAGER_ADDRESS`, or the new `ppm-address` configuration entry,

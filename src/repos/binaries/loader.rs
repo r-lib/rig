@@ -97,8 +97,11 @@ impl P3mBinaryLoader {
     /// A loader for the indices of `feeds`, whose metadata must already be
     /// in the cache, see [`crate::repos::cranlike_metadata::ensure_feeds_fresh`].
     pub fn new_for(target: BinaryTarget, feeds: &[MetadataFeed]) -> Self {
+        // The offline feeds have no binary index, see
+        // [`super::offline::OfflineBinaryLoader`].
         let feeds = feeds
             .iter()
+            .filter(|feed| feed.offline.is_none())
             .map(|feed| {
                 let names = if feed.repo.is_bioc() {
                     // Without the names, no Bioconductor index is fetched,

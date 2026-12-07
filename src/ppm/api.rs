@@ -167,23 +167,21 @@ pub async fn get_paged_at<T: DeserializeOwned>(
 /// The largest page rig asks for.
 const PAGE_SIZE: usize = 100;
 
-#[tokio::main]
-async fn get_<T: DeserializeOwned>(
+fn get_<T: DeserializeOwned>(
     base: &str,
     segments: &[&str],
     q: &Query,
 ) -> Result<T, Box<dyn Error>> {
-    get_at(base, segments, q).await
+    crate::utils::block_on(async move { get_at(base, segments, q).await })
 }
 
-#[tokio::main]
-async fn get_paged_<T: DeserializeOwned>(
+fn get_paged_<T: DeserializeOwned>(
     base: &str,
     segments: &[&str],
     q: &Query,
     limit: usize,
 ) -> Result<Vec<T>, Box<dyn Error>> {
-    get_paged_at(base, segments, q, limit).await
+    crate::utils::block_on(async move { get_paged_at(base, segments, q, limit).await })
 }
 
 /// `GET <ppm>/__api__/<segments>?<q>`, parsed.

@@ -45,6 +45,7 @@ use crate::proj_repos::ProjRepos;
 use crate::repos::binaries::loader::{
     BinaryTarget, ChainedBinaryLoader, CranlikeBinaryLoader, P3mBinaryLoader, PpmGitBinaryLoader,
 };
+use crate::repos::binaries::offline::OfflineBinaryLoader;
 use crate::repos::binaries::{PpmStatus, MANYLINUX};
 use crate::repos::cranlike_metadata::{ensure_repos_fresh, minor_r_version};
 use crate::repos::feed::{
@@ -2465,6 +2466,8 @@ pub(crate) fn sc_proj_solve_deps(
     // solver can backtrack over. Their P3M indices are fetched lazily too, one
     // request per package the solve visits. CRAN-like repositories have one
     // binary index each.
+    // A `ppm-cran-extended-offline` feed has no binary index; its binaries
+    // come from asking PPM about each build, see `OfflineBinaryLoader`.
     // A Package Manager Git or local repository has its own loader, for the binaries
     // in the snapshots of its versions, instead of the `latest` ones.
     let (ppm_git, plain): (Vec<CranlikeRepo>, Vec<CranlikeRepo>) = cranlike
@@ -2472,15 +2475,23 @@ pub(crate) fn sc_proj_solve_deps(
         .cloned()
         .partition(|r| r.protocol == CranlikeProtocol::PpmApi && r.ppm.is_some());
     let binaries: Option<Box<dyn BinaryIndexLoader>> = target.map(|t| {
-        let p3m = Box::new(P3mBinaryLoader::new_for(t.clone(), &feeds));
-        if cranlike.is_empty() {
-            p3m as Box<dyn BinaryIndexLoader>
-        } else {
-            let mut loaders: Vec<Box<dyn BinaryIndexLoader>> = vec![p3m];
-            if !ppm_git.is_empty() {
-                loaders.push(Box::new(PpmGitBinaryLoader::new_for(t.clone(), &ppm_git)));
+        let mut loaders: Vec<Box<dyn BinaryIndexLoader>> =
+            vec![Box::new(P3mBinaryLoader::new_for(t.clone(), &feeds))];
+        if feeds.iter().any(|f| f.offline.is_some()) {
+            let offline = OfflineBinaryLoader::new_for(t.clone(), &feeds);
+            if !offline.is_empty() {
+                loaders.push(Box::new(offline));
             }
+        }
+        if !ppm_git.is_empty() {
+            loaders.push(Box::new(PpmGitBinaryLoader::new_for(t.clone(), &ppm_git)));
+        }
+        if !plain.is_empty() {
             loaders.push(Box::new(CranlikeBinaryLoader::new_for(t, &plain)));
+        }
+        if loaders.len() == 1 {
+            loaders.pop().unwrap()
+        } else {
             Box::new(ChainedBinaryLoader::new(loaders))
         }
     });
@@ -3961,25 +3972,27 @@ pub(crate) fn proj_lock_keep_targets(
     proj_lock(root, &opts, args)
 }
 
-/// Lock the project in `root` for R `r_version` and the default platform
-/// set, at exactly the package versions of `locked_versions` (package name
+/// Lock the project in `root` for R `r_version` (or the R `rig proj lock`
+/// picks, if `None`) and the default platform set, at exactly the package versions of `locked_versions` (package name
 /// and requirement) and the git commits of `locked_git_shas`. This is how
 /// `rig proj renv import` writes `rproj.lock` with the versions of
 /// `renv.lock`. Fails if they do not resolve.
+///
+/// An import has no `--platform` or `--arch` of the machine, so there is
+/// nothing from the command line to take into account.
 pub(crate) fn proj_lock_locked_versions(
     root: &Path,
-    r_version: &str,
+    r_version: Option<&str>,
     locked_versions: Vec<(String, String)>,
     locked_git_shas: HashMap<GitSourceKey, String>,
-    args: &ArgMatches,
 ) -> Result<(), Box<dyn Error>> {
     let opts = ProjLockOptions {
-        r_versions: vec![r_version.to_string()],
+        r_versions: r_version.map(str::to_string).into_iter().collect(),
         locked_versions,
         locked_git_shas,
         ..Default::default()
     };
-    proj_lock(root, &opts, args)
+    proj_lock(root, &opts, &ArgMatches::default())
 }
 
 /// Whether the existing lock of the project in `root` still fits its

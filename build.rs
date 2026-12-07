@@ -10,11 +10,22 @@ mod pager;
 
 include!("src/args.rs");
 
+// The embedded ALLPACKAGES data, see `src/repos/allpackages_embed/`.
+#[path = "src/repos/allpackages_embed/generate.rs"]
+mod allpackages_generate;
+// Named `codec`, as in rig, because `generate.rs` refers to it as
+// `super::codec`.
+#[allow(dead_code)]
+#[path = "src/repos/allpackages_embed/codec.rs"]
+mod codec;
+
 fn main() -> Result<(), Error> {
     #[cfg(target_os = "windows")]
     {
         static_vcruntime::metabuild();
     }
+
+    generate_allpackages();
 
     // `rig_app()` builds the whole clap command tree in a single function, so in
     // an unoptimized build its stack frame is larger than the 1 MB main thread
@@ -25,6 +36,25 @@ fn main() -> Result<(), Error> {
         .expect("failed to spawn completion generator thread")
         .join()
         .expect("completion generator thread panicked")
+}
+
+/// Download the ALLPACKAGES metadata and build the embedded data in
+/// `OUT_DIR`. The build fails if this fails.
+fn generate_allpackages() {
+    use std::hash::{Hash, Hasher};
+
+    let out_dir = std::path::PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR is set"));
+    let bioc_versions = include_str!("src/data/r-version-to-bioc-version.json");
+    // Rebuild the data if the code that builds it changes.
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    include_str!("src/repos/allpackages_embed/codec.rs").hash(&mut hasher);
+    include_str!("src/repos/allpackages_embed/generate.rs").hash(&mut hasher);
+    bioc_versions.hash(&mut hasher);
+    let fingerprint = format!("{:016x}", hasher.finish());
+
+    if let Err(e) = allpackages_generate::generate(&out_dir, bioc_versions, &fingerprint) {
+        panic!("cannot build the embedded ALLPACKAGES data: {}", e);
+    }
 }
 
 fn generate_completions() -> Result<(), Error> {

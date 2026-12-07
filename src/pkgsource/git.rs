@@ -408,33 +408,34 @@ pub fn resolve_release_tag(owner: &str, repo: &str) -> Result<String, Box<dyn Er
     resolve_release_tag_(owner, repo)
 }
 
-#[tokio::main]
-async fn resolve_release_tag_(owner: &str, repo: &str) -> Result<String, Box<dyn Error>> {
-    let url = format!("https://github.com/{}/{}/releases/latest", owner, repo);
-    let client = http_client_builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()?;
-    let resp = client.get(&url).send().await?;
-    let location = resp
-        .headers()
-        .get(reqwest::header::LOCATION)
-        .ok_or_else(|| {
-            simple_error::SimpleError::new(format!(
-                "{} did not redirect to a release (no releases published?)",
-                url
-            ))
-        })?
-        .to_str()?;
-    let tag = location
-        .rsplit_once("/releases/tag/")
-        .map(|(_, tag)| tag)
-        .ok_or_else(|| {
-            simple_error::SimpleError::new(format!(
-                "Unexpected redirect from {}: {}",
-                url, location
-            ))
-        })?;
-    Ok(percent_decode(tag))
+fn resolve_release_tag_(owner: &str, repo: &str) -> Result<String, Box<dyn Error>> {
+    crate::utils::block_on(async move {
+        let url = format!("https://github.com/{}/{}/releases/latest", owner, repo);
+        let client = http_client_builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+        let resp = client.get(&url).send().await?;
+        let location = resp
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .ok_or_else(|| {
+                simple_error::SimpleError::new(format!(
+                    "{} did not redirect to a release (no releases published?)",
+                    url
+                ))
+            })?
+            .to_str()?;
+        let tag = location
+            .rsplit_once("/releases/tag/")
+            .map(|(_, tag)| tag)
+            .ok_or_else(|| {
+                simple_error::SimpleError::new(format!(
+                    "Unexpected redirect from {}: {}",
+                    url, location
+                ))
+            })?;
+        Ok(percent_decode(tag))
+    })
 }
 
 /// Minimal percent-decoding for a URL path segment (a git tag name has no

@@ -194,9 +194,8 @@ async fn fetch_build_log(url: &reqwest::Url) -> Result<Option<String>, Box<dyn E
     Ok(Some(resp.text().await?))
 }
 
-#[tokio::main]
-async fn fetch_build_log_(url: &reqwest::Url) -> Result<Option<String>, Box<dyn Error>> {
-    fetch_build_log(url).await
+fn fetch_build_log_(url: &reqwest::Url) -> Result<Option<String>, Box<dyn Error>> {
+    crate::utils::block_on(async move { fetch_build_log(url).await })
 }
 
 /// Pick a field out of P3M's generated build-log page.

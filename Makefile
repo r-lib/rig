@@ -139,7 +139,7 @@ linux-in-docker:
 		-e LOCAL_UID=`id -u` -e LOCAL_GID=`id -g` $(DOCKER_ARCH) \
 		rlib/rig-alpine:latest make linux
 
-VARIANTS = ubuntu-20.04 ubuntu-22.04 ubuntu-24.04 ubuntu-26.04 debian-12 debian-13 rockylinux/rockylinux-8 rockylinux/rockylinux-9 rockylinux/rockylinux-10 opensuse/leap-15.6 fedora-43 fedora-44 almalinux-8 almalinux-9 almalinux-10 redhat/ubi8 redhat/ubi9 redhat/ubi10
+VARIANTS = ubuntu-20.04 ubuntu-22.04 ubuntu-24.04 ubuntu-26.04 debian-12 debian-13 rockylinux/rockylinux-8 rockylinux/rockylinux-9 rockylinux/rockylinux-10 opensuse/leap-15.6 fedora-43 fedora-44 fedora-45 almalinux-8 almalinux-9 almalinux-10 redhat/ubi8 redhat/ubi9 redhat/ubi10
 print-linux-variants:
 	@echo $(VARIANTS)
 print-linux-variants-json:
@@ -336,12 +336,11 @@ README.md: README.qmd website/_partials/intro.md website/_partials/feedback.md w
 fonts-asset:
 	./tools/make-fonts-asset.sh
 
-# Regenerate src/help-generated.in (the colored ANSI short `about` and long
-# `--help` strings) from the Markdown sources in src/help/*.md. Each file's lead
-# paragraph is the short summary, the rest is the long help. Run after editing
-# any of those files.
+# Rewrap the prose in src/help/*.md to 75 visible columns. Run after editing
+# any of those files. The colored ANSI help strings are rendered from them at
+# build time by the `rig-help` crate.
 help:
-	cargo xtask gen-help
+	cargo xtask fmt-help
 
 # Regenerate the committed DESCRIPTION and Meta/package.rds in
 # src/data/rvenv-shim from the package source in src/data/rvenv-pkg. `rig proj

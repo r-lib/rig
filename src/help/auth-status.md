@@ -9,8 +9,8 @@ it, and where. With a URL or a repository name, show only that.
 The `source` column tells where the credentials come from:
 
 * `url`: a password in the URL.
-* `env:RIG_REPO_<NAME>_PASSWORD`, `env:PACKAGEMANAGER_TOKEN`: an
-  environment variable.
+* `env:RIG_REPO_<NAME>_PASSWORD`, `env:PACKAGEMANAGER_TOKEN`: an environment
+  variable.
 * `ppm-sso:<file>`: a PPM SSO token.
 * `netrc:<file>`: a netrc file.
 * `keyring:<backend>:<key>`: the system credential store.

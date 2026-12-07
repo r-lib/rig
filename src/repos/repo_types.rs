@@ -20,13 +20,19 @@ use super::detect::{describe, detect_repo_type, DetectedRepo, RepoType};
 /// How long a detected type is used before it is detected again.
 pub const CACHE_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
+/// How long a `ppm-cran-extended-offline` type is used. Shorter than
+/// [`CACHE_TTL`], so that rig goes back to the extended metadata soon after
+/// it can be reached again.
+pub const OFFLINE_CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// Version 2 knows about the own extended metadata of PPM CRAN repositories.
 /// Version 3 has the format 1.x extended metadata URLs, e.g.
 /// `https://ppm.r-pkg.org/v1`. Version 4 knows that a PPM repository with
 /// CRAN and other sources, with its own extended metadata, is a CRAN
-/// repository. Version 5 knows about PPM Git repositories, version 6 about
-/// PPM local repositories.
-const CACHE_FILE: &str = "repo-types-6.json";
+/// repository. Version 5 has the `ppm-cran-extended-offline` type.
+/// Version 6 knows about PPM Git repositories, version 7 about PPM local
+/// repositories.
+const CACHE_FILE: &str = "repo-types-7.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CacheEntry {
@@ -97,10 +103,14 @@ where
             }
         }
         // A declared type is not checked, but the detection may find the
-        // repository's own extended metadata.
+        // repository's own extended metadata, or that CRAN's extended
+        // metadata cannot be reached.
         Some(RepoType::PpmCran) => {
             let detected = cached_or_detect(url, cache, now, &detect, false);
-            if detected.repo_type == RepoType::PpmCran {
+            if matches!(
+                detected.repo_type,
+                RepoType::PpmCran | RepoType::PpmCranExtendedOffline
+            ) {
                 detected
             } else {
                 describe(url, RepoType::PpmCran)
@@ -125,7 +135,7 @@ where
 {
     let mut entries = cache.map(read_cache).unwrap_or_default();
     if let Some(entry) = entries.get(url) {
-        if now.saturating_sub(entry.detected_at) < CACHE_TTL.as_secs() {
+        if now.saturating_sub(entry.detected_at) < cache_ttl(&entry.repo).as_secs() {
             debug!("Type of repository {} from the cache", url);
             return entry.repo.clone();
         }
@@ -163,6 +173,20 @@ where
         }
     }
     repo
+}
+
+/// How long the detected type of `repo` is used, see [`OFFLINE_CACHE_TTL`].
+fn cache_ttl(repo: &DetectedRepo) -> Duration {
+    let offline = repo.repo_type == RepoType::PpmCranExtendedOffline
+        || repo
+            .ppm_repos
+            .iter()
+            .any(|r| r.repo_type == RepoType::PpmCranExtendedOffline);
+    if offline {
+        OFFLINE_CACHE_TTL
+    } else {
+        CACHE_TTL
+    }
 }
 
 fn read_cache(path: &Path) -> Cache {
@@ -239,6 +263,36 @@ mod tests {
         );
         assert_eq!(d.repo_type, RepoType::PpmCran);
         assert_eq!(d.ppm_repo.as_deref(), Some("cran"));
+    }
+
+    #[test]
+    fn offline_type_is_cached_for_a_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("types.json");
+        let calls = Cell::new(0);
+        let url = "https://ppm.acme.com/cran/latest";
+        let det = detector(RepoType::PpmCranExtendedOffline, &calls);
+        resolve_repo_with(url, None, Some(&path), 1000, &det);
+        resolve_repo_with(url, None, Some(&path), 1000 + 23 * 3600, &det);
+        assert_eq!(calls.get(), 1);
+        // After a day it is detected again, CRAN's metadata may be back.
+        resolve_repo_with(url, None, Some(&path), 1000 + 25 * 3600, &det);
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn declared_ppm_cran_may_be_offline() {
+        let det = |url: &str| -> Result<DetectedRepo, Box<dyn Error>> {
+            Ok(describe(url, RepoType::PpmCranExtendedOffline))
+        };
+        let d = resolve_repo_with(
+            "https://ppm.acme.com/cran/latest",
+            Some(RepoType::PpmCran),
+            None,
+            0,
+            det,
+        );
+        assert_eq!(d.repo_type, RepoType::PpmCranExtendedOffline);
     }
 
     #[test]

@@ -5,6 +5,10 @@
 //! * `cran`: a CRAN mirror, with `src/contrib/Meta/archive.rds`.
 //! * `ppm-cran`, `ppm-bioc`: the (non-curated) CRAN and Bioconductor
 //!   repositories of a Posit Package Manager (PPM) instance, at `latest`.
+//! * `ppm-cran-extended-offline`: a `ppm-cran` repository, when the extended
+//!   metadata of CRAN (`https://ppm.r-pkg.org/v1`) cannot be reached. rig
+//!   then builds the history of the repository from its own files and the
+//!   copy of the metadata embedded in rig, see [`crate::repos::offline`].
 //! * `ppm-other`: any other R repository of a PPM instance: curated CRAN, git,
 //!   local, or a mix of sources.
 //! * `ppm-snapshot`: a PPM repository at a fixed snapshot (date or id).
@@ -39,7 +43,7 @@ use serde::{Deserialize, Serialize};
 use crate::download::probe_url;
 use crate::utils::{http_client, http_client_builder};
 
-use super::feed::{BIOC_METADATA_URL, PPM_METADATA_URL};
+use super::feed::{MetadataFeed, BIOC_METADATA_URL, PPM_METADATA_URL};
 use super::latest_bioc_release;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +51,7 @@ use super::latest_bioc_release;
 pub enum RepoType {
     Cran,
     PpmCran,
+    PpmCranExtendedOffline,
     PpmBioc,
     PpmOther,
     /// A PPM repository whose sources are all Git.
@@ -66,6 +71,7 @@ impl RepoType {
         match self {
             RepoType::Cran => "cran",
             RepoType::PpmCran => "ppm-cran",
+            RepoType::PpmCranExtendedOffline => "ppm-cran-extended-offline",
             RepoType::PpmBioc => "ppm-bioc",
             RepoType::PpmOther => "ppm-other",
             RepoType::PpmGit => "ppm-git",
@@ -79,9 +85,10 @@ impl RepoType {
         }
     }
 
-    pub const ALL: [RepoType; 12] = [
+    pub const ALL: [RepoType; 13] = [
         RepoType::Cran,
         RepoType::PpmCran,
+        RepoType::PpmCranExtendedOffline,
         RepoType::PpmBioc,
         RepoType::PpmOther,
         RepoType::PpmGit,
@@ -205,6 +212,9 @@ impl DetectedRepo {
 fn extension_of(repo_type: RepoType) -> (bool, Option<String>) {
     match repo_type {
         RepoType::Cran | RepoType::PpmCran => (true, Some(PPM_METADATA_URL.to_string())),
+        // Extended, but from the repository's own files and the metadata
+        // embedded in rig, not from a metadata server.
+        RepoType::PpmCranExtendedOffline => (true, None),
         RepoType::PpmBioc | RepoType::Bioc => (true, Some(BIOC_METADATA_URL.to_string())),
         _ => (false, None),
     }
@@ -559,6 +569,21 @@ pub struct PpmApi {
     /// This metadata has the repository's policy: blocked versions and known
     /// vulnerabilities.
     pub own_metadata: HashSet<String>,
+    /// Whether CRAN's extended metadata (`https://ppm.r-pkg.org/v1`, or
+    /// `RIG_ALLPACKAGES_URL`) could not be reached. Then a CRAN repository
+    /// without its own metadata is `ppm-cran-extended-offline`.
+    pub cran_metadata_offline: bool,
+}
+
+/// `rtype`, or `ppm-cran-extended-offline` for a CRAN repository that has to
+/// do without extended metadata: it has none of its own, and CRAN's cannot
+/// be reached.
+fn offline_if_needed(rtype: RepoType, own_metadata: bool, api: &PpmApi) -> RepoType {
+    if rtype == RepoType::PpmCran && !own_metadata && api.cran_metadata_offline {
+        RepoType::PpmCranExtendedOffline
+    } else {
+        rtype
+    }
 }
 
 /// The type of a live (not snapshot) PPM R repository, from its sources, and
@@ -593,12 +618,10 @@ fn ppm_repo_list(base: &str, repos: &[PpmRepo], api: &PpmApi) -> Vec<PpmRepoInfo
         .iter()
         .filter(|r| r.is_r())
         .map(|r| {
-            let (repo_type, guessed) = ppm_repo_type(
-                &r.name,
-                r.is_bioc(),
-                api.sources.get(&r.id),
-                api.own_metadata.contains(&r.name),
-            );
+            let own = api.own_metadata.contains(&r.name);
+            let (repo_type, guessed) =
+                ppm_repo_type(&r.name, r.is_bioc(), api.sources.get(&r.id), own);
+            let repo_type = offline_if_needed(repo_type, own, api);
             let (extensible, metadata) = ppm_extension_of(base, &r.name, repo_type, api);
             PpmRepoInfo {
                 name: r.name.clone(),
@@ -686,7 +709,9 @@ fn classify_ppm(url: &str, api: &PpmApi) -> Result<DetectedRepo, Box<dyn Error>>
     }
 
     let sources = repo.and_then(|r| api.sources.get(&r.id));
-    let (rtype, guessed) = ppm_repo_type(name, is_bioc, sources, api.own_metadata.contains(name));
+    let own = api.own_metadata.contains(name);
+    let (rtype, guessed) = ppm_repo_type(name, is_bioc, sources, own);
+    let rtype = offline_if_needed(rtype, own, api);
     let mut d = mk(rtype);
     if rtype == RepoType::PpmCran {
         (d.extensible, d.metadata) = ppm_extension_of(&base, name, rtype, api);
@@ -708,6 +733,7 @@ pub(crate) fn describe(url: &str, rtype: RepoType) -> DetectedRepo {
     let mut d = DetectedRepo::new(&url, rtype);
     match rtype {
         RepoType::PpmCran
+        | RepoType::PpmCranExtendedOffline
         | RepoType::PpmBioc
         | RepoType::PpmOther
         | RepoType::PpmGit
@@ -842,52 +868,72 @@ async fn ppm_api(client: &reqwest::Client, url: &str) -> PpmApi {
         repos: Some(repos),
         sources,
         own_metadata,
+        cran_metadata_offline: false,
     }
 }
 
 /// Detect the type of the repository at `url`.
-#[tokio::main]
-pub async fn detect_repo_type(url: &str) -> Result<DetectedRepo, Box<dyn Error>> {
-    let url = normalize_url(url);
-    let bioc_version = match latest_bioc_release() {
-        Some(v) => v,
-        None => bail!("Cannot determine the current Bioconductor version"),
-    };
-    let paths = probe_paths(&bioc_version);
+pub fn detect_repo_type(url: &str) -> Result<DetectedRepo, Box<dyn Error>> {
+    crate::utils::block_on(async move {
+        let url = normalize_url(url);
+        let bioc_version = match latest_bioc_release() {
+            Some(v) => v,
+            None => bail!("Cannot determine the current Bioconductor version"),
+        };
+        let paths = probe_paths(&bioc_version);
 
-    if url.to_lowercase().starts_with("file://") {
-        return Ok(classify(&url, &probe_files(&url, &paths)?));
-    }
-    if Url::parse(&url).is_err() {
-        bail!("Invalid repository URL: {}", url);
-    }
-
-    let client = http_client_builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .unwrap_or_else(|_| http_client());
-    let client = &client;
-    let probes = future::join_all(paths.iter().map(|p| {
-        let purl = format!("{}/{}", url, p);
-        async move {
-            let r = probe_url(client, &purl).await;
-            Probe {
-                status: redirected_away(&purl, r.final_url.as_deref())
-                    .then_some(404)
-                    .or(r.status),
-                repository_type: r.repository_type,
-            }
+        if url.to_lowercase().starts_with("file://") {
+            return Ok(classify(&url, &probe_files(&url, &paths)?));
         }
-    }))
-    .await;
-    let probes = probes_from_vec(probes);
+        if Url::parse(&url).is_err() {
+            bail!("Invalid repository URL: {}", url);
+        }
 
-    if probes.is_ppm() {
-        let api = ppm_api(client, &url).await;
-        classify_ppm(&url, &api)
-    } else {
-        Ok(classify(&url, &probes))
-    }
+        let client = http_client_builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .unwrap_or_else(|_| http_client());
+        let client = &client;
+        let probes = future::join_all(paths.iter().map(|p| {
+            let purl = format!("{}/{}", url, p);
+            async move {
+                let r = probe_url(client, &purl).await;
+                Probe {
+                    status: redirected_away(&purl, r.final_url.as_deref())
+                        .then_some(404)
+                        .or(r.status),
+                    repository_type: r.repository_type,
+                }
+            }
+        }))
+        .await;
+        let probes = probes_from_vec(probes);
+
+        if probes.is_ppm() {
+            // Whether CRAN's extended metadata can be reached decides between
+            // `ppm-cran` and `ppm-cran-extended-offline`. Asked at the same time
+            // as the API.
+            let cran_metadata = MetadataFeed::cran().allpackages_url;
+            let (mut api, metadata_probe) =
+                future::join(ppm_api(client, &url), probe_url(client, &cran_metadata)).await;
+            if !matches!(metadata_probe.status, Some(200..=299)) {
+                debug!(
+                    "CRAN extended metadata at {} is not available ({}), PPM CRAN repositories \
+                     without their own metadata are offline",
+                    cran_metadata,
+                    metadata_probe
+                        .error
+                        .clone()
+                        .or_else(|| metadata_probe.status.map(|s| format!("HTTP {}", s)))
+                        .unwrap_or_default()
+                );
+                api.cran_metadata_offline = true;
+            }
+            classify_ppm(&url, &api)
+        } else {
+            Ok(classify(&url, &probes))
+        }
+    })
 }
 
 #[cfg(test)]
@@ -983,6 +1029,7 @@ mod tests {
             ]),
             sources,
             own_metadata: HashSet::new(),
+            cran_metadata_offline: false,
         }
     }
 
@@ -1226,6 +1273,59 @@ mod tests {
         let d = classify_ppm("https://p3m.dev", &api).unwrap();
         let cran = d.ppm_repos.iter().find(|r| r.name == "cran").unwrap();
         assert_eq!(cran.metadata.as_deref(), Some("https://p3m.dev/cran"));
+    }
+
+    #[test]
+    fn test_classify_ppm_cran_offline() {
+        // Without CRAN's extended metadata, a CRAN repository is offline.
+        let mut api = p3m_api(Some(vec![PPM_SOURCE_CRAN]));
+        api.cran_metadata_offline = true;
+        let d = classify_ppm("https://p3m.dev/cran/__linux__/jammy/latest", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmCranExtendedOffline);
+        assert!(d.extensible);
+        assert_eq!(d.metadata, None);
+        assert_eq!(d.ppm_base.as_deref(), Some("https://p3m.dev"));
+        assert_eq!(d.ppm_repo.as_deref(), Some("cran"));
+
+        // Its own metadata does not need CRAN's.
+        api.own_metadata.insert("cran".to_string());
+        let d = classify_ppm("https://p3m.dev/cran/latest", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmCran);
+        assert_eq!(d.metadata.as_deref(), Some("https://p3m.dev/cran"));
+
+        // Other repositories and snapshots are not affected.
+        let d = classify_ppm("https://p3m.dev/cran/2026-04-27", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmSnapshot);
+        let mut bioc = p3m_api(Some(vec![PPM_SOURCE_BIOC]));
+        bioc.cran_metadata_offline = true;
+        let d = classify_ppm("https://p3m.dev/bioconductor/latest", &bioc).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmBioc);
+
+        // The repositories of a PPM root, too.
+        let mut api = p3m_api(Some(vec![PPM_SOURCE_CRAN]));
+        api.cran_metadata_offline = true;
+        let d = classify_ppm("https://p3m.dev", &api).unwrap();
+        let cran = d.ppm_repos.iter().find(|r| r.name == "cran").unwrap();
+        assert_eq!(cran.repo_type, RepoType::PpmCranExtendedOffline);
+        assert_eq!(cran.metadata, None);
+    }
+
+    #[test]
+    fn test_describe_offline() {
+        let d = describe(
+            "https://ppm.acme.com/cran/__linux__/noble/latest/",
+            RepoType::PpmCranExtendedOffline,
+        );
+        assert_eq!(d.url, "https://ppm.acme.com/cran/__linux__/noble/latest");
+        assert_eq!(d.ppm_base.as_deref(), Some("https://ppm.acme.com"));
+        assert_eq!(d.ppm_repo.as_deref(), Some("cran"));
+        assert_eq!(d.distro.as_deref(), Some("noble"));
+        assert!(d.extensible);
+        assert_eq!(d.metadata, None);
+        assert_eq!(
+            "ppm-cran-extended-offline".parse::<RepoType>().unwrap(),
+            RepoType::PpmCranExtendedOffline
+        );
     }
 
     #[test]

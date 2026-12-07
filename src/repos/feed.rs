@@ -260,6 +260,33 @@ pub struct MetadataFeed {
     /// Package Manager repository of the feed. `None` for `p3m.dev`, see
     /// [`resolve_download_url`] and [`MetadataFeed::with_files`].
     pub files: Option<String>,
+    /// For a `ppm-cran-extended-offline` repository: the PPM repository the
+    /// feed is built from, see [`MetadataFeed::offline`]. Then there is no
+    /// metadata to download from `allpackages_url`, `archived_url` and
+    /// `binaries_url`; they are only keys.
+    pub offline: Option<OfflineSource>,
+}
+
+/// The PPM CRAN repository of a `ppm-cran-extended-offline` feed, see
+/// [`crate::repos::offline`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfflineSource {
+    /// The root of the PPM instance, without a trailing `/`.
+    pub ppm_base: String,
+    /// The name of the repository, e.g. `cran`.
+    pub ppm_repo: String,
+}
+
+impl OfflineSource {
+    /// The URL of the repository at `snapshot`, e.g. `latest` or a date.
+    pub fn url_at(&self, snapshot: &str) -> String {
+        format!("{}/{}/{}", self.ppm_base, self.ppm_repo, snapshot)
+    }
+
+    /// The URL of the repository at `latest`.
+    pub fn url(&self) -> String {
+        self.url_at("latest")
+    }
 }
 
 /// The mirror, the name and the files are not part of a feed's identity:
@@ -301,6 +328,31 @@ impl MetadataFeed {
             mirror: None,
             name: None,
             files: None,
+            offline: None,
+        }
+    }
+
+    /// The feed of a `ppm-cran-extended-offline` repository, the PPM CRAN
+    /// repository `ppm_repo` at `ppm_base`. It is CRAN's feed, but built
+    /// from the files of the repository and the metadata embedded in rig,
+    /// see [`crate::repos::offline`]. Its URLs are only keys in the metadata
+    /// database; the one of `allpackages_url` is the repository's
+    /// `archive.rds`.
+    pub fn offline(ppm_base: &str, ppm_repo: &str) -> MetadataFeed {
+        let source = OfflineSource {
+            ppm_base: ppm_base.trim_end_matches('/').to_string(),
+            ppm_repo: ppm_repo.to_string(),
+        };
+        let url = source.url();
+        MetadataFeed {
+            repo: RepoId::Cran,
+            allpackages_url: format!("{}/src/contrib/Meta/archive.rds", url),
+            archived_url: format!("{}/src/contrib/Meta/archive.rds#archived", url),
+            binaries_url: format!("{}#binaries", url),
+            mirror: Some(url),
+            name: None,
+            files: None,
+            offline: Some(source),
         }
     }
 
@@ -386,6 +438,7 @@ impl MetadataFeed {
             mirror: None,
             name: None,
             files: None,
+            offline: None,
         }
     }
 
