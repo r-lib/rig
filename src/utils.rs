@@ -943,9 +943,32 @@ pub fn http_client_builder() -> reqwest::ClientBuilder {
     builder
 }
 
+/// Run a future to completion on rig's one process-wide tokio runtime.
+///
+/// Use this instead of `#[tokio::main]` or a fresh `Runtime` for any async
+/// work. A connection in the pool of [`http_client`] belongs to the runtime
+/// that opened it and dies when that runtime is dropped, but it stays in the
+/// pool. With a runtime per call, the next call takes that dead connection
+/// and fails with "error sending request" or "error decoding response body".
+/// One runtime that lives as long as the process avoids this.
+///
+/// Like `Runtime::block_on`, this panics if called from async code.
+pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .expect("failed to start the tokio runtime")
+        })
+        .block_on(future)
+}
+
 /// A shared `reqwest::Client` built via [`http_client_builder`]. The root
 /// store is only assembled once per process; clones of the returned `Client`
-/// share the same connection pool and configuration.
+/// share the same connection pool and configuration. Only use it inside
+/// [`block_on`], see there why.
 pub fn http_client() -> reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT

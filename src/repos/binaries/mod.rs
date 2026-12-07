@@ -576,47 +576,48 @@ pub fn prefetch_binary_indices_in(feed: &MetadataFeed, packages: &[String], ttl:
 /// Parsing an index and building its blob takes a couple of milliseconds, which
 /// is why it happens on the blocking pool: it overlaps with the requests still
 /// in flight instead of being tacked onto the end of them.
-#[tokio::main]
-async fn prefetch_all(
+fn prefetch_all(
     feed: &MetadataFeed,
     todo: &[(String, Option<String>)],
 ) -> Result<(), Box<dyn Error>> {
-    let client = http_client();
-    futures::stream::iter(todo.iter().map(|(package, etag)| {
-        let client = &client;
-        async move {
-            let url = binary_index_url_in(feed, package);
-            match fetch_optional_if_modified(client, &url, etag.as_deref()).await {
-                Err(err) => debug!("Could not prefetch {}: {}", url, err),
-                Ok(ConditionalFetch::NotFound) => {
-                    debug!("No binary index for package '{}'", package);
-                    mark_missing(feed, package);
-                }
-                Ok(ConditionalFetch::NotModified) => restart_ttl(feed, package),
-                Ok(ConditionalFetch::Fetched { bytes, etag }) => {
-                    let package = package.clone();
-                    let feed = feed.clone();
-                    let stored = tokio::task::spawn_blocking(move || {
-                        store_index(&feed, &package, &bytes, etag)
-                            .map(|_| ())
-                            .map_err(|e| {
-                                format!("Could not store binary index of '{}': {}", package, e)
-                            })
-                    })
-                    .await;
-                    match stored {
-                        Ok(Err(err)) => debug!("{}", err),
-                        Err(err) => debug!("Binary index prefetch task failed: {}", err),
-                        Ok(Ok(())) => {}
+    crate::utils::block_on(async move {
+        let client = http_client();
+        futures::stream::iter(todo.iter().map(|(package, etag)| {
+            let client = &client;
+            async move {
+                let url = binary_index_url_in(feed, package);
+                match fetch_optional_if_modified(client, &url, etag.as_deref()).await {
+                    Err(err) => debug!("Could not prefetch {}: {}", url, err),
+                    Ok(ConditionalFetch::NotFound) => {
+                        debug!("No binary index for package '{}'", package);
+                        mark_missing(feed, package);
+                    }
+                    Ok(ConditionalFetch::NotModified) => restart_ttl(feed, package),
+                    Ok(ConditionalFetch::Fetched { bytes, etag }) => {
+                        let package = package.clone();
+                        let feed = feed.clone();
+                        let stored = tokio::task::spawn_blocking(move || {
+                            store_index(&feed, &package, &bytes, etag)
+                                .map(|_| ())
+                                .map_err(|e| {
+                                    format!("Could not store binary index of '{}': {}", package, e)
+                                })
+                        })
+                        .await;
+                        match stored {
+                            Ok(Err(err)) => debug!("{}", err),
+                            Err(err) => debug!("Binary index prefetch task failed: {}", err),
+                            Ok(Ok(())) => {}
+                        }
                     }
                 }
             }
-        }
-    }))
-    .buffer_unordered(PREFETCH_CONCURRENCY)
-    .count()
-    .await;
-    Ok(())
+        }))
+        .buffer_unordered(PREFETCH_CONCURRENCY)
+        .count()
+        .await;
+        Ok(())
+    })
 }
 
 /// Open a cached blob, treating an unusable one as absent.

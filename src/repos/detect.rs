@@ -851,66 +851,67 @@ async fn ppm_api(client: &reqwest::Client, url: &str) -> PpmApi {
 }
 
 /// Detect the type of the repository at `url`.
-#[tokio::main]
-pub async fn detect_repo_type(url: &str) -> Result<DetectedRepo, Box<dyn Error>> {
-    let url = normalize_url(url);
-    let bioc_version = match latest_bioc_release() {
-        Some(v) => v,
-        None => bail!("Cannot determine the current Bioconductor version"),
-    };
-    let paths = probe_paths(&bioc_version);
+pub fn detect_repo_type(url: &str) -> Result<DetectedRepo, Box<dyn Error>> {
+    crate::utils::block_on(async move {
+        let url = normalize_url(url);
+        let bioc_version = match latest_bioc_release() {
+            Some(v) => v,
+            None => bail!("Cannot determine the current Bioconductor version"),
+        };
+        let paths = probe_paths(&bioc_version);
 
-    if url.to_lowercase().starts_with("file://") {
-        return Ok(classify(&url, &probe_files(&url, &paths)?));
-    }
-    if Url::parse(&url).is_err() {
-        bail!("Invalid repository URL: {}", url);
-    }
+        if url.to_lowercase().starts_with("file://") {
+            return Ok(classify(&url, &probe_files(&url, &paths)?));
+        }
+        if Url::parse(&url).is_err() {
+            bail!("Invalid repository URL: {}", url);
+        }
 
-    let client = http_client_builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .unwrap_or_else(|_| http_client());
-    let client = &client;
-    let probes = future::join_all(paths.iter().map(|p| {
-        let purl = format!("{}/{}", url, p);
-        async move {
-            let r = probe_url(client, &purl).await;
-            Probe {
-                status: redirected_away(&purl, r.final_url.as_deref())
-                    .then_some(404)
-                    .or(r.status),
-                repository_type: r.repository_type,
+        let client = http_client_builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .unwrap_or_else(|_| http_client());
+        let client = &client;
+        let probes = future::join_all(paths.iter().map(|p| {
+            let purl = format!("{}/{}", url, p);
+            async move {
+                let r = probe_url(client, &purl).await;
+                Probe {
+                    status: redirected_away(&purl, r.final_url.as_deref())
+                        .then_some(404)
+                        .or(r.status),
+                    repository_type: r.repository_type,
+                }
             }
-        }
-    }))
-    .await;
-    let probes = probes_from_vec(probes);
+        }))
+        .await;
+        let probes = probes_from_vec(probes);
 
-    if probes.is_ppm() {
-        // Whether CRAN's extended metadata can be reached decides between
-        // `ppm-cran` and `ppm-cran-extended-offline`. Asked at the same time
-        // as the API.
-        let cran_metadata = MetadataFeed::cran().allpackages_url;
-        let (mut api, metadata_probe) =
-            future::join(ppm_api(client, &url), probe_url(client, &cran_metadata)).await;
-        if !matches!(metadata_probe.status, Some(200..=299)) {
-            debug!(
-                "CRAN extended metadata at {} is not available ({}), PPM CRAN repositories \
-                 without their own metadata are offline",
-                cran_metadata,
-                metadata_probe
-                    .error
-                    .clone()
-                    .or_else(|| metadata_probe.status.map(|s| format!("HTTP {}", s)))
-                    .unwrap_or_default()
-            );
-            api.cran_metadata_offline = true;
+        if probes.is_ppm() {
+            // Whether CRAN's extended metadata can be reached decides between
+            // `ppm-cran` and `ppm-cran-extended-offline`. Asked at the same time
+            // as the API.
+            let cran_metadata = MetadataFeed::cran().allpackages_url;
+            let (mut api, metadata_probe) =
+                future::join(ppm_api(client, &url), probe_url(client, &cran_metadata)).await;
+            if !matches!(metadata_probe.status, Some(200..=299)) {
+                debug!(
+                    "CRAN extended metadata at {} is not available ({}), PPM CRAN repositories \
+                     without their own metadata are offline",
+                    cran_metadata,
+                    metadata_probe
+                        .error
+                        .clone()
+                        .or_else(|| metadata_probe.status.map(|s| format!("HTTP {}", s)))
+                        .unwrap_or_default()
+                );
+                api.cran_metadata_offline = true;
+            }
+            classify_ppm(&url, &api)
+        } else {
+            Ok(classify(&url, &probes))
         }
-        classify_ppm(&url, &api)
-    } else {
-        Ok(classify(&url, &probes))
-    }
+    })
 }
 
 #[cfg(test)]
