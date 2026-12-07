@@ -134,6 +134,18 @@ type = "cran"
   asks the repository whether it has them. It keeps the answers, so this is
   slower only the first time. This repository has no known vulnerabilities
   or blocked versions.
+* A Bioconductor repository of Posit Package Manager, when rig cannot
+  reach <https://ppm-bioc.r-pkg.org/v1> (`ppm-bioc-extended-offline`). This
+  works the same way, for the Bioconductor release of the R version: rig
+  takes the versions from the `PACKAGES` and `src/contrib/Meta/archive.rds`
+  files of the release's repositories (`bioc`, `data/annotation`, etc.), the
+  versions from before the release and the dependencies of the older
+  versions from a copy of the Bioconductor package history that is built
+  into rig, and the dependencies of versions that are newer than that copy
+  from the snapshots of the repository. Binary packages work as for CRAN,
+  for the packages of the `bioc` repository from Bioconductor 3.23. Posit
+  Package Manager has no binaries of the data packages and of older
+  releases.
 * An r-universe (`r-universe`). rig reads its `PACKAGES` files, and records the
   git commit of each package in `rproj.lock`, from the r-universe API.
   r-universe replaces the files of a package when its git repository

@@ -267,25 +267,59 @@ pub struct MetadataFeed {
     pub offline: Option<OfflineSource>,
 }
 
-/// The PPM CRAN repository of a `ppm-cran-extended-offline` feed, see
-/// [`crate::repos::offline`].
+/// The PPM repository of a `ppm-cran-extended-offline` or
+/// `ppm-bioc-extended-offline` feed, see [`crate::repos::offline`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OfflineSource {
     /// The root of the PPM instance, without a trailing `/`.
     pub ppm_base: String,
-    /// The name of the repository, e.g. `cran`.
+    /// The name of the repository, e.g. `cran` or `bioconductor`.
     pub ppm_repo: String,
+    /// The Bioconductor release of a Bioconductor repository, `None` for a
+    /// CRAN repository.
+    pub bioc_version: Option<String>,
 }
 
 impl OfflineSource {
     /// The URL of the repository at `snapshot`, e.g. `latest` or a date.
+    /// For a Bioconductor repository it is the URL of the release,
+    /// `<snapshot>/packages/<release>`, with the Bioconductor repositories
+    /// below it, see [`OfflineSource::subrepos`].
     pub fn url_at(&self, snapshot: &str) -> String {
-        format!("{}/{}/{}", self.ppm_base, self.ppm_repo, snapshot)
+        match &self.bioc_version {
+            None => format!("{}/{}/{}", self.ppm_base, self.ppm_repo, snapshot),
+            Some(v) => format!(
+                "{}/{}/{}/packages/{}",
+                self.ppm_base, self.ppm_repo, snapshot, v
+            ),
+        }
     }
 
     /// The URL of the repository at `latest`.
     pub fn url(&self) -> String {
         self.url_at("latest")
+    }
+
+    /// The repositories below [`OfflineSource::url_at`], each with its own
+    /// `src/contrib`: the empty path for CRAN, `bioc`, `data/annotation`,
+    /// etc. for Bioconductor.
+    pub fn subrepos(&self) -> Vec<&'static str> {
+        match &self.bioc_version {
+            None => vec![""],
+            Some(_) => crate::repos::protocol::BIOC_SUBREPOS
+                .iter()
+                .map(|(_, path)| *path)
+                .collect(),
+        }
+    }
+
+    /// The URL of `src/contrib` of the repository `subrepo` at `snapshot`.
+    pub fn contrib_url(&self, snapshot: &str, subrepo: &str) -> String {
+        if subrepo.is_empty() {
+            format!("{}/src/contrib", self.url_at(snapshot))
+        } else {
+            format!("{}/{}/src/contrib", self.url_at(snapshot), subrepo)
+        }
     }
 }
 
@@ -342,6 +376,7 @@ impl MetadataFeed {
         let source = OfflineSource {
             ppm_base: ppm_base.trim_end_matches('/').to_string(),
             ppm_repo: ppm_repo.to_string(),
+            bioc_version: None,
         };
         let url = source.url();
         MetadataFeed {
@@ -350,6 +385,33 @@ impl MetadataFeed {
             archived_url: format!("{}/src/contrib/Meta/archive.rds#archived", url),
             binaries_url: format!("{}#binaries", url),
             mirror: Some(url),
+            name: None,
+            files: None,
+            offline: Some(source),
+        }
+    }
+
+    /// The feed of a `ppm-bioc-extended-offline` repository: Bioconductor
+    /// release `version` of the PPM Bioconductor repository `ppm_repo` at
+    /// `ppm_base`, built from the files of the repository and the metadata
+    /// embedded in rig, see [`crate::repos::offline`]. Its URLs are only
+    /// keys in the metadata database; the one of `allpackages_url` is the
+    /// `archive.rds` of the release's `bioc` repository. It has no mirror:
+    /// a mirror is a CRAN layout, and the download URLs of the feed are
+    /// full URLs anyway.
+    pub fn offline_bioc(ppm_base: &str, ppm_repo: &str, version: &str) -> MetadataFeed {
+        let source = OfflineSource {
+            ppm_base: ppm_base.trim_end_matches('/').to_string(),
+            ppm_repo: ppm_repo.to_string(),
+            bioc_version: Some(version.to_string()),
+        };
+        let url = source.url();
+        MetadataFeed {
+            repo: RepoId::Bioc(version.to_string()),
+            allpackages_url: format!("{}/bioc/src/contrib/Meta/archive.rds", url),
+            archived_url: format!("{}/bioc/src/contrib/Meta/archive.rds#archived", url),
+            binaries_url: format!("{}#binaries", url),
+            mirror: None,
             name: None,
             files: None,
             offline: Some(source),

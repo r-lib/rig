@@ -23,6 +23,12 @@
 //! Only versions that were current after PPM's first snapshot have
 //! candidates, because PPM has no binaries of older ones. Each candidate
 //! costs one `HEAD` request, the first time.
+//!
+//! The same works for a `ppm-bioc-extended-offline` feed, for the
+//! packages of its `bioc` repository, from Bioconductor 3.23: PPM has no
+//! binaries of the data packages and of older releases. The Linux binaries
+//! of Bioconductor are only at `__linux__/<distro>/<snapshot>/...` URLs,
+//! see [`binary_url`].
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
@@ -37,9 +43,28 @@ use crate::dcf::{PackageDependencies, RDepType, RPackageVersion};
 use crate::repos::binaries::loader::{cranlike_binary_layout, BinaryTarget};
 use crate::repos::cranlike_metadata::open_metadata_db;
 use crate::repos::feed::{MetadataFeed, OfflineSource};
-use crate::repos::offline::{is_build_dependency, FIRST_SNAPSHOT};
+use crate::repos::offline::{bioc_subrepo_of, is_build_dependency, FIRST_SNAPSHOT};
 use crate::solver::{is_base_package, BinaryArtifact, BinaryIndexLoader, PackageArtifacts};
 use crate::utils::{http_client, http_client_builder};
+
+/// The first Bioconductor release that PPM has binaries of.
+const FIRST_BIOC_BINARY_RELEASE: (u32, u32) = (3, 23);
+
+/// The Bioconductor repository that PPM has binaries of.
+const BIOC_BINARY_SUBREPO: &str = "bioc";
+
+/// Whether PPM has binaries of the packages of `source`, see
+/// [`FIRST_BIOC_BINARY_RELEASE`].
+fn has_binaries(source: &OfflineSource) -> bool {
+    let Some(v) = &source.bioc_version else {
+        return true;
+    };
+    let mut parts = v.split('.').map(|p| p.parse::<u32>().ok());
+    match (parts.next().flatten(), parts.next().flatten()) {
+        (Some(major), Some(minor)) => (major, minor) >= FIRST_BIOC_BINARY_RELEASE,
+        _ => false,
+    }
+}
 
 /// How deep the `LinkingTo` closure goes.
 const MAX_DEPTH: usize = 8;
@@ -61,6 +86,9 @@ pub struct FeedVersion {
     pub linkingto: Vec<String>,
     /// The hash of the source package, the `Id` of ALLPACKAGES.
     pub id: Option<String>,
+    /// For a Bioconductor feed, the repository of the version, e.g. `bioc`,
+    /// see [`crate::repos::feed::OfflineSource::subrepos`].
+    pub subrepo: Option<String>,
 }
 
 /// One candidate build.
@@ -211,14 +239,22 @@ pub fn candidates(feed: &dyn FeedVersions, package: &str) -> Vec<Candidate> {
 }
 
 /// The URL of the binary build of `version` of `package`, at `snapshot`,
-/// for `target`. `None` if PPM has no binaries for the target.
+/// for `target`. `None` if PPM has no binaries for the target. For a
+/// Bioconductor feed, `subrepo` is the repository of the package, and
+/// only the `bioc` repository has binaries.
 pub fn binary_url(
     source: &OfflineSource,
     target: &BinaryTarget,
+    subrepo: Option<&str>,
     package: &str,
     version: &str,
     snapshot: &str,
 ) -> Option<String> {
+    if let Some(release) = &source.bioc_version {
+        return bioc_binary_url(
+            source, release, target, subrepo?, package, version, snapshot,
+        );
+    }
     let base = source.url_at(snapshot);
     let path = match target.platform.as_str() {
         "windows" | "macos" => cranlike_binary_layout(target)?.1,
@@ -233,6 +269,51 @@ pub fn binary_url(
         _ => "tar.gz",
     };
     Some(format!("{}/{}/{}_{}.{}", base, path, package, version, ext))
+}
+
+/// [`binary_url`] for Bioconductor release `release`. The Linux binaries
+/// are at the `__linux__` URLs, with the R version and the architecture in
+/// the query; the `bin/linux` URLs of CRAN do not have them.
+#[allow(clippy::too_many_arguments)]
+fn bioc_binary_url(
+    source: &OfflineSource,
+    release: &str,
+    target: &BinaryTarget,
+    subrepo: &str,
+    package: &str,
+    version: &str,
+    snapshot: &str,
+) -> Option<String> {
+    if subrepo != BIOC_BINARY_SUBREPO {
+        return None;
+    }
+    match target.platform.as_str() {
+        "windows" | "macos" => {
+            let (_, path, ext) = cranlike_binary_layout(target)?;
+            Some(format!(
+                "{}/{}/{}/{}_{}{}",
+                source.url_at(snapshot),
+                subrepo,
+                path,
+                package,
+                version,
+                ext
+            ))
+        }
+        distro => Some(format!(
+            "{}/{}/__linux__/{}/{}/packages/{}/{}/src/contrib/{}_{}.tar.gz?r_version={}&arch={}",
+            source.ppm_base,
+            source.ppm_repo,
+            distro,
+            snapshot,
+            release,
+            subrepo,
+            package,
+            version,
+            target.r_version,
+            target.arch
+        )),
+    }
 }
 
 /// The versions of a feed, from the metadata database, cached.
@@ -260,8 +341,8 @@ impl DbFeedVersions<'_> {
         // `repo_id = ?` in the query SQLite uses the `repo_id` index and
         // scans every row of the feed, see `DbSourcePackageLoader`.
         let mut stmt = match self.conn.prepare_cached(
-            "SELECT version, snapshot, dependencies, sha256sum, repo_id, path FROM packages \
-             WHERE name = ?1",
+            "SELECT version, snapshot, dependencies, sha256sum, repo_id, path, download_url \
+             FROM packages WHERE name = ?1",
         ) {
             Ok(s) => s,
             Err(e) => {
@@ -277,6 +358,7 @@ impl DbFeedVersions<'_> {
                 row.get::<_, Option<String>>(3)?,
                 row.get::<_, i64>(4)?,
                 row.get::<_, Option<String>>(5)?,
+                row.get::<_, Option<String>>(6)?,
             ))
         });
         let mut out: Vec<FeedVersion> = match rows {
@@ -286,7 +368,7 @@ impl DbFeedVersions<'_> {
                 // PPM does not build binaries with a version for R-devel
                 // only, so it is not a version of the timeline.
                 .filter(|r| is_build_dependency(r.5.as_deref()))
-                .filter_map(|(ver, snapshot, deps, id, _, _)| {
+                .filter_map(|(ver, snapshot, deps, id, _, _, url)| {
                     let version = RPackageVersion::from_str(&ver).ok()?;
                     let deps: PackageDependencies = serde_json::from_str(&deps).ok()?;
                     let linkingto = deps
@@ -300,6 +382,7 @@ impl DbFeedVersions<'_> {
                         snapshot,
                         linkingto,
                         id,
+                        subrepo: url.as_deref().and_then(bioc_subrepo_of),
                     })
                 })
                 .collect(),
@@ -428,7 +511,7 @@ impl OfflineBinaryLoader {
                 debug!("Cannot create the offline binaries table: {}", e);
             }
             for feed in feeds {
-                let Some(source) = &feed.offline else {
+                let Some(source) = feed.offline.as_ref().filter(|s| has_binaries(s)) else {
                     continue;
                 };
                 let id: Option<i64> = conn
@@ -474,10 +557,18 @@ impl OfflineBinaryLoader {
                     repo_id: *repo_id,
                     cache: &self.versions,
                 };
+                // The repository of a Bioconductor package, from any of its
+                // versions; a package stays in the same one.
+                let subrepo = fv.versions(package).iter().find_map(|v| v.subrepo.clone());
+                if source.bioc_version.is_some() && subrepo.as_deref() != Some(BIOC_BINARY_SUBREPO)
+                {
+                    continue;
+                }
                 for c in candidates(&fv, package) {
                     let Some(url) = binary_url(
                         source,
                         &self.target,
+                        subrepo.as_deref(),
                         package,
                         &c.version.to_string(),
                         &c.snapshot,
@@ -623,6 +714,7 @@ mod tests {
             snapshot: Some(snapshot.to_string()),
             linkingto: linkingto.iter().map(|s| s.to_string()).collect(),
             id: Some(format!("id-{}", version)),
+            subrepo: None,
         }
     }
 
@@ -734,6 +826,7 @@ mod tests {
         let source = OfflineSource {
             ppm_base: "https://ppm.example.com".to_string(),
             ppm_repo: "cran".to_string(),
+            bioc_version: None,
         };
         let t = |platform: &str, arch: &str| BinaryTarget {
             platform: platform.to_string(),
@@ -742,20 +835,85 @@ mod tests {
             triple: String::new(),
         };
         assert_eq!(
-            binary_url(&source, &t("jammy", "x86_64"), "cli", "3.6.0", "2023-02-01").unwrap(),
+            binary_url(&source, &t("jammy", "x86_64"), None, "cli", "3.6.0", "2023-02-01").unwrap(),
             "https://ppm.example.com/cran/2023-02-01/bin/linux/jammy-x86_64/4.5/src/contrib/cli_3.6.0.tar.gz"
         );
         assert_eq!(
-            binary_url(&source, &t("windows", "x86_64"), "cli", "3.6.0", "latest").unwrap(),
+            binary_url(
+                &source,
+                &t("windows", "x86_64"),
+                None,
+                "cli",
+                "3.6.0",
+                "latest"
+            )
+            .unwrap(),
             "https://ppm.example.com/cran/latest/bin/windows/contrib/4.5/cli_3.6.0.zip"
         );
         assert_eq!(
-            binary_url(&source, &t("macos", "arm64"), "cli", "3.6.0", "2023-02-01").unwrap(),
+            binary_url(&source, &t("macos", "arm64"), None, "cli", "3.6.0", "2023-02-01").unwrap(),
             "https://ppm.example.com/cran/2023-02-01/bin/macosx/big-sur-arm64/contrib/4.5/cli_3.6.0.tgz"
         );
         assert_eq!(
-            binary_url(&source, &t("windows", "arm64"), "cli", "3.6.0", "latest"),
+            binary_url(
+                &source,
+                &t("windows", "arm64"),
+                None,
+                "cli",
+                "3.6.0",
+                "latest"
+            ),
             None
         );
+    }
+
+    #[test]
+    fn bioc_urls() {
+        let source = OfflineSource {
+            ppm_base: "https://ppm.example.com".to_string(),
+            ppm_repo: "bioconductor".to_string(),
+            bioc_version: Some("3.23".to_string()),
+        };
+        let t = |platform: &str, arch: &str| BinaryTarget {
+            platform: platform.to_string(),
+            arch: arch.to_string(),
+            r_version: "4.6".to_string(),
+            triple: String::new(),
+        };
+        let url = |p: &str, a: &str, sub: Option<&str>, snap: &str| {
+            binary_url(&source, &t(p, a), sub, "limma", "3.68.4", snap)
+        };
+        assert_eq!(
+            url("jammy", "x86_64", Some("bioc"), "2026-06-02").unwrap(),
+            "https://ppm.example.com/bioconductor/__linux__/jammy/2026-06-02/packages/3.23/bioc/src/contrib/limma_3.68.4.tar.gz?r_version=4.6&arch=x86_64"
+        );
+        assert_eq!(
+            url("macos", "arm64", Some("bioc"), "latest").unwrap(),
+            "https://ppm.example.com/bioconductor/latest/packages/3.23/bioc/bin/macosx/sonoma-arm64/contrib/4.6/limma_3.68.4.tgz"
+        );
+        assert_eq!(
+            url("windows", "x86_64", Some("bioc"), "latest").unwrap(),
+            "https://ppm.example.com/bioconductor/latest/packages/3.23/bioc/bin/windows/contrib/4.6/limma_3.68.4.zip"
+        );
+        // No binaries of data packages, and the repository must be known.
+        assert_eq!(
+            url("jammy", "x86_64", Some("data/annotation"), "latest"),
+            None
+        );
+        assert_eq!(url("jammy", "x86_64", None, "latest"), None);
+    }
+
+    #[test]
+    fn bioc_releases_with_binaries() {
+        let src = |v: Option<&str>| OfflineSource {
+            ppm_base: "https://p3m.dev".to_string(),
+            ppm_repo: "bioconductor".to_string(),
+            bioc_version: v.map(|v| v.to_string()),
+        };
+        assert!(has_binaries(&src(None)));
+        assert!(!has_binaries(&src(Some("3.22"))));
+        assert!(has_binaries(&src(Some("3.23"))));
+        assert!(has_binaries(&src(Some("3.24"))));
+        assert!(has_binaries(&src(Some("4.0"))));
     }
 }
