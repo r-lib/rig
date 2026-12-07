@@ -1461,7 +1461,33 @@ fn render(template: &str, venv: &Path, name: &str, r_binary: &Path) -> String {
         .replace("@RVENV@", &r_path(venv).display().to_string())
         .replace("@RVENV_NAME@", name)
         .replace("@R_BINARY@", &r_binary.display().to_string())
+        .replace("@R_HOME@", &r_home_of(r_binary).display().to_string())
         .replace("@RVENV_EXPORTS@", shell_exports().trim_end())
+}
+
+/// The R home directory (`R.home()`) of the R installation that `r_binary`
+/// (its `bin/R` or `bin/Rscript`) belongs to. The `.rvenv/bin/R` wrapper
+/// writes it into an `R_HOME_DIR=` line, which is what Positron reads to
+/// find the R installation behind a `bin/R` script.
+///
+/// If the installation cannot be inspected, guess from the usual layout:
+/// `lib/R` under the installation directory on Linux, the installation
+/// directory itself on macOS.
+fn r_home_of(r_binary: &Path) -> PathBuf {
+    let base = r_binary
+        .parent()
+        .and_then(|bin| bin.parent())
+        .unwrap_or_else(|| Path::new(""));
+    if let Some(home) = crate::common::installed_r_home(&base.to_string_lossy()) {
+        // Rebuilt from its components, to drop the trailing `/` that
+        // `installed_r_home` leaves when the R home is `base` itself.
+        return home.components().collect();
+    }
+    if cfg!(target_os = "linux") {
+        base.join("lib").join("R")
+    } else {
+        base.to_path_buf()
+    }
 }
 
 /// The `export` lines of the `.rvenv/bin/R` wrapper, from
@@ -2372,8 +2398,52 @@ mod tests {
 
     /// The scripts use `@` themselves (`"$@"`, `@echo off`), so look for the
     /// template's placeholders by name rather than for a stray `@`.
+    #[test]
+    fn r_home_of_finds_the_r_home_of_an_installation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let header = |home: &Path| {
+            let inc = home.join("include");
+            fs::create_dir_all(&inc).unwrap();
+            fs::write(inc.join("Rversion.h"), "").unwrap();
+        };
+
+        // Linux: `<root>/<version>/bin/R`, R home in `lib/R`.
+        let linux = tmp.path().join("linux").join("4.6.1");
+        header(&linux.join("lib").join("R"));
+        assert_eq!(
+            r_home_of(&linux.join("bin").join("R")),
+            linux.join("lib").join("R")
+        );
+        assert_eq!(
+            r_home_of(&linux.join("bin").join("Rscript")),
+            linux.join("lib").join("R")
+        );
+
+        // macOS: `bin/R` right in the R home.
+        let macos = tmp.path().join("macos").join("4.6-arm64");
+        header(&macos);
+        assert_eq!(r_home_of(&macos.join("bin").join("R")), macos);
+    }
+
+    #[test]
+    fn r_home_of_guesses_for_a_missing_installation() {
+        let base = Path::new("/no/such/R/4.6");
+        let expected = if cfg!(target_os = "linux") {
+            base.join("lib").join("R")
+        } else {
+            base.to_path_buf()
+        };
+        assert_eq!(r_home_of(&base.join("bin").join("R")), expected);
+    }
+
     fn assert_no_placeholders(body: &str, file: &str) {
-        for placeholder in ["@RVENV@", "@RVENV_NAME@", "@R_BINARY@", "@RVENV_EXPORTS@"] {
+        for placeholder in [
+            "@RVENV@",
+            "@RVENV_NAME@",
+            "@R_BINARY@",
+            "@R_HOME@",
+            "@RVENV_EXPORTS@",
+        ] {
             assert!(
                 !body.contains(placeholder),
                 "{} is still in {}",
@@ -2502,6 +2572,18 @@ mod tests {
             // The environment comes from `rvenv_env_vars`, relative to
             // $RVENV, which the wrapper works out from its own location.
             assert!(body.contains("RVENV=$(cd \"$RVENV/..\" && pwd)"));
+            // Positron reads the first `R_HOME_DIR=` line of a `bin/R`
+            // script to find the R installation.
+            let r_home_line = body
+                .lines()
+                .find(|l| l.starts_with("R_HOME_DIR="))
+                .expect("the wrapper has an R_HOME_DIR line");
+            assert_eq!(
+                r_home_line,
+                format!("R_HOME_DIR=\"{}\"", r_home_of(&cfg.r_binary).display())
+            );
+            // Exporting it would hand it to R, which sets its own.
+            assert!(!body.contains("export R_HOME"));
             for (name, value) in rvenv_env_vars(Path::new("$RVENV")) {
                 if name == "RVENV" {
                     continue;
