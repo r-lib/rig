@@ -27,6 +27,7 @@ mod download;
 mod escalate;
 mod exclude_newer;
 mod hardcoded;
+mod import;
 mod install;
 mod library;
 mod logging;
