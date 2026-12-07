@@ -100,6 +100,19 @@ type = "cran"
   e.g. GitHub, is a CRAN repository (`ppm-cran`) if it serves its own package
   history. `rproj.lock` records the name of the repository for its packages
   that do not come from CRAN.
+* A CRAN repository of Posit Package Manager, when rig cannot
+  reach <https://ppm.r-pkg.org/v1> (`ppm-cran-extended-offline`). rig finds
+  this out when it detects the type, and checks again after a day. Older
+  versions are still available: rig takes the versions from the
+  repository's `src/contrib/Meta/archive.rds` and `PACKAGES` files, the
+  dependencies of the older versions from a copy of the CRAN package
+  history that is built into rig, and the dependencies of versions that are
+  newer than that copy from the snapshots of the repository. For binary
+  packages rig works out which builds Posit Package Manager has for each
+  version, and the `LinkingTo` versions each build was compiled with, and
+  asks the repository whether it has them. It keeps the answers, so this is
+  slower only the first time. This repository has no known vulnerabilities
+  or blocked versions.
 * An r-universe (`r-universe`). rig reads its `PACKAGES` files, and records the
   git commit of each package in `rproj.lock`, from the r-universe API.
   r-universe replaces the files of a package when its git repository

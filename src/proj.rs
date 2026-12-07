@@ -45,6 +45,7 @@ use crate::proj_repos::ProjRepos;
 use crate::repos::binaries::loader::{
     BinaryTarget, ChainedBinaryLoader, CranlikeBinaryLoader, P3mBinaryLoader,
 };
+use crate::repos::binaries::offline::OfflineBinaryLoader;
 use crate::repos::binaries::{PpmStatus, MANYLINUX};
 use crate::repos::cranlike_metadata::{ensure_repos_fresh, minor_r_version};
 use crate::repos::feed::{BiocSetting, CranlikeProtocol, PkgRepo, RepoFilter, RepoId};
@@ -2463,15 +2464,24 @@ pub(crate) fn sc_proj_solve_deps(
     // solver can backtrack over. Their P3M indices are fetched lazily too, one
     // request per package the solve visits. CRAN-like repositories have one
     // binary index each.
+    // A `ppm-cran-extended-offline` feed has no binary index; its binaries
+    // come from asking PPM about each build, see `OfflineBinaryLoader`.
     let binaries: Option<Box<dyn BinaryIndexLoader>> = target.map(|t| {
-        let p3m = Box::new(P3mBinaryLoader::new_for(t.clone(), &feeds));
-        if cranlike.is_empty() {
-            p3m as Box<dyn BinaryIndexLoader>
+        let mut loaders: Vec<Box<dyn BinaryIndexLoader>> =
+            vec![Box::new(P3mBinaryLoader::new_for(t.clone(), &feeds))];
+        if feeds.iter().any(|f| f.offline.is_some()) {
+            let offline = OfflineBinaryLoader::new_for(t.clone(), &feeds);
+            if !offline.is_empty() {
+                loaders.push(Box::new(offline));
+            }
+        }
+        if !cranlike.is_empty() {
+            loaders.push(Box::new(CranlikeBinaryLoader::new_for(t, &cranlike)));
+        }
+        if loaders.len() == 1 {
+            loaders.pop().unwrap()
         } else {
-            Box::new(ChainedBinaryLoader::new(vec![
-                p3m,
-                Box::new(CranlikeBinaryLoader::new_for(t, &cranlike)),
-            ]))
+            Box::new(ChainedBinaryLoader::new(loaders))
         }
     });
     let reg: RPackageRegistry = RPackageRegistry::with_loaders(Box::new(loader), binaries)

@@ -1,9 +1,10 @@
 //! A frozen copy of the ALLPACKAGES metadata of CRAN and of the
 //! Bioconductor releases from 3.10, embedded in the rig binary.
 //!
-//! The plan is to only download the records that are newer than the embedded
-//! data, instead of the full ALLPACKAGES files. rig does not use the data
-//! yet.
+//! The CRAN data is used by `ppm-cran-extended-offline` repositories, see
+//! [`crate::repos::offline`]. The plan is to also only download the records
+//! that are newer than the embedded data, instead of the full ALLPACKAGES
+//! files.
 //!
 //! Compared to the downloaded ALLPACKAGES files, the embedded data has no
 //! `SHA256` field, and it only has the `Id` field for packages that another

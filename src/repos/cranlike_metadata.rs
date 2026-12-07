@@ -26,7 +26,7 @@ use crate::download::{
 use crate::output::{Context, OUTPUT};
 use crate::rds::*;
 use crate::repos::feed::{
-    resolve_download_url, CranlikeRepo, MetadataFeed, PkgRepo, RepoFilter, RepoId,
+    resolve_download_url, CranlikeRepo, MetadataFeed, OfflineSource, PkgRepo, RepoFilter, RepoId,
 };
 use crate::repos::policy::VersionPolicy;
 use crate::solver::PackageVersionLoader;
@@ -124,6 +124,9 @@ pub(crate) fn cranlike_urls(repo_url: &str, path: &str) -> [String; 3] {
 /// Downloads/refreshes the ALLPACKAGES and ARCHIVEDPACKAGES caches of `feed`
 /// if stale.
 fn ensure_feed_fresh(feed: &MetadataFeed) -> Result<(), Box<dyn Error>> {
+    if let Some(source) = &feed.offline {
+        return super::offline::ensure_offline_fresh(feed, source, &feed_display_name(feed));
+    }
     let url = feed.allpackages_url.as_str();
     ensure_packages_cached(
         &[url],
@@ -156,6 +159,9 @@ fn ensure_archived_fresh(feed: &MetadataFeed) -> Result<(), Box<dyn Error>> {
 
 /// The name of `feed` in status messages.
 fn feed_display_name(feed: &MetadataFeed) -> String {
+    if let Some(name) = feed.offline.as_ref().and(feed.name.as_ref()) {
+        return name.clone();
+    }
     match &feed.repo {
         RepoId::Cran if is_append_only(&feed.allpackages_url) => "P3M".to_string(),
         RepoId::Cran => feed
@@ -183,7 +189,7 @@ lazy_static::lazy_static! {
 /// Report that the metadata of repository `name` is being updated, once per
 /// process. A repository has several metadata files (e.g. a source and a
 /// binary index), and they should not each print a line.
-fn announce_update(name: &str) {
+pub(crate) fn announce_update(name: &str) {
     if ANNOUNCED_REPOS.lock().unwrap().insert(name.to_string()) {
         OUTPUT.status(&format!("Updating metadata of repository {}", name));
     }
@@ -329,7 +335,7 @@ pub(crate) fn ensure_cranlike_index(
     Ok(())
 }
 
-fn decompress_gzip_maybe(bytes: Vec<u8>) -> Result<Vec<u8>, Box<dyn Error>> {
+pub(crate) fn decompress_gzip_maybe(bytes: Vec<u8>) -> Result<Vec<u8>, Box<dyn Error>> {
     if bytes.len() >= 2 && bytes[0..2] == [0x1f, 0x8b] {
         let mut data = Vec::new();
         GzDecoder::new(bytes.as_slice()).read_to_end(&mut data)?;
@@ -486,6 +492,10 @@ pub struct DbSourcePackageLoader {
     /// repository blocks them, with the reason, see
     /// [`PackageVersionLoader::blocked_hidden`].
     blocked_hidden: RefCell<HashMap<String, Vec<(RPackageVersion, String)>>>,
+    /// The `ppm-cran-extended-offline` feeds, with their database keys.
+    /// Some of their versions are only looked up when the solver asks for
+    /// the package, see [`super::offline::resolve_pending`].
+    offline: Vec<(String, OfflineSource)>,
 }
 
 impl DbSourcePackageLoader {
@@ -501,6 +511,16 @@ impl DbSourcePackageLoader {
                 repo_ids.push((id, idx));
             }
         }
+        let offline = repos
+            .iter()
+            .filter_map(|r| match r {
+                PkgRepo::Extended(feed) => feed
+                    .offline
+                    .clone()
+                    .map(|src| (feed.allpackages_url.clone(), src)),
+                PkgRepo::Cranlike(_) => None,
+            })
+            .collect();
         Ok(DbSourcePackageLoader {
             conn,
             repo_ids,
@@ -510,6 +530,7 @@ impl DbSourcePackageLoader {
             os_type: None,
             os_type_hidden: RefCell::new(HashMap::new()),
             blocked_hidden: RefCell::new(HashMap::new()),
+            offline,
         })
     }
 
@@ -532,6 +553,7 @@ impl DbSourcePackageLoader {
             os_type: None,
             os_type_hidden: RefCell::new(HashMap::new()),
             blocked_hidden: RefCell::new(HashMap::new()),
+            offline: vec![],
         }
     }
 
@@ -590,7 +612,7 @@ pub(crate) fn open_metadata_db() -> Result<Connection, Box<dyn Error>> {
     open_db(metadata_db_file()?)
 }
 
-fn metadata_db_file() -> Result<PathBuf, Box<dyn Error>> {
+pub(crate) fn metadata_db_file() -> Result<PathBuf, Box<dyn Error>> {
     let repo_local = repo_local_file(&MetadataFeed::cran().allpackages_url)?;
     repo_db_file(&repo_local)
 }
@@ -621,6 +643,15 @@ fn source_repo_ids(
 
 impl PackageVersionLoader for DbSourcePackageLoader {
     fn load_versions(&self, package: &str) -> Result<Vec<Package>, Box<dyn Error>> {
+        // The versions of an offline feed that rig has no metadata for yet.
+        for (key, source) in &self.offline {
+            if let Err(e) = super::offline::resolve_pending(&self.conn, key, source, package) {
+                debug!(
+                    "Cannot look up the versions of {} in {}: {}",
+                    package, key, e
+                );
+            }
+        }
         // Query by name only: this uses the `(name, ...)` index and touches just
         // the handful of rows for this package, whereas adding `repo_id = ?`
         // makes SQLite pick the repo_id index and scan the whole (200k-row)
@@ -1693,7 +1724,7 @@ fn parse_packages(dcf_path: &PathBuf) -> Result<(Vec<Package>, Vec<u8>), Box<dyn
 /// Parse `data` as a standalone DCF paragraph stream (no decompression, no
 /// RDS detection — for feeds known to be plain DCF text, such as a
 /// trailing-only refresh's fetched suffix).
-fn parse_dcf_bytes(data: &[u8]) -> Result<Vec<Package>, Box<dyn Error>> {
+pub(crate) fn parse_dcf_bytes(data: &[u8]) -> Result<Vec<Package>, Box<dyn Error>> {
     debug!("Parsing as DCF format");
     let desc = parse_dcf_reader(data)?;
     debug!("Parsed {} packages from repo metadata", desc.len());
@@ -1906,7 +1937,7 @@ pub fn parse_packages_from_rds(rds_path: &PathBuf) -> Result<Vec<Package>, Box<d
         .with_context(|| format!("Failed to parse {}", rds_path.display()))
 }
 
-fn ensure_db_schema(db_path: &PathBuf) -> Result<(), Box<dyn Error>> {
+pub(crate) fn ensure_db_schema(db_path: &PathBuf) -> Result<(), Box<dyn Error>> {
     let conn = open_db(db_path)?;
 
     // Create repos table
@@ -2053,7 +2084,7 @@ fn get_repo_etag(
     Ok(etag)
 }
 
-fn is_repo_cache_recent(
+pub(crate) fn is_repo_cache_recent(
     db_path: &PathBuf,
     repo_url: &str,
     pkg_type: &str,
@@ -2080,7 +2111,7 @@ fn is_repo_cache_recent(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn save_packages_to_db(
+pub(crate) fn save_packages_to_db(
     packages: &[Package],
     db_path: &PathBuf,
     repo_url: &str,
@@ -2132,8 +2163,28 @@ fn save_packages_to_db(
         tx.execute("DELETE FROM packages WHERE repo_id = ?1", params![repo_id])?;
     }
 
-    // Insert packages
-    let mut stmt = tx.prepare(
+    insert_packages(&tx, repo_id, packages)?;
+
+    if let Some((parsed_len, tail_hash)) = progress {
+        tx.execute(
+            "UPDATE repos SET parsed_len = ?1, tail_hash = ?2 WHERE id = ?3",
+            params![parsed_len, tail_hash, repo_id],
+        )?;
+    }
+
+    tx.commit()?;
+
+    Ok(())
+}
+
+/// Insert `packages` into the `packages` table, as rows of the index with
+/// id `repo_id`.
+pub(crate) fn insert_packages(
+    conn: &Connection,
+    repo_id: i64,
+    packages: &[Package],
+) -> Result<(), Box<dyn Error>> {
+    let mut stmt = conn.prepare(
         "INSERT INTO packages
          (name, version, dependencies, download_url, file, path, built,
           license, platform, arch, graphics_api_version, internals_id, filesize,
@@ -2176,17 +2227,6 @@ fn save_packages_to_db(
             &pkg.ppm_source,
         ])?;
     }
-
-    if let Some((parsed_len, tail_hash)) = progress {
-        tx.execute(
-            "UPDATE repos SET parsed_len = ?1, tail_hash = ?2 WHERE id = ?3",
-            params![parsed_len, tail_hash, repo_id],
-        )?;
-    }
-
-    drop(stmt); // Drop statement before committing
-    tx.commit()?;
-
     Ok(())
 }
 
