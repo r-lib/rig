@@ -155,9 +155,20 @@ type = "cran"
   in its `src/contrib/Meta/archive.rds`, at the repository's last
   transaction. All package files come from the curated repository. It has
   binaries of the current versions, and Linux binaries of older CRAN
-  versions; rig installs other older versions from source. If rig cannot
-  reach the external metadata when it detects the type, the repository is
-  `ppm-other`.
+  versions; rig installs other older versions from source.
+* A curated CRAN or Bioconductor repository of Posit Package Manager, when
+  rig cannot reach the external metadata
+  (`ppm-curated-cran-extended-offline`, `ppm-curated-bioc-extended-offline`).
+  rig finds this out when it detects the type, and checks again after a
+  day. This works like `ppm-cran-extended-offline` and
+  `ppm-bioc-extended-offline`, with the `PACKAGES` and
+  `src/contrib/Meta/archive.rds` files of the curated repository at its last
+  transaction, so rig only uses the curated package versions. The
+  dependencies of the versions that are newer than the copy of the package
+  history built into rig come from the `PACKAGES` files of the earlier
+  transactions of the repository. Binary packages are the same as for the
+  external metadata: binaries of the current versions, and Linux binaries
+  of older CRAN versions.
 * An r-universe (`r-universe`). rig reads its `PACKAGES` files, and records the
   git commit of each package in `rproj.lock`, from the r-universe API.
   r-universe replaces the files of a package when its git repository

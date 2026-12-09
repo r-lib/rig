@@ -194,6 +194,8 @@ fn instance_repo_url(repo: &LockRepository) -> Option<&str> {
                 | RepoType::PpmBiocExtendedOffline
                 | RepoType::PpmCuratedCranExternal
                 | RepoType::PpmCuratedBiocExternal
+                | RepoType::PpmCuratedCranExtendedOffline
+                | RepoType::PpmCuratedBiocExtendedOffline
                 | RepoType::PpmOther
                 | RepoType::PpmGit
                 | RepoType::PpmLocal
@@ -1497,6 +1499,7 @@ fn repositories_contents(
                 crate::repos::detect::RepoType::PpmBioc
                     | crate::repos::detect::RepoType::PpmBiocExtendedOffline
                     | crate::repos::detect::RepoType::PpmCuratedBiocExternal
+                    | crate::repos::detect::RepoType::PpmCuratedBiocExtendedOffline
             )
         ) {
             if let Some(v) = bioc_version {

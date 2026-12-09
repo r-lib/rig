@@ -38,6 +38,21 @@
 //! On PPM the `mtime` of an `archive.rds` entry is the time the version was
 //! published, not the time it was archived. So a version is current from its
 //! own `mtime` until the `mtime` of the next version.
+//!
+//! A curated repository, `ppm-curated-cran-extended-offline` or
+//! `ppm-curated-bioc-extended-offline`, works the same, with these
+//! differences, see also [`crate::repos::curated`]:
+//!
+//! * The feed is built at the last transaction `T` of the repository, not at
+//!   `latest`, and the download URLs are at `T`. The feed is built again
+//!   when there is a new transaction. The transaction is in the
+//!   `offline_snapshot` table, see [`feed_snapshot`].
+//! * Its `PACKAGES` and `archive.rds` files only have the curated versions,
+//!   so the feed only has these. The embedded versions that were never in
+//!   `src/contrib` or its archive are left out: they are not curated.
+//! * It has no dated snapshots, so step 4 looks for a version in the
+//!   `PACKAGES` files of the transactions from its publication on, see
+//!   [`crate::repos::curated::transactions_after`].
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::error::Error;
@@ -302,11 +317,17 @@ pub fn bioc_subrepo_of(download_url: &str) -> Option<String> {
 }
 
 /// The URL of the source package of an archived version, in the
-/// repository `subrepo`, see [`OfflineSource::subrepos`].
-fn archive_url(source: &OfflineSource, subrepo: &str, package: &str, version: &str) -> String {
+/// repository `subrepo`, see [`OfflineSource::subrepos`], at `snapshot`.
+fn archive_url(
+    source: &OfflineSource,
+    snapshot: &str,
+    subrepo: &str,
+    package: &str,
+    version: &str,
+) -> String {
     format!(
         "{}/Archive/{}/{}_{}.tar.gz",
-        source.contrib_url("latest", subrepo),
+        source.contrib_url(snapshot, subrepo),
         package,
         package,
         version
@@ -314,11 +335,17 @@ fn archive_url(source: &OfflineSource, subrepo: &str, package: &str, version: &s
 }
 
 /// The URL of the source package of a current version, in the repository
-/// `subrepo`, see [`OfflineSource::subrepos`].
-fn current_url(source: &OfflineSource, subrepo: &str, package: &str, version: &str) -> String {
+/// `subrepo`, see [`OfflineSource::subrepos`], at `snapshot`.
+fn current_url(
+    source: &OfflineSource,
+    snapshot: &str,
+    subrepo: &str,
+    package: &str,
+    version: &str,
+) -> String {
     format!(
         "{}/{}_{}.tar.gz",
-        source.contrib_url("latest", subrepo),
+        source.contrib_url(snapshot, subrepo),
         package,
         version
     )
@@ -483,13 +510,14 @@ pub struct OfflineBuild {
     pub pending: Vec<PendingVersion>,
 }
 
-/// The package history of the repository `source`, from the current
-/// `PACKAGES` files and the archived versions of its repositories
+/// The package history of the repository `source` at `snapshot`, from the
+/// current `PACKAGES` files and the archived versions of its repositories
 /// `subrepos`, the embedded metadata `embedded`, and the versions
 /// `resolved` earlier. If two repositories have the same version of a
 /// package, the first one wins.
 pub fn build_offline(
     source: &OfflineSource,
+    snapshot: &str,
     subrepos: &[SubrepoFiles],
     embedded: Option<&EmbeddedIndex>,
     resolved: &Resolved,
@@ -515,6 +543,7 @@ pub fn build_offline(
             build_current(
                 &mut text,
                 source,
+                snapshot,
                 sub.subrepo,
                 package,
                 version,
@@ -534,7 +563,7 @@ pub fn build_offline(
                 if !seen.insert(key.clone()) {
                     continue;
                 }
-                let url = archive_url(source, sub.subrepo, package, &v.version);
+                let url = archive_url(source, snapshot, sub.subrepo, package, &v.version);
                 if let Some(r) = embedded.and_then(|e| e.get(package, &v.version)) {
                     text.push_str(&paragraph(
                         package,
@@ -578,8 +607,10 @@ pub fn build_offline(
     // snapshots have them, and so does the embedded metadata. For CRAN,
     // e.g. a version in `Transit`; a copy in `Recommended` is the same
     // version as the one in `src/contrib`, and that one is already in. For
-    // Bioconductor, the versions from before the release.
-    for r in embedded.iter().flat_map(|e| e.data.records.iter()) {
+    // Bioconductor, the versions from before the release. A curated
+    // repository does not have these.
+    let uncurated = embedded.filter(|_| !source.curated);
+    for r in uncurated.iter().flat_map(|e| e.data.records.iter()) {
         if r.release != source.bioc_version || !seen.insert((r.package.clone(), r.version.clone()))
         {
             continue;
@@ -605,6 +636,7 @@ pub fn build_offline(
 fn build_current(
     text: &mut String,
     source: &OfflineSource,
+    snapshot: &str,
     subrepo: &str,
     package: &str,
     version: &str,
@@ -629,7 +661,7 @@ fn build_current(
         package,
         version,
         record.map(|r| r.snapshot.as_str()).or(after_cutoff),
-        &current_url(source, subrepo, package, version),
+        &current_url(source, snapshot, subrepo, package, version),
         record.and_then(|r| r.id.as_deref()),
         None,
         extra.into_iter(),
@@ -657,6 +689,10 @@ fn ensure_offline_schema(conn: &Connection) -> Result<(), Box<dyn Error>> {
             version TEXT NOT NULL,
             paragraph TEXT,
             PRIMARY KEY (feed, name, version)
+        );
+        CREATE TABLE IF NOT EXISTS offline_snapshot (
+            feed TEXT PRIMARY KEY NOT NULL,
+            snapshot TEXT NOT NULL
         );",
     )?;
     // Databases from before Bioconductor feeds have no `subrepo` column.
@@ -670,6 +706,29 @@ fn ensure_offline_schema(conn: &Connection) -> Result<(), Box<dyn Error>> {
             "ALTER TABLE offline_pending ADD COLUMN subrepo TEXT NOT NULL DEFAULT ''",
         )?;
     }
+    Ok(())
+}
+
+/// The snapshot that the feed with key `feed` was built at: `latest`, or
+/// the last transaction of a curated repository. `latest` for a feed from
+/// before the `offline_snapshot` table.
+pub fn feed_snapshot(conn: &Connection, feed: &str) -> String {
+    conn.query_row(
+        "SELECT snapshot FROM offline_snapshot WHERE feed = ?1",
+        params![feed],
+        |row| row.get::<_, String>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .unwrap_or_else(|| "latest".to_string())
+}
+
+fn save_snapshot(conn: &Connection, feed: &str, snapshot: &str) -> Result<(), Box<dyn Error>> {
+    conn.execute(
+        "INSERT OR REPLACE INTO offline_snapshot (feed, snapshot) VALUES (?1, ?2)",
+        params![feed, snapshot],
+    )?;
     Ok(())
 }
 
@@ -714,10 +773,22 @@ pub(crate) fn fetch_optional(url: &str) -> Result<Option<Vec<u8>>, Box<dyn Error
     }
 }
 
-/// The `PACKAGES` file of `src/contrib` at `contrib`, decompressed.
-fn fetch_packages(contrib: &str) -> Result<Vec<u8>, Box<dyn Error>> {
+/// Fetch `url` of the repository `source`, `None` if it is not there. The
+/// files of a curated repository are at a fixed transaction, so they are
+/// cached for good, see [`crate::repos::curated::fetch_cached`].
+fn fetch_file(source: &OfflineSource, url: &str) -> Result<Option<Vec<u8>>, Box<dyn Error>> {
+    if source.curated {
+        crate::repos::curated::fetch_cached(url)
+    } else {
+        fetch_optional(url)
+    }
+}
+
+/// The `PACKAGES` file of `src/contrib` at `contrib`, of the repository
+/// `source`, decompressed.
+fn fetch_packages(source: &OfflineSource, contrib: &str) -> Result<Vec<u8>, Box<dyn Error>> {
     for file in ["PACKAGES.gz", "PACKAGES"] {
-        if let Some(bytes) = fetch_optional(&format!("{}/{}", contrib, file))? {
+        if let Some(bytes) = fetch_file(source, &format!("{}/{}", contrib, file))? {
             return decompress_gzip_maybe(bytes);
         }
     }
@@ -725,18 +796,19 @@ fn fetch_packages(contrib: &str) -> Result<Vec<u8>, Box<dyn Error>> {
 }
 
 /// The current `PACKAGES` file and the archived versions of the repository
-/// `subrepo` of `source`. Only the first repository of `source` must have
-/// them: the other repositories of a Bioconductor release are often empty
-/// or missing, and a Bioconductor repository has no `archive.rds` until a
-/// version is archived.
+/// `subrepo` of `source`, at `snapshot`. Only the first repository of
+/// `source` must have them: the other repositories of a Bioconductor release
+/// are often empty or missing, and a Bioconductor or a curated repository
+/// has no `archive.rds` until a version is archived.
 #[allow(clippy::type_complexity)]
 fn fetch_subrepo(
     source: &OfflineSource,
+    snapshot: &str,
     subrepo: &str,
     required: bool,
 ) -> Result<(Vec<u8>, BTreeMap<String, Vec<ArchivedVersion>>), Box<dyn Error>> {
-    let contrib = source.contrib_url("latest", subrepo);
-    let current = match fetch_packages(&contrib) {
+    let contrib = source.contrib_url(snapshot, subrepo);
+    let current = match fetch_packages(source, &contrib) {
         Ok(c) => c,
         Err(e) if !required => {
             debug!("No current packages at {}: {}", contrib, e);
@@ -745,9 +817,9 @@ fn fetch_subrepo(
         Err(e) => return Err(e),
     };
     let archive_url = format!("{}/Meta/archive.rds", contrib);
-    let archive = match fetch_optional(&archive_url)? {
+    let archive = match fetch_file(source, &archive_url)? {
         Some(bytes) => parse_archive_rds(&bytes)?,
-        None if source.bioc_version.is_some() => {
+        None if source.bioc_version.is_some() || source.curated => {
             debug!("No archived packages at {}", archive_url);
             BTreeMap::new()
         }
@@ -756,10 +828,12 @@ fn fetch_subrepo(
     Ok((current, archive))
 }
 
-/// Build the feed of a `ppm-cran-extended-offline` or
-/// `ppm-bioc-extended-offline` repository, if the one in the metadata
-/// database is older than a day. `name` is the name of the repository in
-/// status messages.
+/// Build the feed of a `ppm-cran-extended-offline`,
+/// `ppm-bioc-extended-offline`, `ppm-curated-cran-extended-offline` or
+/// `ppm-curated-bioc-extended-offline` repository, if the one in the
+/// metadata database is older than a day, or, for a curated repository, if
+/// it was built at an older transaction. `name` is the name of the
+/// repository in status messages.
 pub fn ensure_offline_fresh(
     feed: &MetadataFeed,
     source: &OfflineSource,
@@ -770,16 +844,24 @@ pub fn ensure_offline_fresh(
     ensure_db_schema(&db)?;
     let mut conn = crate::repos::cranlike_metadata::open_metadata_db()?;
     ensure_offline_schema(&conn)?;
-    if is_repo_cache_recent(&db, key, "source").unwrap_or(false) {
+    let snapshot = if source.curated {
+        crate::repos::curated::latest_transaction(&source.curated_repo())?.to_string()
+    } else {
+        "latest".to_string()
+    };
+    // A feed built at another snapshot is out of date, and so is a feed of
+    // the same key built by another type, e.g. `ppm-cran-extended-offline`.
+    let same_snapshot = feed_snapshot(&conn, key) == snapshot;
+    if same_snapshot && is_repo_cache_recent(&db, key, "source").unwrap_or(false) {
         debug!("Metadata of {} is up to date (cached)", key);
         return Ok(());
     }
 
     announce_update(name);
-    let url = source.url();
+    let url = source.url_at(&snapshot);
     let mut files = vec![];
     for (i, subrepo) in source.subrepos().into_iter().enumerate() {
-        let (current, archive) = fetch_subrepo(source, subrepo, i == 0)?;
+        let (current, archive) = fetch_subrepo(source, &snapshot, subrepo, i == 0)?;
         files.push((subrepo, current, archive));
     }
     let subrepos: Vec<SubrepoFiles> = files
@@ -801,7 +883,7 @@ pub fn ensure_offline_fresh(
         _ => {}
     }
     let resolved = load_resolved(&conn, key)?;
-    let build = build_offline(source, &subrepos, embedded, &resolved)?;
+    let build = build_offline(source, &snapshot, &subrepos, embedded, &resolved)?;
     debug!(
         "Offline feed of {}: {} versions, {} to look up later",
         url,
@@ -820,6 +902,7 @@ pub fn ensure_offline_fresh(
         None,
     )?;
     save_pending(&mut conn, key, &build.pending)?;
+    save_snapshot(&conn, key, &snapshot)?;
     Ok(())
 }
 
@@ -906,7 +989,8 @@ fn snapshot_file_name(source: &OfflineSource, date: &str, subrepo: &str) -> Stri
 }
 
 /// The `PACKAGES` file of the repository `subrepo` of `source` at snapshot
-/// `date`, cached on disk for good: a snapshot does not change.
+/// `date`, a date, or a transaction of a curated repository, cached on disk
+/// for good: a snapshot does not change.
 fn snapshot_packages(
     source: &OfflineSource,
     date: &str,
@@ -917,7 +1001,7 @@ fn snapshot_packages(
     if let Ok(text) = std::fs::read_to_string(&path) {
         return Ok(text);
     }
-    let bytes = fetch_packages(&source.contrib_url(date, subrepo))?;
+    let bytes = fetch_packages(source, &source.contrib_url(date, subrepo))?;
     let text = String::from_utf8_lossy(&bytes).to_string();
     std::fs::create_dir_all(&dir)?;
     crate::utils::write_atomically(&path, text.as_bytes())?;
@@ -951,23 +1035,10 @@ pub fn resolve_pending(
         package
     );
 
-    // Versions that were archived before PPM's first snapshot are not in
-    // any snapshot.
-    let versions: Vec<String> = pending.iter().map(|(v, _, _)| v.clone()).collect();
-    let in_snapshots = pending
-        .iter()
-        .any(|(_, published, _)| published.as_str() >= FIRST_SNAPSHOT);
-    let history = if in_snapshots {
-        history_dates(source, package, &versions)
+    let candidates = if source.curated {
+        curated_candidates(conn, feed, source)
     } else {
-        Ok(HashMap::new())
-    };
-    let dates = match history {
-        Ok(d) => d,
-        Err(e) => {
-            debug!("Cannot get the history of {} from PPM: {}", package, e);
-            HashMap::new()
-        }
+        snapshot_candidates(source, package, &pending)
     };
 
     let mut resolved: Vec<ResolvedVersion> = vec![];
@@ -979,17 +1050,9 @@ pub fn resolve_pending(
         {
             continue;
         }
-        // The date the history gives, or else the day after publication.
-        let mut candidates = vec![];
-        if let Some(d) = dates.get(version) {
-            candidates.push(d.clone());
-        }
-        if let Some(next) = next_day(published) {
-            candidates.push(next);
-        }
         let mut found = None;
-        for date in candidates {
-            if date.as_str() < FIRST_SNAPSHOT || !tried.insert((date.clone(), subrepo.clone())) {
+        for date in candidates(version, published) {
+            if !tried.insert((date.clone(), subrepo.clone())) {
                 continue;
             }
             let text = match snapshot_packages(source, &date, subrepo) {
@@ -1032,6 +1095,81 @@ pub fn resolve_pending(
     store_resolved(conn, feed, source, &resolved)
 }
 
+/// The snapshots to look for a pending version in, from its version and
+/// publication date.
+type Candidates<'a> = Box<dyn Fn(&str, &str) -> Vec<String> + 'a>;
+
+/// The candidate snapshots of the pending versions `pending` of `package` of
+/// the PPM repository `source`: the date PPM's history API gives, or else
+/// the day after publication. Versions that were archived before PPM's
+/// first snapshot are not in any snapshot.
+fn snapshot_candidates<'a>(
+    source: &OfflineSource,
+    package: &str,
+    pending: &[(String, String, String)],
+) -> Candidates<'a> {
+    let versions: Vec<String> = pending.iter().map(|(v, _, _)| v.clone()).collect();
+    let in_snapshots = pending
+        .iter()
+        .any(|(_, published, _)| published.as_str() >= FIRST_SNAPSHOT);
+    let history = if in_snapshots {
+        history_dates(source, package, &versions)
+    } else {
+        Ok(HashMap::new())
+    };
+    let dates = match history {
+        Ok(d) => d,
+        Err(e) => {
+            debug!("Cannot get the history of {} from PPM: {}", package, e);
+            HashMap::new()
+        }
+    };
+    Box::new(move |version: &str, published: &str| {
+        let mut out = vec![];
+        if let Some(d) = dates.get(version) {
+            out.push(d.clone());
+        }
+        if let Some(next) = next_day(published) {
+            out.push(next);
+        }
+        out.retain(|d| d.as_str() >= FIRST_SNAPSHOT);
+        out
+    })
+}
+
+/// How many transactions of a curated repository to look for a version in.
+const MAX_CURATED_TRANSACTIONS: usize = 20;
+
+/// The candidate snapshots of a pending version of the curated repository
+/// `source`, whose feed `feed` is built at a transaction: the transactions
+/// from the publication of the version on, see
+/// [`crate::repos::curated::transactions_after`].
+fn curated_candidates<'a>(conn: &Connection, feed: &str, source: &OfflineSource) -> Candidates<'a> {
+    let last: i64 = feed_snapshot(conn, feed).parse().unwrap_or(i64::MAX);
+    let transactions = match crate::repos::curated::transactions(&source.curated_repo()) {
+        Ok(t) => t,
+        Err(e) => {
+            debug!(
+                "Cannot get the transactions of {}: {}",
+                source.curated_repo().display_name(),
+                e
+            );
+            vec![]
+        }
+    };
+    Box::new(move |_version: &str, published: &str| {
+        crate::repos::curated::transactions_after(
+            &transactions,
+            published,
+            last,
+            MAX_CURATED_TRANSACTIONS,
+        )
+        .into_iter()
+        .map(|t| t.to_string())
+        .collect()
+    })
+}
+
 /// The pending versions of the repository `subrepo` of the feed `feed` that
 /// are in `paras`.
 fn pending_in(
@@ -1072,41 +1210,47 @@ fn store_resolved(
     let Some(repo_id) = repo_id else {
         bail!("No offline feed {} in the metadata database", feed);
     };
+    let snapshot = feed_snapshot(conn, feed);
 
-    let mut text = String::new();
-    for r in resolved {
-        let Some(para) = &r.paragraph else {
-            continue;
-        };
-        let pending: Option<(String, String)> = conn
-            .query_row(
-                "SELECT published, subrepo FROM offline_pending \
-                 WHERE feed = ?1 AND name = ?2 AND version = ?3",
-                params![feed, r.name, r.version],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        let (published, subrepo) = match pending {
-            Some((p, s)) => (Some(p), s),
-            None => (None, String::new()),
-        };
-        let fields = paragraph_fields(para);
-        text.push_str(&paragraph(
-            &r.name,
-            &r.version,
-            published.as_deref(),
-            &archive_url(source, &subrepo, &r.name, &r.version),
-            None,
-            None,
-            fields.iter().map(|(k, v)| (k.as_str(), v.as_str())),
-        ));
-    }
-    let packages = parse_dcf_bytes(text.as_bytes())?;
-
+    // Several solves may look up the same versions at the same time, e.g.
+    // one per platform. The first one to get here stores them, the others
+    // find them gone from `offline_pending`, and skip them, so that each
+    // version is in the feed once.
     conn.execute_batch("BEGIN IMMEDIATE")?;
     let result = (|| -> Result<(), Box<dyn Error>> {
-        insert_packages(conn, repo_id, &packages)?;
+        let mut text = String::new();
+        let mut stored: Vec<&ResolvedVersion> = vec![];
         for r in resolved {
+            let pending: Option<(String, String)> = conn
+                .query_row(
+                    "SELECT published, subrepo FROM offline_pending \
+                     WHERE feed = ?1 AND name = ?2 AND version = ?3",
+                    params![feed, r.name, r.version],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            let Some((published, subrepo)) = pending else {
+                debug!("{} {} was looked up already", r.name, r.version);
+                continue;
+            };
+            stored.push(r);
+            let Some(para) = &r.paragraph else {
+                continue;
+            };
+            let fields = paragraph_fields(para);
+            text.push_str(&paragraph(
+                &r.name,
+                &r.version,
+                Some(&published),
+                &archive_url(source, &snapshot, &subrepo, &r.name, &r.version),
+                None,
+                None,
+                fields.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+            ));
+        }
+        let packages = parse_dcf_bytes(text.as_bytes())?;
+        insert_packages(conn, repo_id, &packages)?;
+        for r in stored {
             conn.execute(
                 "INSERT OR REPLACE INTO offline_resolved (feed, name, version, paragraph)
                  VALUES (?1, ?2, ?3, ?4)",
@@ -1143,6 +1287,7 @@ mod tests {
             ppm_base: "https://ppm.example.com".to_string(),
             ppm_repo: "cran".to_string(),
             bioc_version: None,
+            curated: false,
         }
     }
 
@@ -1151,6 +1296,7 @@ mod tests {
             ppm_base: "https://ppm.example.com".to_string(),
             ppm_repo: "bioconductor".to_string(),
             bioc_version: Some("3.22".to_string()),
+            curated: false,
         }
     }
 
@@ -1264,6 +1410,7 @@ mod tests {
         let archive = Box::leak(Box::new(archive));
         let build = build_offline(
             &source(),
+            "latest",
             &[one("", current, archive)],
             Some(&emb),
             &resolved,
@@ -1326,6 +1473,82 @@ mod tests {
                 subrepo: String::new(),
             }]
         );
+    }
+
+    #[test]
+    fn builds_curated_at_the_transaction() {
+        let archive: BTreeMap<String, Vec<ArchivedVersion>> = [(
+            "foo".to_string(),
+            vec![ArchivedVersion {
+                version: "1.0".to_string(),
+                published: 1_600_000_000,
+            }],
+        )]
+        .into_iter()
+        .collect();
+        let archive = Box::leak(Box::new(archive));
+        let current = b"Package: foo\nVersion: 2.0\n\n";
+        // 1.5 was never in `src/contrib` or its archive, e.g. in `Transit`.
+        let emb = embedded(vec![
+            record("foo", "1.0", "2020-09-14", &[]),
+            record("foo", "1.5", "2021-01-01", &[]),
+        ]);
+        let curated = OfflineSource {
+            ppm_repo: "curated-cran".to_string(),
+            curated: true,
+            ..source()
+        };
+        let build = build_offline(
+            &curated,
+            "22",
+            &[one("", current, archive)],
+            Some(&emb),
+            &Resolved::new(),
+        )
+        .unwrap();
+        let mut got: Vec<(String, String)> = build
+            .packages
+            .iter()
+            .map(|p| (p.version.to_string(), p.download_url.clone().unwrap()))
+            .collect();
+        got.sort();
+        assert_eq!(
+            got,
+            vec![
+                (
+                    "1.0".to_string(),
+                    "https://ppm.example.com/curated-cran/22/src/contrib/Archive/foo/foo_1.0.tar.gz"
+                        .to_string()
+                ),
+                (
+                    "2.0".to_string(),
+                    "https://ppm.example.com/curated-cran/22/src/contrib/foo_2.0.tar.gz"
+                        .to_string()
+                ),
+            ]
+        );
+
+        // The same repository, not curated, has 1.5 as well.
+        let build = build_offline(
+            &source(),
+            "latest",
+            &[one("", current, archive)],
+            Some(&emb),
+            &Resolved::new(),
+        )
+        .unwrap();
+        assert_eq!(build.packages.len(), 3);
+    }
+
+    #[test]
+    fn feed_snapshots() {
+        let conn = Connection::open_in_memory().unwrap();
+        ensure_offline_schema(&conn).unwrap();
+        assert_eq!(feed_snapshot(&conn, "feed"), "latest");
+        save_snapshot(&conn, "feed", "22").unwrap();
+        save_snapshot(&conn, "feed", "25").unwrap();
+        assert_eq!(feed_snapshot(&conn, "feed"), "25");
+        assert_eq!(feed_snapshot(&conn, "other"), "latest");
     }
 
     fn bioc_record(package: &str, version: &str, snapshot: &str, sub: &str) -> Record {
@@ -1423,6 +1646,7 @@ mod tests {
         ]);
         let build = build_offline(
             &bioc_source(),
+            "latest",
             &[
                 one("bioc", bioc, archive),
                 one("data/annotation", annotation, empty),
@@ -1558,6 +1782,7 @@ mod tests {
                 paragraph: None,
             },
         ];
+        save_snapshot(&conn, feed, "latest").unwrap();
         store_resolved(&conn, feed, &source(), &resolved).unwrap();
 
         let n: i64 = conn
@@ -1577,6 +1802,18 @@ mod tests {
         let all = load_resolved(&conn, feed).unwrap();
         assert_eq!(all.len(), 2);
         assert_eq!(all[&("bar".to_string(), "0.1".to_string())], None);
+
+        // Another solve that looked up the same versions at the same time
+        // does not add them again.
+        store_resolved(&conn, feed, &source(), &resolved).unwrap();
+        let n: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM packages WHERE name = 'foo'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 1);
     }
 
     #[test]

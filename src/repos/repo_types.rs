@@ -20,8 +20,9 @@ use super::detect::{describe, detect_repo_type, DetectedRepo, RepoType};
 /// How long a detected type is used before it is detected again.
 pub const CACHE_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-/// How long a `ppm-cran-extended-offline` or `ppm-bioc-extended-offline`
-/// type is used. Shorter than
+/// How long a `ppm-cran-extended-offline`, `ppm-bioc-extended-offline`,
+/// `ppm-curated-cran-extended-offline` or
+/// `ppm-curated-bioc-extended-offline` type is used. Shorter than
 /// [`CACHE_TTL`], so that rig goes back to the extended metadata soon after
 /// it can be reached again.
 pub const OFFLINE_CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -33,7 +34,9 @@ pub const OFFLINE_CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 /// repository. Version 5 has the `ppm-cran-extended-offline` type.
 /// Version 6 knows about PPM Git repositories, version 7 about PPM local
 /// repositories. Version 8 has the `ppm-bioc-extended-offline` type.
-const CACHE_FILE: &str = "repo-types-8.json";
+/// Version 9 has the curated types, `ppm-curated-cran-external`,
+/// `ppm-curated-bioc-external` and their offline versions.
+const CACHE_FILE: &str = "repo-types-9.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CacheEntry {
@@ -65,10 +68,17 @@ pub fn resolve_repo(url: &str, declared: Option<RepoType>) -> DetectedRepo {
 /// Whether a declared type still needs detection, for the details that do
 /// not follow from the URL: the repositories of a PPM root, whether a PPM
 /// CRAN repository serves its own extended metadata, and whether the
-/// extended metadata of a PPM CRAN or Bioconductor repository can be
-/// reached.
+/// extended metadata of a PPM CRAN, Bioconductor or curated repository can
+/// be reached.
 fn needs_detection(rtype: RepoType) -> bool {
-    matches!(rtype, RepoType::Ppm | RepoType::PpmCran | RepoType::PpmBioc)
+    matches!(
+        rtype,
+        RepoType::Ppm
+            | RepoType::PpmCran
+            | RepoType::PpmBioc
+            | RepoType::PpmCuratedCranExternal
+            | RepoType::PpmCuratedBiocExternal
+    )
 }
 
 fn now() -> u64 {
@@ -129,6 +139,20 @@ where
                 detected
             } else {
                 describe(url, RepoType::PpmBioc)
+            }
+        }
+        // And for a curated repository, which needs one of them.
+        Some(declared @ (RepoType::PpmCuratedCranExternal | RepoType::PpmCuratedBiocExternal)) => {
+            let offline = if declared == RepoType::PpmCuratedCranExternal {
+                RepoType::PpmCuratedCranExtendedOffline
+            } else {
+                RepoType::PpmCuratedBiocExtendedOffline
+            };
+            let detected = cached_or_detect(url, cache, now, &detect, false);
+            if detected.repo_type == offline {
+                detected
+            } else {
+                describe(url, declared)
             }
         }
         Some(rtype) => describe(url, rtype),
@@ -195,7 +219,10 @@ fn cache_ttl(repo: &DetectedRepo) -> Duration {
     let is_offline = |t: RepoType| {
         matches!(
             t,
-            RepoType::PpmCranExtendedOffline | RepoType::PpmBiocExtendedOffline
+            RepoType::PpmCranExtendedOffline
+                | RepoType::PpmBiocExtendedOffline
+                | RepoType::PpmCuratedCranExtendedOffline
+                | RepoType::PpmCuratedBiocExtendedOffline
         )
     };
     let offline =
@@ -328,6 +355,50 @@ mod tests {
         };
         let d = resolve_repo_with(url, Some(RepoType::PpmBioc), None, 0, det);
         assert_eq!(d.repo_type, RepoType::PpmBioc);
+    }
+
+    #[test]
+    fn declared_curated_may_be_offline() {
+        for (declared, offline, url) in [
+            (
+                RepoType::PpmCuratedCranExternal,
+                RepoType::PpmCuratedCranExtendedOffline,
+                "https://ppm.acme.com/curated-cran/latest",
+            ),
+            (
+                RepoType::PpmCuratedBiocExternal,
+                RepoType::PpmCuratedBiocExtendedOffline,
+                "https://ppm.acme.com/curated-bioc/latest",
+            ),
+        ] {
+            let det = move |url: &str| -> Result<DetectedRepo, Box<dyn Error>> {
+                Ok(describe(url, offline))
+            };
+            let d = resolve_repo_with(url, Some(declared), None, 0, det);
+            assert_eq!(d.repo_type, offline);
+            assert_eq!(d.ppm_repo.as_deref(), url.split('/').nth(3));
+
+            // The online type, or anything else, keeps the declared type.
+            let det = |url: &str| -> Result<DetectedRepo, Box<dyn Error>> {
+                Ok(describe(url, RepoType::PpmOther))
+            };
+            let d = resolve_repo_with(url, Some(declared), None, 0, det);
+            assert_eq!(d.repo_type, declared);
+        }
+    }
+
+    #[test]
+    fn curated_offline_type_is_cached_for_a_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("types.json");
+        let calls = Cell::new(0);
+        let url = "https://ppm.acme.com/curated-cran/latest";
+        let det = detector(RepoType::PpmCuratedCranExtendedOffline, &calls);
+        resolve_repo_with(url, None, Some(&path), 1000, &det);
+        resolve_repo_with(url, None, Some(&path), 1000 + 23 * 3600, &det);
+        assert_eq!(calls.get(), 1);
+        resolve_repo_with(url, None, Some(&path), 1000 + 25 * 3600, &det);
+        assert_eq!(calls.get(), 2);
     }
 
     #[test]

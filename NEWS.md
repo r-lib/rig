@@ -65,6 +65,11 @@
   types `ppm-curated-cran-external` and `ppm-curated-bioc-external`). The
   package metadata comes from the external CRAN and Bioconductor metadata,
   the package files from the curated repository, at its last transaction.
+  If rig cannot reach the external metadata, it builds the metadata of the
+  curated packages itself, from the files of the curated repository and
+  the package history built into rig (new repository types
+  `ppm-curated-cran-extended-offline` and
+  `ppm-curated-bioc-extended-offline`).
 
 * `rig ppm` has new subcommands to query a Posit Package Manager instance:
   `repos`, `snapshots`, `sources`, `transactions` and `whoami`. The new

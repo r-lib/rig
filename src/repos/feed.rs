@@ -291,8 +291,9 @@ pub struct CuratedRepo {
     pub bioc_version: Option<String>,
 }
 
-/// The PPM repository of a `ppm-cran-extended-offline` or
-/// `ppm-bioc-extended-offline` feed, see [`crate::repos::offline`].
+/// The PPM repository of a `ppm-cran-extended-offline`,
+/// `ppm-bioc-extended-offline`, `ppm-curated-cran-extended-offline` or
+/// `ppm-curated-bioc-extended-offline` feed, see [`crate::repos::offline`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OfflineSource {
     /// The root of the PPM instance, without a trailing `/`.
@@ -302,9 +303,24 @@ pub struct OfflineSource {
     /// The Bioconductor release of a Bioconductor repository, `None` for a
     /// CRAN repository.
     pub bioc_version: Option<String>,
+    /// Whether this is a curated repository. A curated repository has no
+    /// dated snapshots, only transactions, and its feed is built at its last
+    /// transaction, see [`crate::repos::curated`].
+    pub curated: bool,
 }
 
 impl OfflineSource {
+    /// The curated repository of this source, to use the functions of
+    /// [`crate::repos::curated`] with. Only meaningful if
+    /// [`OfflineSource::curated`] is set.
+    pub fn curated_repo(&self) -> CuratedRepo {
+        CuratedRepo {
+            base: self.ppm_base.clone(),
+            repo: self.ppm_repo.clone(),
+            bioc_version: self.bioc_version.clone(),
+        }
+    }
+
     /// The URL of the repository at `snapshot`, e.g. `latest` or a date.
     /// For a Bioconductor repository it is the URL of the release,
     /// `<snapshot>/packages/<release>`, with the Bioconductor repositories
@@ -400,18 +416,48 @@ impl MetadataFeed {
     /// database; the one of `allpackages_url` is the repository's
     /// `archive.rds`.
     pub fn offline(ppm_base: &str, ppm_repo: &str) -> MetadataFeed {
-        let source = OfflineSource {
+        MetadataFeed::offline_cran_source(OfflineSource {
             ppm_base: ppm_base.trim_end_matches('/').to_string(),
             ppm_repo: ppm_repo.to_string(),
             bioc_version: None,
+            curated: false,
+        })
+    }
+
+    /// The feed of a `ppm-curated-cran-extended-offline` repository, the
+    /// curated PPM CRAN repository `ppm_repo` at `ppm_base`, or of a
+    /// `ppm-curated-bioc-extended-offline` repository, Bioconductor release
+    /// `bioc_version` of the curated PPM Bioconductor repository. The same
+    /// as [`MetadataFeed::offline`] and [`MetadataFeed::offline_bioc`], but
+    /// only with the curated packages and versions.
+    pub fn offline_curated(
+        ppm_base: &str,
+        ppm_repo: &str,
+        bioc_version: Option<&str>,
+    ) -> MetadataFeed {
+        let source = OfflineSource {
+            ppm_base: ppm_base.trim_end_matches('/').to_string(),
+            ppm_repo: ppm_repo.to_string(),
+            bioc_version: bioc_version.map(|v| v.to_string()),
+            curated: true,
         };
+        match bioc_version {
+            None => MetadataFeed::offline_cran_source(source),
+            Some(_) => MetadataFeed::offline_bioc_source(source),
+        }
+    }
+
+    /// The offline feed of the CRAN repository `source`. A curated
+    /// repository has no mirror: its download URLs are at its last
+    /// transaction, and they are full URLs.
+    fn offline_cran_source(source: OfflineSource) -> MetadataFeed {
         let url = source.url();
         MetadataFeed {
             repo: RepoId::Cran,
             allpackages_url: format!("{}/src/contrib/Meta/archive.rds", url),
             archived_url: format!("{}/src/contrib/Meta/archive.rds#archived", url),
             binaries_url: format!("{}#binaries", url),
-            mirror: Some(url),
+            mirror: (!source.curated).then_some(url),
             name: None,
             files: None,
             offline: Some(source),
@@ -428,14 +474,21 @@ impl MetadataFeed {
     /// a mirror is a CRAN layout, and the download URLs of the feed are
     /// full URLs anyway.
     pub fn offline_bioc(ppm_base: &str, ppm_repo: &str, version: &str) -> MetadataFeed {
-        let source = OfflineSource {
+        MetadataFeed::offline_bioc_source(OfflineSource {
             ppm_base: ppm_base.trim_end_matches('/').to_string(),
             ppm_repo: ppm_repo.to_string(),
             bioc_version: Some(version.to_string()),
-        };
+            curated: false,
+        })
+    }
+
+    /// The offline feed of the Bioconductor repository `source`, which must
+    /// have a release.
+    fn offline_bioc_source(source: OfflineSource) -> MetadataFeed {
+        let version = source.bioc_version.clone().unwrap_or_default();
         let url = source.url();
         MetadataFeed {
-            repo: RepoId::Bioc(version.to_string()),
+            repo: RepoId::Bioc(version),
             allpackages_url: format!("{}/bioc/src/contrib/Meta/archive.rds", url),
             archived_url: format!("{}/bioc/src/contrib/Meta/archive.rds#archived", url),
             binaries_url: format!("{}#binaries", url),

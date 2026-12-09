@@ -299,7 +299,7 @@ fn file_name(url: &str) -> &str {
 /// `url`, a file at a fixed transaction, from the cache, or downloaded and
 /// cached for good. `None` if it does not exist; this is cached as an empty
 /// file.
-fn fetch_cached(url: &str) -> Result<Option<Vec<u8>>, Box<dyn Error>> {
+pub(crate) fn fetch_cached(url: &str) -> Result<Option<Vec<u8>>, Box<dyn Error>> {
     let path = cache_file(url)?;
     if let Ok(bytes) = std::fs::read(&path) {
         debug!("{} from the cache", url);
@@ -316,10 +316,10 @@ fn fetch_cached(url: &str) -> Result<Option<Vec<u8>>, Box<dyn Error>> {
     Ok(bytes)
 }
 
-/// A cached last transaction.
+/// The cached transactions of a repository.
 #[derive(Debug, Serialize, Deserialize)]
-struct CachedTransaction {
-    tran: i64,
+struct CachedTransactions {
+    transactions: Vec<Transaction>,
     /// Seconds since the epoch.
     checked: u64,
 }
@@ -335,40 +335,50 @@ fn now() -> u64 {
 /// [`TRANSACTION_TTL`]. If the API cannot be reached, an older cached value
 /// is used.
 pub fn latest_transaction(repo: &CuratedRepo) -> Result<i64, Box<dyn Error>> {
+    match transactions(repo)?.iter().map(|t| t.transaction_id).max() {
+        Some(t) if t > 0 => Ok(t),
+        _ => bail!("Repository {} has no transactions", repo.display_name()),
+    }
+}
+
+/// The transactions of `repo`, from the PPM API, oldest first, cached for
+/// [`TRANSACTION_TTL`]. If the API cannot be reached, an older cached value
+/// is used.
+pub fn transactions(repo: &CuratedRepo) -> Result<Vec<Transaction>, Box<dyn Error>> {
     let path = get_cache_dir()?.join("p3m").join("curated").join(format!(
-        "transaction-{}.json",
+        "transactions-{}.json",
         calculate_hash(&repo.display_name())
     ));
-    let cached: Option<CachedTransaction> = std::fs::read(&path)
+    let cached: Option<CachedTransactions> = std::fs::read(&path)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok());
     if let Some(c) = &cached {
         if now().saturating_sub(c.checked) < TRANSACTION_TTL.as_secs() {
-            return Ok(c.tran);
+            return Ok(c.transactions.clone());
         }
     }
-    match fetch_latest_transaction(repo) {
-        Ok(tran) => {
+    match fetch_transactions(repo) {
+        Ok(transactions) => {
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            let c = CachedTransaction {
-                tran,
+            let c = CachedTransactions {
+                transactions,
                 checked: now(),
             };
             if let Ok(json) = serde_json::to_vec(&c) {
                 let _ = std::fs::write(&path, json);
             }
-            Ok(tran)
+            Ok(c.transactions)
         }
         Err(e) => match cached {
             Some(c) => {
                 debug!(
-                    "Using the cached transaction of {}: {}",
+                    "Using the cached transactions of {}: {}",
                     repo.display_name(),
                     e
                 );
-                Ok(c.tran)
+                Ok(c.transactions)
             }
             None => Err(e),
         },
@@ -376,27 +386,55 @@ pub fn latest_transaction(repo: &CuratedRepo) -> Result<i64, Box<dyn Error>> {
 }
 
 /// One transaction of a repository, from the PPM API.
-#[derive(Debug, Deserialize)]
-struct Transaction {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Transaction {
     #[serde(default)]
-    transaction_id: i64,
+    pub transaction_id: i64,
+    /// The time of the transaction, e.g. `2026-04-27T00:00:00Z`.
+    #[serde(default)]
+    pub date: String,
 }
 
-/// The last transaction of `repo`, from the PPM API.
-fn fetch_latest_transaction(repo: &CuratedRepo) -> Result<i64, Box<dyn Error>> {
+impl Transaction {
+    /// The UTC date of the transaction, `YYYY-MM-DD`.
+    pub fn day(&self) -> &str {
+        self.date.get(..10).unwrap_or(&self.date)
+    }
+}
+
+/// The transactions of `repo`, from the PPM API, oldest first.
+fn fetch_transactions(repo: &CuratedRepo) -> Result<Vec<Transaction>, Box<dyn Error>> {
     let q = match &repo.bioc_version {
         Some(v) => crate::ppm::api::query(&[("bioc_version", v.as_str())]),
         None => vec![],
     };
-    let trans: Vec<Transaction> = crate::utils::block_on(crate::ppm::api::get_at(
+    let mut trans: Vec<Transaction> = crate::utils::block_on(crate::ppm::api::get_at(
         &repo.base,
         &["repos", &repo.repo, "transaction-dates"],
         &q,
     ))?;
-    match trans.iter().map(|t| t.transaction_id).max() {
-        Some(t) if t > 0 => Ok(t),
-        _ => bail!("Repository {} has no transactions", repo.display_name()),
-    }
+    trans.retain(|t| t.transaction_id > 0);
+    trans.sort_by_key(|t| t.transaction_id);
+    Ok(trans)
+}
+
+/// The transactions of `transactions` (oldest first) to look for a version
+/// published on `published` (`YYYY-MM-DD`) in, at most `max` of them: the
+/// ones on or after that day, up to and including `last`, the transaction
+/// the feed is built at. A version is added to a curated repository after
+/// it was published.
+pub fn transactions_after(
+    transactions: &[Transaction],
+    published: &str,
+    last: i64,
+    max: usize,
+) -> Vec<i64> {
+    transactions
+        .iter()
+        .filter(|t| t.transaction_id <= last && t.day() >= published)
+        .take(max)
+        .map(|t| t.transaction_id)
+        .collect()
 }
 
 #[cfg(test)]
@@ -658,6 +696,37 @@ mod tests {
             repo: "curated-bioc".to_string(),
             bioc_version: Some("3.23".to_string()),
         };
-        assert_eq!(fetch_latest_transaction(&repo).unwrap(), 25);
+        let trans = fetch_transactions(&repo).unwrap();
+        assert_eq!(
+            trans.iter().map(|t| t.transaction_id).collect::<Vec<_>>(),
+            vec![7, 25]
+        );
+        assert_eq!(trans[1].day(), "2026-04-27");
+    }
+
+    #[test]
+    fn transactions_after_publication() {
+        let t = |id: i64, date: &str| Transaction {
+            transaction_id: id,
+            date: format!("{}T10:00:00Z", date),
+        };
+        let trans = vec![
+            t(3, "2025-01-10"),
+            t(5, "2025-03-01"),
+            t(9, "2025-03-01"),
+            t(12, "2025-06-30"),
+            t(20, "2026-01-01"),
+        ];
+        assert_eq!(
+            transactions_after(&trans, "2025-03-01", 20, 10),
+            vec![5, 9, 12, 20]
+        );
+        // Not after the transaction of the feed, and at most `max`.
+        assert_eq!(
+            transactions_after(&trans, "2025-03-01", 12, 10),
+            vec![5, 9, 12]
+        );
+        assert_eq!(transactions_after(&trans, "2025-01-01", 20, 2), vec![3, 5]);
+        assert!(transactions_after(&trans, "2026-02-01", 20, 10).is_empty());
     }
 }

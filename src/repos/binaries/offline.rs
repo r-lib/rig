@@ -29,6 +29,14 @@
 //! binaries of the data packages and of older releases. The Linux binaries
 //! of Bioconductor are only at `__linux__/<distro>/<snapshot>/...` URLs,
 //! see [`binary_url`].
+//!
+//! A curated repository, `ppm-curated-cran-extended-offline` or
+//! `ppm-curated-bioc-extended-offline`, has no dated snapshots. Its feed is
+//! built at its last transaction `T`, see [`crate::repos::offline`], and it
+//! has the binaries of the current versions at `T`, and the Linux binaries
+//! of the archived CRAN versions, in `src/contrib/Archive`, see
+//! [`curated_candidates`] and [`curated_binary_url`]. There are no binaries
+//! of archived macOS, Windows or Bioconductor versions.
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
@@ -43,7 +51,7 @@ use crate::dcf::{PackageDependencies, RDepType, RPackageVersion};
 use crate::repos::binaries::loader::{cranlike_binary_layout, BinaryTarget};
 use crate::repos::cranlike_metadata::open_metadata_db;
 use crate::repos::feed::{MetadataFeed, OfflineSource};
-use crate::repos::offline::{bioc_subrepo_of, is_build_dependency, FIRST_SNAPSHOT};
+use crate::repos::offline::{bioc_subrepo_of, feed_snapshot, is_build_dependency, FIRST_SNAPSHOT};
 use crate::solver::{is_base_package, BinaryArtifact, BinaryIndexLoader, PackageArtifacts};
 use crate::utils::{http_client, http_client_builder};
 
@@ -89,6 +97,9 @@ pub struct FeedVersion {
     /// For a Bioconductor feed, the repository of the version, e.g. `bioc`,
     /// see [`crate::repos::feed::OfflineSource::subrepos`].
     pub subrepo: Option<String>,
+    /// Whether the version is archived, its source package is in
+    /// `src/contrib/Archive`.
+    pub archived: bool,
 }
 
 /// One candidate build.
@@ -238,6 +249,75 @@ pub fn candidates(feed: &dyn FeedVersions, package: &str) -> Vec<Candidate> {
     out
 }
 
+/// The candidate builds of `package` of a curated repository whose feed is
+/// built at transaction `tran`, newest version first, each with whether the
+/// version is archived. One build per version: the current versions at
+/// `tran`, with the `LinkingTo` versions current now, and the archived ones,
+/// whose `LinkingTo` versions are not known.
+pub fn curated_candidates(
+    feed: &dyn FeedVersions,
+    package: &str,
+    tran: &str,
+) -> Vec<(Candidate, bool)> {
+    let mut cache: HashMap<String, Vec<FeedVersion>> = HashMap::new();
+    let mut versions = feed.versions(package);
+    versions.sort_by(|a, b| b.version.cmp(&a.version));
+    versions
+        .into_iter()
+        .map(|v| {
+            let linkingto = if v.archived {
+                vec![]
+            } else {
+                closure_at(feed, &mut cache, &v.linkingto, None)
+                    .into_iter()
+                    .map(|(p, fv)| (p, fv.version, fv.id.unwrap_or_default()))
+                    .collect()
+            };
+            let c = Candidate {
+                version: v.version,
+                snapshot: tran.to_string(),
+                linkingto,
+            };
+            (c, v.archived)
+        })
+        .collect()
+}
+
+/// The URL of the binary build of `version` of `package` of a curated
+/// repository, at its transaction `tran`, see [`binary_url`]. An archived
+/// version only has Linux binaries, and only for CRAN, at
+/// `bin/linux/<distro>-<arch>/<R version>/src/contrib/Archive/<pkg>/`.
+#[allow(clippy::too_many_arguments)]
+pub fn curated_binary_url(
+    source: &OfflineSource,
+    target: &BinaryTarget,
+    subrepo: Option<&str>,
+    package: &str,
+    version: &str,
+    tran: &str,
+    archived: bool,
+) -> Option<String> {
+    if !archived {
+        return binary_url(source, target, subrepo, package, version, tran);
+    }
+    if source.bioc_version.is_some() {
+        return None;
+    }
+    match target.platform.as_str() {
+        "windows" | "macos" => None,
+        linux => Some(format!(
+            "{}/bin/linux/{}-{}/{}/src/contrib/Archive/{}/{}_{}.tar.gz",
+            source.url_at(tran),
+            linux,
+            target.arch,
+            target.r_version,
+            package,
+            package,
+            version
+        )),
+    }
+}
+
 /// The URL of the binary build of `version` of `package`, at `snapshot`,
 /// for `target`. `None` if PPM has no binaries for the target. For a
 /// Bioconductor feed, `subrepo` is the repository of the package, and
@@ -383,6 +463,7 @@ impl DbFeedVersions<'_> {
                         linkingto,
                         id,
                         subrepo: url.as_deref().and_then(bioc_subrepo_of),
+                        archived: url.as_deref().is_some_and(|u| u.contains("/Archive/")),
                     })
                 })
                 .collect(),
@@ -485,12 +566,13 @@ async fn check_urls(urls: Vec<String>) -> Vec<(String, Option<bool>)> {
         .await
 }
 
-/// A [`BinaryIndexLoader`] for the binaries of `ppm-cran-extended-offline`
-/// feeds, see the module documentation.
+/// A [`BinaryIndexLoader`] for the binaries of the offline feeds, see the
+/// module documentation.
 pub struct OfflineBinaryLoader {
     target: BinaryTarget,
-    /// The feeds, with the database id of their source index.
-    feeds: Vec<(MetadataFeed, OfflineSource, i64)>,
+    /// The feeds, with the database id of their source index, and the
+    /// snapshot they were built at, see [`crate::repos::offline::feed_snapshot`].
+    feeds: Vec<(MetadataFeed, OfflineSource, i64, String)>,
     conn: Option<Connection>,
     /// The artifacts of the packages loaded already.
     done: RefCell<HashMap<String, Vec<BinaryArtifact>>>,
@@ -523,8 +605,9 @@ impl OfflineBinaryLoader {
                     .optional()
                     .ok()
                     .flatten();
+                let snapshot = feed_snapshot(conn, &feed.allpackages_url);
                 match id {
-                    Some(id) => out.push((feed.clone(), source.clone(), id)),
+                    Some(id) => out.push((feed.clone(), source.clone(), id, snapshot)),
                     None => debug!("No metadata of {} in the database", feed.allpackages_url),
                 }
             }
@@ -551,7 +634,7 @@ impl OfflineBinaryLoader {
     ) -> Vec<(String, usize, Candidate, String)> {
         let mut out = vec![];
         for package in packages {
-            for (idx, (_, source, repo_id)) in self.feeds.iter().enumerate() {
+            for (idx, (_, source, repo_id, snapshot)) in self.feeds.iter().enumerate() {
                 let fv = DbFeedVersions {
                     conn,
                     repo_id: *repo_id,
@@ -562,6 +645,23 @@ impl OfflineBinaryLoader {
                 let subrepo = fv.versions(package).iter().find_map(|v| v.subrepo.clone());
                 if source.bioc_version.is_some() && subrepo.as_deref() != Some(BIOC_BINARY_SUBREPO)
                 {
+                    continue;
+                }
+                if source.curated {
+                    for (c, archived) in curated_candidates(&fv, package, snapshot) {
+                        let Some(url) = curated_binary_url(
+                            source,
+                            &self.target,
+                            subrepo.as_deref(),
+                            package,
+                            &c.version.to_string(),
+                            snapshot,
+                            archived,
+                        ) else {
+                            continue;
+                        };
+                        out.push((package.clone(), idx, c, url));
+                    }
                     continue;
                 }
                 for c in candidates(&fv, package) {
@@ -652,7 +752,7 @@ impl OfflineBinaryLoader {
             if answers.get(&url) != Some(&true) {
                 continue;
             }
-            let (feed, _, repo_id) = &self.feeds[idx];
+            let (feed, _, repo_id, _) = &self.feeds[idx];
             let sha256 = DbFeedVersions {
                 conn,
                 repo_id: *repo_id,
@@ -715,6 +815,7 @@ mod tests {
             linkingto: linkingto.iter().map(|s| s.to_string()).collect(),
             id: Some(format!("id-{}", version)),
             subrepo: None,
+            archived: false,
         }
     }
 
@@ -827,6 +928,7 @@ mod tests {
             ppm_base: "https://ppm.example.com".to_string(),
             ppm_repo: "cran".to_string(),
             bioc_version: None,
+            curated: false,
         };
         let t = |platform: &str, arch: &str| BinaryTarget {
             platform: platform.to_string(),
@@ -873,6 +975,7 @@ mod tests {
             ppm_base: "https://ppm.example.com".to_string(),
             ppm_repo: "bioconductor".to_string(),
             bioc_version: Some("3.23".to_string()),
+            curated: false,
         };
         let t = |platform: &str, arch: &str| BinaryTarget {
             platform: platform.to_string(),
@@ -904,11 +1007,94 @@ mod tests {
     }
 
     #[test]
+    fn curated_builds() {
+        let mut f = fixture();
+        for v in f.0.values_mut() {
+            let n = v.len();
+            for (i, fv) in v.iter_mut().enumerate() {
+                fv.archived = i + 1 < n;
+            }
+        }
+        let names = |pkg: &str| -> Vec<(String, String, bool, usize)> {
+            curated_candidates(&f, pkg, "22")
+                .into_iter()
+                .map(|(c, a)| (c.version.to_string(), c.snapshot, a, c.linkingto.len()))
+                .collect()
+        };
+        // One build per version, all at the transaction, newest first. Only
+        // the current version has its `LinkingTo` closure.
+        let got = names("dplyr");
+        assert!(!got.is_empty());
+        assert!(got.iter().all(|(_, s, _, _)| s == "22"));
+        assert!(!got[0].2);
+        assert!(got[1..].iter().all(|(_, _, a, n)| *a && *n == 0));
+        let mut sorted = got.clone();
+        sorted.sort_by(|a, b| {
+            RPackageVersion::from_str(&b.0)
+                .unwrap()
+                .cmp(&RPackageVersion::from_str(&a.0).unwrap())
+        });
+        assert_eq!(got, sorted);
+    }
+
+    #[test]
+    fn curated_urls() {
+        let source = OfflineSource {
+            ppm_base: "https://ppm.example.com".to_string(),
+            ppm_repo: "curated-cran".to_string(),
+            bioc_version: None,
+            curated: true,
+        };
+        let t = |platform: &str, arch: &str| BinaryTarget {
+            platform: platform.to_string(),
+            arch: arch.to_string(),
+            r_version: "4.5".to_string(),
+            triple: String::new(),
+        };
+        let url = |p: &str, a: &str, archived: bool| {
+            curated_binary_url(&source, &t(p, a), None, "cli", "3.6.0", "22", archived)
+        };
+        assert_eq!(
+            url("windows", "x86_64", false).unwrap(),
+            "https://ppm.example.com/curated-cran/22/bin/windows/contrib/4.5/cli_3.6.0.zip"
+        );
+        assert_eq!(
+            url("jammy", "x86_64", false).unwrap(),
+            "https://ppm.example.com/curated-cran/22/bin/linux/jammy-x86_64/4.5/src/contrib/cli_3.6.0.tar.gz"
+        );
+        assert_eq!(
+            url("jammy", "x86_64", true).unwrap(),
+            "https://ppm.example.com/curated-cran/22/bin/linux/jammy-x86_64/4.5/src/contrib/Archive/cli/cli_3.6.0.tar.gz"
+        );
+        assert_eq!(url("windows", "x86_64", true), None);
+        assert_eq!(url("macos", "arm64", true), None);
+
+        let bioc = OfflineSource {
+            ppm_repo: "curated-bioc".to_string(),
+            bioc_version: Some("3.23".to_string()),
+            ..source.clone()
+        };
+        let t = BinaryTarget {
+            r_version: "4.6".to_string(),
+            ..t("noble", "x86_64")
+        };
+        assert_eq!(
+            curated_binary_url(&bioc, &t, Some("bioc"), "limma", "3.68.5", "25", false).unwrap(),
+            "https://ppm.example.com/curated-bioc/__linux__/noble/25/packages/3.23/bioc/src/contrib/limma_3.68.5.tar.gz?r_version=4.6&arch=x86_64"
+        );
+        assert_eq!(
+            curated_binary_url(&bioc, &t, Some("bioc"), "limma", "3.68.4", "25", true),
+            None
+        );
+    }
+
+    #[test]
     fn bioc_releases_with_binaries() {
         let src = |v: Option<&str>| OfflineSource {
             ppm_base: "https://p3m.dev".to_string(),
             ppm_repo: "bioconductor".to_string(),
             bioc_version: v.map(|v| v.to_string()),
+            curated: false,
         };
         assert!(has_binaries(&src(None)));
         assert!(!has_binaries(&src(Some("3.22"))));
