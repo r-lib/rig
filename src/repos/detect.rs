@@ -9,6 +9,9 @@
 //!   metadata of CRAN (`https://ppm.r-pkg.org/v1`) cannot be reached. rig
 //!   then builds the history of the repository from its own files and the
 //!   copy of the metadata embedded in rig, see [`crate::repos::offline`].
+//! * `ppm-bioc-extended-offline`: the same for a `ppm-bioc` repository, when
+//!   the extended metadata of Bioconductor
+//!   (`https://ppm-bioc.r-pkg.org/v1`) cannot be reached.
 //! * `ppm-other`: any other R repository of a PPM instance: curated CRAN, git,
 //!   local, or a mix of sources.
 //! * `ppm-snapshot`: a PPM repository at a fixed snapshot (date or id).
@@ -40,7 +43,7 @@ use regex::Regex;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
-use crate::download::probe_url;
+use crate::download::{probe_url, UrlProbe};
 use crate::utils::{http_client, http_client_builder};
 
 use super::feed::{MetadataFeed, BIOC_METADATA_URL, PPM_METADATA_URL};
@@ -53,6 +56,7 @@ pub enum RepoType {
     PpmCran,
     PpmCranExtendedOffline,
     PpmBioc,
+    PpmBiocExtendedOffline,
     PpmOther,
     /// A PPM repository whose sources are all Git.
     PpmGit,
@@ -73,6 +77,7 @@ impl RepoType {
             RepoType::PpmCran => "ppm-cran",
             RepoType::PpmCranExtendedOffline => "ppm-cran-extended-offline",
             RepoType::PpmBioc => "ppm-bioc",
+            RepoType::PpmBiocExtendedOffline => "ppm-bioc-extended-offline",
             RepoType::PpmOther => "ppm-other",
             RepoType::PpmGit => "ppm-git",
             RepoType::PpmLocal => "ppm-local",
@@ -85,11 +90,12 @@ impl RepoType {
         }
     }
 
-    pub const ALL: [RepoType; 13] = [
+    pub const ALL: [RepoType; 14] = [
         RepoType::Cran,
         RepoType::PpmCran,
         RepoType::PpmCranExtendedOffline,
         RepoType::PpmBioc,
+        RepoType::PpmBiocExtendedOffline,
         RepoType::PpmOther,
         RepoType::PpmGit,
         RepoType::PpmLocal,
@@ -214,7 +220,7 @@ fn extension_of(repo_type: RepoType) -> (bool, Option<String>) {
         RepoType::Cran | RepoType::PpmCran => (true, Some(PPM_METADATA_URL.to_string())),
         // Extended, but from the repository's own files and the metadata
         // embedded in rig, not from a metadata server.
-        RepoType::PpmCranExtendedOffline => (true, None),
+        RepoType::PpmCranExtendedOffline | RepoType::PpmBiocExtendedOffline => (true, None),
         RepoType::PpmBioc | RepoType::Bioc => (true, Some(BIOC_METADATA_URL.to_string())),
         _ => (false, None),
     }
@@ -573,16 +579,24 @@ pub struct PpmApi {
     /// `RIG_ALLPACKAGES_URL`) could not be reached. Then a CRAN repository
     /// without its own metadata is `ppm-cran-extended-offline`.
     pub cran_metadata_offline: bool,
+    /// Whether the extended metadata of Bioconductor
+    /// (`https://ppm-bioc.r-pkg.org/v1`, or `RIG_BIOC_METADATA_URL`) could
+    /// not be reached. Then a Bioconductor repository is
+    /// `ppm-bioc-extended-offline`.
+    pub bioc_metadata_offline: bool,
 }
 
 /// `rtype`, or `ppm-cran-extended-offline` for a CRAN repository that has to
 /// do without extended metadata: it has none of its own, and CRAN's cannot
-/// be reached.
+/// be reached. Or `ppm-bioc-extended-offline` for a Bioconductor repository,
+/// if the extended metadata of Bioconductor cannot be reached.
 fn offline_if_needed(rtype: RepoType, own_metadata: bool, api: &PpmApi) -> RepoType {
-    if rtype == RepoType::PpmCran && !own_metadata && api.cran_metadata_offline {
-        RepoType::PpmCranExtendedOffline
-    } else {
-        rtype
+    match rtype {
+        RepoType::PpmCran if !own_metadata && api.cran_metadata_offline => {
+            RepoType::PpmCranExtendedOffline
+        }
+        RepoType::PpmBioc if api.bioc_metadata_offline => RepoType::PpmBiocExtendedOffline,
+        _ => rtype,
     }
 }
 
@@ -735,6 +749,7 @@ pub(crate) fn describe(url: &str, rtype: RepoType) -> DetectedRepo {
         RepoType::PpmCran
         | RepoType::PpmCranExtendedOffline
         | RepoType::PpmBioc
+        | RepoType::PpmBiocExtendedOffline
         | RepoType::PpmOther
         | RepoType::PpmGit
         | RepoType::PpmLocal
@@ -869,7 +884,29 @@ async fn ppm_api(client: &reqwest::Client, url: &str) -> PpmApi {
         sources,
         own_metadata,
         cran_metadata_offline: false,
+        bioc_metadata_offline: false,
     }
+}
+
+/// Whether the extended metadata at `url`, of `what` (e.g. `CRAN`), cannot
+/// be reached, from its `probe`.
+fn metadata_offline(what: &str, url: &str, probe: &UrlProbe) -> bool {
+    if matches!(probe.status, Some(200..=299)) {
+        return false;
+    }
+    debug!(
+        "{} extended metadata at {} is not available ({}), PPM {} repositories \
+         without their own metadata are offline",
+        what,
+        url,
+        probe
+            .error
+            .clone()
+            .or_else(|| probe.status.map(|s| format!("HTTP {}", s)))
+            .unwrap_or_default(),
+        what
+    );
+    true
 }
 
 /// Detect the type of the repository at `url`.
@@ -911,24 +948,20 @@ pub fn detect_repo_type(url: &str) -> Result<DetectedRepo, Box<dyn Error>> {
 
         if probes.is_ppm() {
             // Whether CRAN's extended metadata can be reached decides between
-            // `ppm-cran` and `ppm-cran-extended-offline`. Asked at the same time
-            // as the API.
+            // `ppm-cran` and `ppm-cran-extended-offline`, and the same for
+            // Bioconductor's and `ppm-bioc`. Asked at the same time as the
+            // API, Bioconductor's for the current release.
             let cran_metadata = MetadataFeed::cran().allpackages_url;
-            let (mut api, metadata_probe) =
-                future::join(ppm_api(client, &url), probe_url(client, &cran_metadata)).await;
-            if !matches!(metadata_probe.status, Some(200..=299)) {
-                debug!(
-                    "CRAN extended metadata at {} is not available ({}), PPM CRAN repositories \
-                     without their own metadata are offline",
-                    cran_metadata,
-                    metadata_probe
-                        .error
-                        .clone()
-                        .or_else(|| metadata_probe.status.map(|s| format!("HTTP {}", s)))
-                        .unwrap_or_default()
-                );
-                api.cran_metadata_offline = true;
-            }
+            let bioc_metadata = MetadataFeed::bioc(&bioc_version).allpackages_url;
+            let (mut api, cran_probe, bioc_probe) = future::join3(
+                ppm_api(client, &url),
+                probe_url(client, &cran_metadata),
+                probe_url(client, &bioc_metadata),
+            )
+            .await;
+            api.cran_metadata_offline = metadata_offline("CRAN", &cran_metadata, &cran_probe);
+            api.bioc_metadata_offline =
+                metadata_offline("Bioconductor", &bioc_metadata, &bioc_probe);
             classify_ppm(&url, &api)
         } else {
             Ok(classify(&url, &probes))
@@ -1030,6 +1063,7 @@ mod tests {
             sources,
             own_metadata: HashSet::new(),
             cran_metadata_offline: false,
+            bioc_metadata_offline: false,
         }
     }
 
@@ -1308,6 +1342,73 @@ mod tests {
         let cran = d.ppm_repos.iter().find(|r| r.name == "cran").unwrap();
         assert_eq!(cran.repo_type, RepoType::PpmCranExtendedOffline);
         assert_eq!(cran.metadata, None);
+    }
+
+    #[test]
+    fn test_classify_ppm_bioc_offline() {
+        // Without Bioconductor's extended metadata, a Bioconductor
+        // repository is offline.
+        let mut api = p3m_api(Some(vec![PPM_SOURCE_BIOC]));
+        api.bioc_metadata_offline = true;
+        let d = classify_ppm("https://p3m.dev/bioconductor/latest", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmBiocExtendedOffline);
+        assert!(d.extensible);
+        assert_eq!(d.metadata, None);
+        assert_eq!(d.ppm_base.as_deref(), Some("https://p3m.dev"));
+        assert_eq!(d.ppm_repo.as_deref(), Some("bioconductor"));
+
+        // A release URL keeps its release.
+        let d = classify_ppm(
+            "https://p3m.dev/bioconductor/__linux__/noble/latest/packages/3.22",
+            &api,
+        )
+        .unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmBiocExtendedOffline);
+        assert_eq!(d.bioc_version.as_deref(), Some("3.22"));
+
+        // A single Bioconductor repository is CRAN-like anyway.
+        let d = classify_ppm(
+            "https://p3m.dev/bioconductor/latest/packages/3.22/bioc",
+            &api,
+        )
+        .unwrap();
+        assert_eq!(d.bioc_subrepo.as_deref(), Some("bioc"));
+        assert!(!d.extensible);
+
+        // Snapshots and CRAN repositories are not affected.
+        let d = classify_ppm("https://p3m.dev/bioconductor/2025-11-01", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmSnapshot);
+        let mut cran = p3m_api(Some(vec![PPM_SOURCE_CRAN]));
+        cran.bioc_metadata_offline = true;
+        let d = classify_ppm("https://p3m.dev/cran/latest", &cran).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmCran);
+
+        // The repositories of a PPM root, too.
+        let d = classify_ppm("https://p3m.dev", &api).unwrap();
+        let bioc = d
+            .ppm_repos
+            .iter()
+            .find(|r| r.name == "bioconductor")
+            .unwrap();
+        assert_eq!(bioc.repo_type, RepoType::PpmBiocExtendedOffline);
+        assert_eq!(bioc.metadata, None);
+    }
+
+    #[test]
+    fn test_describe_bioc_offline() {
+        let d = describe(
+            "https://ppm.acme.com/bioc/latest/packages/3.21/",
+            RepoType::PpmBiocExtendedOffline,
+        );
+        assert_eq!(d.ppm_base.as_deref(), Some("https://ppm.acme.com"));
+        assert_eq!(d.ppm_repo.as_deref(), Some("bioc"));
+        assert_eq!(d.bioc_version.as_deref(), Some("3.21"));
+        assert!(d.extensible);
+        assert_eq!(d.metadata, None);
+        assert_eq!(
+            "ppm-bioc-extended-offline".parse::<RepoType>().unwrap(),
+            RepoType::PpmBiocExtendedOffline
+        );
     }
 
     #[test]

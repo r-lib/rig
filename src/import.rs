@@ -340,7 +340,7 @@ fn import_as(
         RepoType::Cran | RepoType::PpmCran | RepoType::PpmCranExtendedOffline => {
             ImportAs::Builtin(CRAN_REPOSITORY_NAME)
         }
-        RepoType::Bioc | RepoType::PpmBioc => bioc(),
+        RepoType::Bioc | RepoType::PpmBioc | RepoType::PpmBiocExtendedOffline => bioc(),
         RepoType::PpmSnapshot if snapshot && repo.bioc_version.is_some() => bioc(),
         RepoType::PpmSnapshot if snapshot => ImportAs::Builtin(CRAN_REPOSITORY_NAME),
         _ => own(),

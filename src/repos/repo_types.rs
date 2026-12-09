@@ -20,7 +20,8 @@ use super::detect::{describe, detect_repo_type, DetectedRepo, RepoType};
 /// How long a detected type is used before it is detected again.
 pub const CACHE_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-/// How long a `ppm-cran-extended-offline` type is used. Shorter than
+/// How long a `ppm-cran-extended-offline` or `ppm-bioc-extended-offline`
+/// type is used. Shorter than
 /// [`CACHE_TTL`], so that rig goes back to the extended metadata soon after
 /// it can be reached again.
 pub const OFFLINE_CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -31,8 +32,8 @@ pub const OFFLINE_CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 /// CRAN and other sources, with its own extended metadata, is a CRAN
 /// repository. Version 5 has the `ppm-cran-extended-offline` type.
 /// Version 6 knows about PPM Git repositories, version 7 about PPM local
-/// repositories.
-const CACHE_FILE: &str = "repo-types-7.json";
+/// repositories. Version 8 has the `ppm-bioc-extended-offline` type.
+const CACHE_FILE: &str = "repo-types-8.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CacheEntry {
@@ -62,10 +63,12 @@ pub fn resolve_repo(url: &str, declared: Option<RepoType>) -> DetectedRepo {
 }
 
 /// Whether a declared type still needs detection, for the details that do
-/// not follow from the URL: the repositories of a PPM root, and whether a PPM
-/// CRAN repository serves its own extended metadata.
+/// not follow from the URL: the repositories of a PPM root, whether a PPM
+/// CRAN repository serves its own extended metadata, and whether the
+/// extended metadata of a PPM CRAN or Bioconductor repository can be
+/// reached.
 fn needs_detection(rtype: RepoType) -> bool {
-    matches!(rtype, RepoType::Ppm | RepoType::PpmCran)
+    matches!(rtype, RepoType::Ppm | RepoType::PpmCran | RepoType::PpmBioc)
 }
 
 fn now() -> u64 {
@@ -114,6 +117,18 @@ where
                 detected
             } else {
                 describe(url, RepoType::PpmCran)
+            }
+        }
+        // The same for Bioconductor's extended metadata.
+        Some(RepoType::PpmBioc) => {
+            let detected = cached_or_detect(url, cache, now, &detect, false);
+            if matches!(
+                detected.repo_type,
+                RepoType::PpmBioc | RepoType::PpmBiocExtendedOffline
+            ) {
+                detected
+            } else {
+                describe(url, RepoType::PpmBioc)
             }
         }
         Some(rtype) => describe(url, rtype),
@@ -177,11 +192,14 @@ where
 
 /// How long the detected type of `repo` is used, see [`OFFLINE_CACHE_TTL`].
 fn cache_ttl(repo: &DetectedRepo) -> Duration {
-    let offline = repo.repo_type == RepoType::PpmCranExtendedOffline
-        || repo
-            .ppm_repos
-            .iter()
-            .any(|r| r.repo_type == RepoType::PpmCranExtendedOffline);
+    let is_offline = |t: RepoType| {
+        matches!(
+            t,
+            RepoType::PpmCranExtendedOffline | RepoType::PpmBiocExtendedOffline
+        )
+    };
+    let offline =
+        is_offline(repo.repo_type) || repo.ppm_repos.iter().any(|r| is_offline(r.repo_type));
     if offline {
         OFFLINE_CACHE_TTL
     } else {
@@ -293,6 +311,37 @@ mod tests {
             det,
         );
         assert_eq!(d.repo_type, RepoType::PpmCranExtendedOffline);
+    }
+
+    #[test]
+    fn declared_ppm_bioc_may_be_offline() {
+        let det = |url: &str| -> Result<DetectedRepo, Box<dyn Error>> {
+            Ok(describe(url, RepoType::PpmBiocExtendedOffline))
+        };
+        let url = "https://ppm.acme.com/bioconductor/latest";
+        let d = resolve_repo_with(url, Some(RepoType::PpmBioc), None, 0, det);
+        assert_eq!(d.repo_type, RepoType::PpmBiocExtendedOffline);
+
+        // Anything else detected keeps the declared type.
+        let det = |url: &str| -> Result<DetectedRepo, Box<dyn Error>> {
+            Ok(describe(url, RepoType::CranLike))
+        };
+        let d = resolve_repo_with(url, Some(RepoType::PpmBioc), None, 0, det);
+        assert_eq!(d.repo_type, RepoType::PpmBioc);
+    }
+
+    #[test]
+    fn bioc_offline_type_is_cached_for_a_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("types.json");
+        let calls = Cell::new(0);
+        let url = "https://ppm.acme.com/bioconductor/latest";
+        let det = detector(RepoType::PpmBiocExtendedOffline, &calls);
+        resolve_repo_with(url, None, Some(&path), 1000, &det);
+        resolve_repo_with(url, None, Some(&path), 1000 + 23 * 3600, &det);
+        assert_eq!(calls.get(), 1);
+        resolve_repo_with(url, None, Some(&path), 1000 + 25 * 3600, &det);
+        assert_eq!(calls.get(), 2);
     }
 
     #[test]

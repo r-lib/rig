@@ -7,7 +7,9 @@
 //!   A CRAN mirror stays the first place to download source packages from.
 //!   A `ppm-cran-extended-offline` repository uses an extended feed that rig
 //!   builds itself, from the files of the repository and the metadata
-//!   embedded in rig, see [`crate::repos::offline`].
+//!   embedded in rig, see [`crate::repos::offline`]. So does a
+//!   `ppm-bioc-extended-offline` repository, one feed per Bioconductor
+//!   release.
 //! * `r-universe`: the `PACKAGES` files, plus the r-universe API for the git
 //!   commit of each package.
 //! * `cran`: the `PACKAGES` files, for everything else.
@@ -69,7 +71,9 @@ pub fn repos_for(
             _ => cranlike(),
         },
 
-        RepoType::PpmBioc | RepoType::Bioc if repo.bioc_subrepo.is_none() => {
+        RepoType::PpmBioc | RepoType::PpmBiocExtendedOffline | RepoType::Bioc
+            if repo.bioc_subrepo.is_none() =>
+        {
             // A URL ending in `packages/<version>` is that version only.
             let (version, base) = match &repo.bioc_version {
                 Some(v) => (Some(v.as_str()), url.to_string()),
@@ -78,7 +82,14 @@ pub fn repos_for(
             let Some(version) = version else {
                 return vec![];
             };
-            if extend {
+            // A PPM Bioconductor repository, without access to the extended
+            // metadata of Bioconductor.
+            if extend && repo.repo_type == RepoType::PpmBiocExtendedOffline {
+                if let (Some(b), Some(ppm_repo)) = (&repo.ppm_base, &repo.ppm_repo) {
+                    let feed = MetadataFeed::offline_bioc(b, ppm_repo, version).with_name(name);
+                    return vec![PkgRepo::Extended(feed)];
+                }
+            } else if extend {
                 let feed = MetadataFeed::bioc(version);
                 let feed = match repo.repo_type {
                     RepoType::PpmBioc => with_ppm_files(feed, repo),
@@ -151,6 +162,7 @@ pub fn repos_for(
         | RepoType::PpmCran
         | RepoType::PpmCranExtendedOffline
         | RepoType::PpmBioc
+        | RepoType::PpmBiocExtendedOffline
         | RepoType::Bioc
         | RepoType::PpmOther
         | RepoType::PpmGit
@@ -440,6 +452,51 @@ mod tests {
             repos_for("b", &d, true, Some("3.22"))[0],
             PkgRepo::Cranlike(_)
         ));
+    }
+
+    #[test]
+    fn test_ppm_bioc_offline() {
+        let mut d = detected(
+            "https://ppm.acme.com/bioconductor/__linux__/noble/latest",
+            RepoType::PpmBiocExtendedOffline,
+        );
+        d.ppm_base = Some("https://ppm.acme.com".to_string());
+        d.ppm_repo = Some("bioconductor".to_string());
+        let repos = repos_for("acme-bioc", &d, true, Some("3.22"));
+        let [PkgRepo::Extended(feed)] = repos.as_slice() else {
+            panic!("not one feed: {:?}", repos);
+        };
+        assert_eq!(feed.repo, RepoId::Bioc("3.22".to_string()));
+        assert_eq!(
+            feed.allpackages_url,
+            "https://ppm.acme.com/bioconductor/latest/packages/3.22/bioc/src/contrib/Meta/archive.rds"
+        );
+        assert_eq!(feed.mirror, None);
+        assert_eq!(feed.name.as_deref(), Some("acme-bioc"));
+        let source = feed.offline.as_ref().unwrap();
+        assert_eq!(source.ppm_repo, "bioconductor");
+        assert_eq!(source.bioc_version.as_deref(), Some("3.22"));
+
+        // A release in the URL wins over the target's.
+        let mut r = d.clone();
+        r.bioc_version = Some("3.21".to_string());
+        let repos = repos_for("acme-bioc", &r, true, Some("3.22"));
+        assert!(matches!(&repos[..], [PkgRepo::Extended(f)]
+            if f.repo == RepoId::Bioc("3.21".to_string())));
+
+        // No release for the target: no repositories.
+        assert_eq!(repos_for("acme-bioc", &d, true, None), vec![]);
+
+        // Without the extended metadata it is the PACKAGES files.
+        let plain = repos_for("acme-bioc", &d, false, Some("3.22"));
+        assert_eq!(plain.len(), BIOC_SUBREPOS.len());
+        assert_eq!(
+            plain[0],
+            cranlike(
+                "BioCsoft",
+                "https://ppm.acme.com/bioconductor/__linux__/noble/latest/packages/3.22/bioc"
+            )
+        );
     }
 
     #[test]

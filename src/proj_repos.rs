@@ -50,6 +50,20 @@ impl Default for ProjRepos {
     }
 }
 
+/// The type to resolve a repository with, for its type `locked` in the lock
+/// file. An offline type in the lock file is the online type, so that rig
+/// checks again whether the extended metadata can be reached, after the
+/// detected type expires from the cache, see
+/// [`crate::repos::repo_types::OFFLINE_CACHE_TTL`]. A declared offline type
+/// in `rproj.toml` is kept.
+fn recheck_offline(locked: RepoType) -> RepoType {
+    match locked {
+        RepoType::PpmCranExtendedOffline => RepoType::PpmCran,
+        RepoType::PpmBiocExtendedOffline => RepoType::PpmBioc,
+        t => t,
+    }
+}
+
 impl ProjRepos {
     /// The repositories `repos`, in this order, with the built-in ones
     /// added if they are not listed, and the dependency pins `pins`.
@@ -153,7 +167,8 @@ impl ProjRepos {
                     l.name.eq_ignore_ascii_case(&repo.name)
                         && l.url.as_deref().map(|u| u.trim_end_matches('/')) == Some(url)
                 })
-                .and_then(|l| l.repo_type);
+                .and_then(|l| l.repo_type)
+                .map(recheck_offline);
             let detected = resolve_repo(url, repo.repo_type.or(from_lock));
             types.insert(repo.name.to_lowercase(), detected);
         }
@@ -547,6 +562,19 @@ pub(crate) fn use_public_ppm() {
 mod tests {
     use super::*;
     use crate::repos::feed::CranlikeProtocol;
+
+    #[test]
+    fn locked_offline_types_are_checked_again() {
+        assert_eq!(
+            recheck_offline(RepoType::PpmCranExtendedOffline),
+            RepoType::PpmCran
+        );
+        assert_eq!(
+            recheck_offline(RepoType::PpmBiocExtendedOffline),
+            RepoType::PpmBioc
+        );
+        assert_eq!(recheck_offline(RepoType::PpmOther), RepoType::PpmOther);
+    }
 
     fn args(with: &[&str], without: &[&str]) -> PkgReposArgs {
         let mut argv: Vec<String> = vec!["test".to_string()];
