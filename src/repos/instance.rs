@@ -349,8 +349,11 @@ pub fn instance_group(addr: &str, info: &InstanceInfo) -> Repository {
         let single = repo.single_source_type();
         let (metadata, rtype) = match single {
             Some("cran") => (Some(PPM_METADATA_URL.to_string()), RepoType::PpmCran),
-            // Not filtered to the curated packages yet.
-            Some("curated-cran") => (Some(PPM_METADATA_URL.to_string()), RepoType::PpmOther),
+            // CRAN's metadata, filtered to the curated packages.
+            Some("curated-cran") => (
+                Some(PPM_METADATA_URL.to_string()),
+                RepoType::PpmCuratedCranExternal,
+            ),
             _ => (None, repo.api_repo_type().unwrap_or(RepoType::PpmOther)),
         };
         let spec = EntrySpec {
@@ -400,7 +403,11 @@ pub fn instance_group(addr: &str, info: &InstanceInfo) -> Repository {
                 } else {
                     None
                 },
-                repo_type: RepoType::PpmBioc,
+                repo_type: if single == Some("curated-bioc") {
+                    RepoType::PpmCuratedBiocExternal
+                } else {
+                    RepoType::PpmBioc
+                },
                 bioc_versions: repo.bioc_versions(),
                 // Binary packages only for the software repository.
                 source_only: !is_soft,
@@ -438,10 +445,17 @@ pub fn project_repositories(addr: &str, info: &InstanceInfo) -> Vec<crate::rproj
 
     let addr = addr.trim_end_matches('/');
     let entry = |name: &str, repo: &InstanceRepo| {
+        let single = repo.single_source_type();
         let repo_type = if repo.repo_type == "Bioconductor" {
-            RepoType::PpmBioc
-        } else if repo.single_source_type() == Some("cran") {
+            if single == Some("curated-bioc") {
+                RepoType::PpmCuratedBiocExternal
+            } else {
+                RepoType::PpmBioc
+            }
+        } else if single == Some("cran") {
             RepoType::PpmCran
+        } else if single == Some("curated-cran") {
+            RepoType::PpmCuratedCranExternal
         } else {
             repo.api_repo_type().unwrap_or(RepoType::PpmOther)
         };
@@ -569,8 +583,16 @@ mod tests {
             got,
             vec![
                 want("ppm-cran", "cran", RepoType::PpmCran),
-                want("curated-bioc", "curated-bioc", RepoType::PpmBioc),
-                want("curated-cran", "curated-cran", RepoType::PpmOther),
+                want(
+                    "curated-bioc",
+                    "curated-bioc",
+                    RepoType::PpmCuratedBiocExternal
+                ),
+                want(
+                    "curated-cran",
+                    "curated-cran",
+                    RepoType::PpmCuratedCranExternal
+                ),
                 want("git", "git", RepoType::PpmGit),
                 want("local", "local", RepoType::PpmLocal),
                 want("bioc", "bioconductor", RepoType::PpmBioc),
@@ -670,6 +692,9 @@ mod tests {
             "http://localhost:4242/curated-bioc/latest/packages/%v/bioc"
         );
         assert_eq!(soft.bioc_versions, Some(vec!["3.23".to_string()]));
+        assert_eq!(soft.repo_type, Some(RepoType::PpmCuratedBiocExternal));
+        let curated = g.repos.iter().find(|e| e.name == "curated-cran").unwrap();
+        assert_eq!(curated.repo_type, Some(RepoType::PpmCuratedCranExternal));
         let ann: Vec<&RepoEntry> = g.repos.iter().filter(|e| e.name == "BioCann").collect();
         assert_eq!(ann.len(), 1);
         assert_eq!(

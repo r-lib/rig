@@ -60,6 +60,12 @@
   together with Git sources (new repository type `ppm-local`), so older
   uploads stay available.
 
+* Curated CRAN and Bioconductor repositories of Posit Package Manager now
+  only offer the packages and versions that they have (new repository
+  types `ppm-curated-cran-external` and `ppm-curated-bioc-external`). The
+  package metadata comes from the external CRAN and Bioconductor metadata,
+  the package files from the curated repository, at its last transaction.
+
 * `rig ppm` has new subcommands to query a Posit Package Manager instance:
   `repos`, `snapshots`, `sources`, `transactions` and `whoami`. The new
   `rig ppm pkg` group has the commands about packages: `list`, `info`,

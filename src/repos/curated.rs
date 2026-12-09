@@ -1,0 +1,663 @@
+//! The packages of a curated CRAN or Bioconductor repository of a Package
+//! Manager (PPM) instance, a `ppm-curated-cran-external` or
+//! `ppm-curated-bioc-external` repository.
+//!
+//! The metadata of these repositories comes from an external source, the
+//! extended metadata of CRAN (`https://ppm.r-pkg.org/v1`) or of a
+//! Bioconductor release (`https://ppm-bioc.r-pkg.org/v1/<version>`), which
+//! has every package and version, not only the curated ones. This module
+//! works out the curated packages and versions, from the repository itself,
+//! and where to download them from:
+//!
+//! * The current state of the repository is its last transaction, `T`, from
+//!   `<ppm>/__api__/repos/<repo>/transaction-dates`. A curated repository
+//!   has no dated snapshots, only `latest` and transaction ids.
+//! * The current packages are in `<repo>/<T>/src/contrib/PACKAGES`, the
+//!   archived ones in `<repo>/<T>/src/contrib/Meta/archive.rds`. For
+//!   Bioconductor these are below `<repo>/<T>/packages/<version>/<subrepo>`,
+//!   for each repository of the release. The curated versions are the ones
+//!   in either. Both files are at a fixed transaction, so they are cached
+//!   for good.
+//! * The current versions download from `<repo>/<T>/<path>`, where `<path>`
+//!   is the path of the extended metadata, with its date replaced by `T`.
+//!   Archived source packages are in `src/contrib/Archive/<pkg>/`, archived
+//!   CRAN Linux binaries in `bin/linux/<distro>-<arch>/<R version>/src/contrib/Archive/<pkg>/`.
+//!   There are no archived macOS, Windows or Bioconductor binaries.
+
+use std::collections::{HashMap, HashSet};
+use std::error::Error;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+use log::debug;
+use serde::{Deserialize, Serialize};
+
+use crate::cache::get_cache_dir;
+use crate::repos::cranlike_metadata::decompress_gzip_maybe;
+use crate::repos::feed::CuratedRepo;
+use crate::repos::offline::{fetch_optional, parse_archive_rds};
+use crate::repos::protocol::BIOC_SUBREPOS;
+use crate::utils::calculate_hash;
+
+/// How long the last transaction of a curated repository is cached.
+const TRANSACTION_TTL: Duration = Duration::from_secs(60 * 60);
+
+impl CuratedRepo {
+    /// The URL of the repository, without a snapshot.
+    pub fn url(&self) -> String {
+        format!("{}/{}", self.base, self.repo)
+    }
+
+    /// The display name of the repository.
+    pub fn display_name(&self) -> String {
+        match &self.bioc_version {
+            Some(v) => format!("{} (Bioconductor {})", self.url(), v),
+            None => self.url(),
+        }
+    }
+}
+
+/// The curated packages and versions of a repository, see the module
+/// documentation.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CuratedSet {
+    /// The last transaction of the repository.
+    pub tran: i64,
+    /// The URL of the repository, `<base>/<repo>`.
+    url: String,
+    /// The current versions, by package, with the URL of the `src/contrib`
+    /// directory they are in.
+    current: HashMap<String, HashMap<String, String>>,
+    /// The archived versions, by package, with the URL of the `src/contrib`
+    /// directory whose `Archive` they are in.
+    archived: HashMap<String, HashMap<String, String>>,
+}
+
+impl CuratedSet {
+    /// The set of repository `url` at transaction `tran`, from the
+    /// `PACKAGES` and `archive.rds` files of its repositories, see
+    /// [`CuratedSet::add`].
+    pub fn new(url: &str, tran: i64) -> CuratedSet {
+        CuratedSet {
+            tran,
+            url: url.trim_end_matches('/').to_string(),
+            ..Default::default()
+        }
+    }
+
+    /// Add the packages of the repository whose `src/contrib` is at
+    /// `contrib`: `packages` is its `PACKAGES` file, `archive` its parsed
+    /// `archive.rds`.
+    pub fn add(
+        &mut self,
+        contrib: &str,
+        packages: &[u8],
+        archive: &std::collections::BTreeMap<String, Vec<crate::repos::offline::ArchivedVersion>>,
+    ) -> Result<(), Box<dyn Error>> {
+        let contrib = contrib.trim_end_matches('/');
+        for para in crate::dcf::parse_dcf_reader(packages)?.iter() {
+            let (Some(name), Some(version)) = (para.get("Package"), para.get("Version")) else {
+                continue;
+            };
+            self.current
+                .entry(name.trim().to_string())
+                .or_default()
+                .entry(version.trim().to_string())
+                .or_insert_with(|| contrib.to_string());
+        }
+        for (name, versions) in archive {
+            let entry = self.archived.entry(name.clone()).or_default();
+            for v in versions {
+                entry
+                    .entry(v.version.clone())
+                    .or_insert_with(|| contrib.to_string());
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the repository has `version` of `package`, current or
+    /// archived.
+    pub fn allows(&self, package: &str, version: &str) -> bool {
+        let has = |m: &HashMap<String, HashMap<String, String>>| {
+            m.get(package).is_some_and(|v| v.contains_key(version))
+        };
+        has(&self.current) || has(&self.archived)
+    }
+
+    /// Whether `package` is a current package of the repository.
+    pub fn is_current(&self, package: &str) -> bool {
+        self.current.contains_key(package)
+    }
+
+    /// The names of all packages of the repository, current or archived.
+    pub fn names(&self) -> HashSet<String> {
+        self.current
+            .keys()
+            .chain(self.archived.keys())
+            .cloned()
+            .collect()
+    }
+
+    /// The download URL of the source package of `version` of `package`.
+    pub fn source_url(&self, package: &str, version: &str) -> Option<String> {
+        let file = format!("{}_{}.tar.gz", package, version);
+        if let Some(contrib) = self.current.get(package).and_then(|v| v.get(version)) {
+            return Some(format!("{}/{}", contrib, file));
+        }
+        let contrib = self.archived.get(package)?.get(version)?;
+        Some(format!("{}/Archive/{}/{}", contrib, package, file))
+    }
+
+    /// The download URL of a binary package of `version` of `package`, from
+    /// `url`, its URL in the extended metadata, resolved to this repository,
+    /// see [`crate::repos::feed::resolve_download_url`]. `None` if the
+    /// repository does not serve it.
+    pub fn binary_url(&self, package: &str, version: &str, url: &str) -> Option<String> {
+        let (url, query) = match url.split_once('?') {
+            Some((u, q)) => (u, Some(q)),
+            None => (url, None),
+        };
+        let rest = url.strip_prefix(&format!("{}/", self.url))?;
+        let segs: Vec<&str> = rest.split('/').collect();
+        // The snapshot is the first segment, or the one after
+        // `__linux__/<distro>`.
+        let pos = if segs.first() == Some(&"__linux__") {
+            2
+        } else {
+            0
+        };
+        if segs.len() <= pos + 1 || !is_snapshot(segs[pos]) {
+            return None;
+        }
+        let tran = self.tran.to_string();
+        let query = query.map(|q| format!("?{}", q)).unwrap_or_default();
+
+        let is_current = self
+            .current
+            .get(package)
+            .is_some_and(|v| v.contains_key(version));
+        if is_current {
+            let mut segs = segs.clone();
+            segs[pos] = &tran;
+            return Some(format!("{}/{}{}", self.url, segs.join("/"), query));
+        }
+        if !self
+            .archived
+            .get(package)
+            .is_some_and(|v| v.contains_key(version))
+        {
+            return None;
+        }
+        // Archived: only CRAN Linux binaries, at
+        // `bin/linux/<distro>-<arch>/<R version>/src/contrib/<file>`.
+        match &segs[pos..] {
+            [_, "bin", "linux", platform, rver, "src", "contrib", file] if pos == 0 => {
+                Some(format!(
+                    "{}/{}/bin/linux/{}/{}/src/contrib/Archive/{}/{}{}",
+                    self.url, tran, platform, rver, package, file, query
+                ))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Whether `s` is a PPM snapshot in a URL: `latest`, a date or a
+/// transaction id.
+fn is_snapshot(s: &str) -> bool {
+    lazy_static::lazy_static! {
+        static ref RE: regex::Regex =
+            regex::Regex::new(r"^(latest|\d{4}-\d{2}-\d{2}|\d+)$").unwrap();
+    }
+    RE.is_match(s)
+}
+
+// ------------------------------------------------------------------------
+// Loading
+// ------------------------------------------------------------------------
+
+lazy_static::lazy_static! {
+    /// The curated sets loaded in this process.
+    static ref SETS: Mutex<HashMap<CuratedRepo, Arc<CuratedSet>>> = Mutex::new(HashMap::new());
+}
+
+/// The curated set of `repo`, loaded once per process.
+pub fn load(repo: &CuratedRepo) -> Result<Arc<CuratedSet>, Box<dyn Error>> {
+    if let Some(set) = SETS.lock().unwrap().get(repo) {
+        return Ok(set.clone());
+    }
+    let tran = latest_transaction(repo)?;
+    let set = Arc::new(load_at(repo, tran)?);
+    SETS.lock().unwrap().insert(repo.clone(), set.clone());
+    Ok(set)
+}
+
+/// The curated set of `repo` at transaction `tran`.
+fn load_at(repo: &CuratedRepo, tran: i64) -> Result<CuratedSet, Box<dyn Error>> {
+    let mut set = CuratedSet::new(&repo.url(), tran);
+    for (i, contrib) in contrib_urls(repo, tran).iter().enumerate() {
+        // Only the first repository must have a `PACKAGES` file: the
+        // other repositories of a Bioconductor release are often missing.
+        let packages = match fetch_cached(&format!("{}/PACKAGES.gz", contrib))? {
+            Some(p) => Some(p),
+            None => fetch_cached(&format!("{}/PACKAGES", contrib))?,
+        };
+        let packages = match packages {
+            Some(p) => decompress_gzip_maybe(p)?,
+            None if i == 0 => bail!("Cannot download {}/PACKAGES", contrib),
+            None => {
+                debug!("No PACKAGES at {}", contrib);
+                continue;
+            }
+        };
+        let archive_url = format!("{}/Meta/archive.rds", contrib);
+        let archive = match fetch_cached(&archive_url)? {
+            Some(bytes) => parse_archive_rds(&bytes)?,
+            None => {
+                debug!("No archived packages at {}", archive_url);
+                Default::default()
+            }
+        };
+        set.add(contrib, &packages, &archive)?;
+    }
+    debug!(
+        "Curated repository {} at transaction {}: {} current and {} archived packages",
+        repo.display_name(),
+        tran,
+        set.current.len(),
+        set.archived.len()
+    );
+    Ok(set)
+}
+
+/// The URLs of the `src/contrib` directories of `repo` at transaction
+/// `tran`: one for CRAN, one per repository of the release for
+/// Bioconductor, `bioc` first.
+fn contrib_urls(repo: &CuratedRepo, tran: i64) -> Vec<String> {
+    let root = format!("{}/{}", repo.url(), tran);
+    match &repo.bioc_version {
+        None => vec![format!("{}/src/contrib", root)],
+        Some(v) => BIOC_SUBREPOS
+            .iter()
+            .map(|(_, sub)| format!("{}/packages/{}/{}/src/contrib", root, v, sub))
+            .collect(),
+    }
+}
+
+/// The cache file of `url`, a file at a fixed transaction.
+fn cache_file(url: &str) -> Result<PathBuf, Box<dyn Error>> {
+    let name = format!("{}-{}", calculate_hash(url), file_name(url));
+    Ok(get_cache_dir()?.join("p3m").join("curated").join(name))
+}
+
+fn file_name(url: &str) -> &str {
+    url.rsplit('/').next().unwrap_or("file")
+}
+
+/// `url`, a file at a fixed transaction, from the cache, or downloaded and
+/// cached for good. `None` if it does not exist; this is cached as an empty
+/// file.
+fn fetch_cached(url: &str) -> Result<Option<Vec<u8>>, Box<dyn Error>> {
+    let path = cache_file(url)?;
+    if let Ok(bytes) = std::fs::read(&path) {
+        debug!("{} from the cache", url);
+        return Ok(Some(bytes).filter(|b| !b.is_empty()));
+    }
+    let bytes = fetch_optional(url)?;
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, bytes.as_deref().unwrap_or(&[])).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+    Ok(bytes)
+}
+
+/// A cached last transaction.
+#[derive(Debug, Serialize, Deserialize)]
+struct CachedTransaction {
+    tran: i64,
+    /// Seconds since the epoch.
+    checked: u64,
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// The last transaction of `repo`, from the PPM API, cached for
+/// [`TRANSACTION_TTL`]. If the API cannot be reached, an older cached value
+/// is used.
+pub fn latest_transaction(repo: &CuratedRepo) -> Result<i64, Box<dyn Error>> {
+    let path = get_cache_dir()?.join("p3m").join("curated").join(format!(
+        "transaction-{}.json",
+        calculate_hash(&repo.display_name())
+    ));
+    let cached: Option<CachedTransaction> = std::fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    if let Some(c) = &cached {
+        if now().saturating_sub(c.checked) < TRANSACTION_TTL.as_secs() {
+            return Ok(c.tran);
+        }
+    }
+    match fetch_latest_transaction(repo) {
+        Ok(tran) => {
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let c = CachedTransaction {
+                tran,
+                checked: now(),
+            };
+            if let Ok(json) = serde_json::to_vec(&c) {
+                let _ = std::fs::write(&path, json);
+            }
+            Ok(tran)
+        }
+        Err(e) => match cached {
+            Some(c) => {
+                debug!(
+                    "Using the cached transaction of {}: {}",
+                    repo.display_name(),
+                    e
+                );
+                Ok(c.tran)
+            }
+            None => Err(e),
+        },
+    }
+}
+
+/// One transaction of a repository, from the PPM API.
+#[derive(Debug, Deserialize)]
+struct Transaction {
+    #[serde(default)]
+    transaction_id: i64,
+}
+
+/// The last transaction of `repo`, from the PPM API.
+fn fetch_latest_transaction(repo: &CuratedRepo) -> Result<i64, Box<dyn Error>> {
+    let q = match &repo.bioc_version {
+        Some(v) => crate::ppm::api::query(&[("bioc_version", v.as_str())]),
+        None => vec![],
+    };
+    let trans: Vec<Transaction> = crate::utils::block_on(crate::ppm::api::get_at(
+        &repo.base,
+        &["repos", &repo.repo, "transaction-dates"],
+        &q,
+    ))?;
+    match trans.iter().map(|t| t.transaction_id).max() {
+        Some(t) if t > 0 => Ok(t),
+        _ => bail!("Repository {} has no transactions", repo.display_name()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::repos::offline::ArchivedVersion;
+    use std::collections::BTreeMap;
+
+    const PACKAGES: &str = "Package: cli\nVersion: 3.6.6\n\n\
+        Package: Matrix\nVersion: 1.7-4\n\n\
+        Package: Matrix\nVersion: 1.7-4\n\n";
+
+    fn archive(x: &[(&str, &[&str])]) -> BTreeMap<String, Vec<ArchivedVersion>> {
+        x.iter()
+            .map(|(name, vers)| {
+                (
+                    name.to_string(),
+                    vers.iter()
+                        .map(|v| ArchivedVersion {
+                            version: v.to_string(),
+                            published: 0,
+                        })
+                        .collect(),
+                )
+            })
+            .collect()
+    }
+
+    fn cran_set() -> CuratedSet {
+        let mut set = CuratedSet::new("http://localhost:4242/curated-cran", 22);
+        set.add(
+            "http://localhost:4242/curated-cran/22/src/contrib",
+            PACKAGES.as_bytes(),
+            &archive(&[("cli", &["3.6.4", "3.6.5"]), ("Matrix", &["1.7-3"])]),
+        )
+        .unwrap();
+        set
+    }
+
+    #[test]
+    fn allows_current_and_archived_versions() {
+        let set = cran_set();
+        assert!(set.allows("cli", "3.6.6"));
+        assert!(set.allows("cli", "3.6.5"));
+        assert!(set.allows("Matrix", "1.7-4"));
+        assert!(set.allows("Matrix", "1.7-3"));
+        // A gap, and a package that is not curated.
+        assert!(!set.allows("cli", "3.6.3"));
+        assert!(!set.allows("zoo", "1.8-12"));
+        assert!(set.is_current("cli"));
+        assert!(!set.is_current("zoo"));
+        let mut names: Vec<String> = set.names().into_iter().collect();
+        names.sort();
+        assert_eq!(names, vec!["Matrix".to_string(), "cli".to_string()]);
+    }
+
+    #[test]
+    fn archived_only_package() {
+        let mut set = CuratedSet::new("http://x/r", 3);
+        set.add(
+            "http://x/r/3/src/contrib",
+            b"",
+            &archive(&[("old", &["1.0"])]),
+        )
+        .unwrap();
+        assert!(set.allows("old", "1.0"));
+        assert!(!set.is_current("old"));
+        assert_eq!(
+            set.source_url("old", "1.0").as_deref(),
+            Some("http://x/r/3/src/contrib/Archive/old/old_1.0.tar.gz")
+        );
+    }
+
+    #[test]
+    fn source_urls() {
+        let set = cran_set();
+        assert_eq!(
+            set.source_url("cli", "3.6.6").as_deref(),
+            Some("http://localhost:4242/curated-cran/22/src/contrib/cli_3.6.6.tar.gz")
+        );
+        assert_eq!(
+            set.source_url("cli", "3.6.5").as_deref(),
+            Some("http://localhost:4242/curated-cran/22/src/contrib/Archive/cli/cli_3.6.5.tar.gz")
+        );
+        assert_eq!(set.source_url("cli", "3.6.3"), None);
+    }
+
+    #[test]
+    fn binary_urls_of_current_versions() {
+        let set = cran_set();
+        let base = "http://localhost:4242/curated-cran";
+        for (path, want) in [
+            (
+                "2026-04-27/bin/macosx/big-sur-arm64/contrib/4.5/cli_3.6.6.tgz",
+                "22/bin/macosx/big-sur-arm64/contrib/4.5/cli_3.6.6.tgz",
+            ),
+            (
+                "2026-04-27/bin/windows/contrib/4.5/cli_3.6.6.zip",
+                "22/bin/windows/contrib/4.5/cli_3.6.6.zip",
+            ),
+            (
+                "2026-04-27/bin/linux/jammy-x86_64/4.5/src/contrib/cli_3.6.6.tar.gz",
+                "22/bin/linux/jammy-x86_64/4.5/src/contrib/cli_3.6.6.tar.gz",
+            ),
+            (
+                "__linux__/noble/2026-04-27/src/contrib/cli_3.6.6.tar.gz?r_version=4.5&arch=x86_64",
+                "__linux__/noble/22/src/contrib/cli_3.6.6.tar.gz?r_version=4.5&arch=x86_64",
+            ),
+        ] {
+            assert_eq!(
+                set.binary_url("cli", "3.6.6", &format!("{}/{}", base, path)),
+                Some(format!("{}/{}", base, want)),
+                "{}",
+                path
+            );
+        }
+        // Another repository, or no snapshot in the path.
+        assert_eq!(
+            set.binary_url(
+                "cli",
+                "3.6.6",
+                "https://p3m.dev/cran/2026-04-27/bin/windows/contrib/4.5/cli_3.6.6.zip"
+            ),
+            None
+        );
+        assert_eq!(
+            set.binary_url("cli", "3.6.6", &format!("{}/bin/x.zip", base)),
+            None
+        );
+    }
+
+    #[test]
+    fn binary_urls_of_archived_versions() {
+        let set = cran_set();
+        let base = "http://localhost:4242/curated-cran";
+        assert_eq!(
+            set.binary_url(
+                "cli",
+                "3.6.5",
+                &format!(
+                    "{}/2025-04-23/bin/linux/jammy-x86_64/4.5/src/contrib/cli_3.6.5.tar.gz",
+                    base
+                )
+            ),
+            Some(format!(
+                "{}/22/bin/linux/jammy-x86_64/4.5/src/contrib/Archive/cli/cli_3.6.5.tar.gz",
+                base
+            ))
+        );
+        // No archived macOS, Windows, or `__linux__` binaries.
+        for path in [
+            "2025-04-23/bin/macosx/big-sur-arm64/contrib/4.5/cli_3.6.5.tgz",
+            "2025-04-23/bin/windows/contrib/4.5/cli_3.6.5.zip",
+            "__linux__/noble/2025-04-23/src/contrib/cli_3.6.5.tar.gz?r_version=4.5",
+        ] {
+            assert_eq!(
+                set.binary_url("cli", "3.6.5", &format!("{}/{}", base, path)),
+                None,
+                "{}",
+                path
+            );
+        }
+        // Not curated at all.
+        assert_eq!(
+            set.binary_url(
+                "cli",
+                "3.6.3",
+                &format!("{}/2025-01-01/bin/windows/contrib/4.5/cli_3.6.3.zip", base)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn bioc_urls() {
+        let repo = CuratedRepo {
+            base: "http://localhost:4242".to_string(),
+            repo: "curated-bioc".to_string(),
+            bioc_version: Some("3.23".to_string()),
+        };
+        let contribs = contrib_urls(&repo, 25);
+        assert_eq!(
+            contribs[0],
+            "http://localhost:4242/curated-bioc/25/packages/3.23/bioc/src/contrib"
+        );
+        assert_eq!(contribs.len(), BIOC_SUBREPOS.len());
+
+        let mut set = CuratedSet::new(&repo.url(), 25);
+        set.add(
+            &contribs[0],
+            b"Package: limma\nVersion: 3.68.5\n",
+            &archive(&[("limma", &["3.68.4"])]),
+        )
+        .unwrap();
+        assert_eq!(
+            set.source_url("limma", "3.68.4").as_deref(),
+            Some(
+                "http://localhost:4242/curated-bioc/25/packages/3.23/bioc/src/contrib/Archive/limma/limma_3.68.4.tar.gz"
+            )
+        );
+        let base = "http://localhost:4242/curated-bioc";
+        assert_eq!(
+            set.binary_url(
+                "limma",
+                "3.68.5",
+                &format!(
+                    "{}/__linux__/noble/2026-04-27/packages/3.23/bioc/src/contrib/limma_3.68.5.tar.gz?r_version=4.6",
+                    base
+                )
+            ),
+            Some(format!(
+                "{}/__linux__/noble/25/packages/3.23/bioc/src/contrib/limma_3.68.5.tar.gz?r_version=4.6",
+                base
+            ))
+        );
+        // No archived Bioconductor binaries.
+        assert_eq!(
+            set.binary_url(
+                "limma",
+                "3.68.4",
+                &format!(
+                    "{}/2026-01-01/packages/3.23/bioc/bin/windows/contrib/4.6/limma_3.68.4.zip",
+                    base
+                )
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn parses_archive_rds_fixture() {
+        let data = std::fs::read("tests/fixtures/offline/archive.rds").unwrap();
+        let archive = parse_archive_rds(&data).unwrap();
+        let mut set = CuratedSet::new("http://x/r", 1);
+        set.add("http://x/r/1/src/contrib", b"", &archive).unwrap();
+        let (name, versions) = archive.iter().next().unwrap();
+        assert!(set.allows(name, &versions[0].version));
+    }
+
+    #[test]
+    fn latest_transaction_from_the_api() {
+        use wiremock::matchers::{method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let server = rt.block_on(MockServer::start());
+        rt.block_on(
+            Mock::given(method("GET"))
+                .and(path("/__api__/repos/curated-bioc/transaction-dates"))
+                .and(query_param("bioc_version", "3.23"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+                    {"transaction_id": 25, "date": "2026-04-27T00:00:00Z"},
+                    {"transaction_id": 7, "date": "2026-01-01T00:00:00Z"}
+                ])))
+                .mount(&server),
+        );
+        let repo = CuratedRepo {
+            base: server.uri(),
+            repo: "curated-bioc".to_string(),
+            bioc_version: Some("3.23".to_string()),
+        };
+        assert_eq!(fetch_latest_transaction(&repo).unwrap(), 25);
+    }
+}

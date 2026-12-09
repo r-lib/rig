@@ -707,7 +707,7 @@ fn save_pending(
 }
 
 /// Fetch `url`, `None` if it is not there.
-fn fetch_optional(url: &str) -> Result<Option<Vec<u8>>, Box<dyn Error>> {
+pub(crate) fn fetch_optional(url: &str) -> Result<Option<Vec<u8>>, Box<dyn Error>> {
     match fetch_optional_if_modified_(url, None, None)? {
         ConditionalFetch::Fetched { bytes, .. } => Ok(Some(bytes)),
         _ => Ok(None),

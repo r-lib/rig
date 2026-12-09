@@ -31,7 +31,8 @@ downloads source packages from the mirror first. `--no-extend` turns this
 off, and rig only reads the `PACKAGES` files of the mirror. Use `--type` to
 give the type yourself, e.g. if rig cannot reach the server now. The types
 are `cran`, `ppm-cran`, `ppm-cran-extended-offline`, `ppm-bioc`,
-`ppm-bioc-extended-offline`, `ppm-other`, `ppm-git`, `ppm-local`, `ppm-snapshot`,
+`ppm-bioc-extended-offline`, `ppm-curated-cran-external`,
+`ppm-curated-bioc-external`, `ppm-other`, `ppm-git`, `ppm-local`, `ppm-snapshot`,
 `ppm`, `bioc`, `extended`, `r-universe` and `cran-like`. See ["Repositories" in `rig
 proj lock --help`](proj.qmd#repositories) for what each type means.
 

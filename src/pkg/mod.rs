@@ -305,6 +305,22 @@ fn ppm_entry_files(feed: MetadataFeed, url: &str, repo_type: Option<RepoType>) -
         Some(t @ (RepoType::PpmCran | RepoType::PpmBioc | RepoType::PpmOther)) => {
             with_ppm_files(feed, &describe(url, t))
         }
+        // A curated repository: the feed, filtered to its packages.
+        Some(t @ (RepoType::PpmCuratedCranExternal | RepoType::PpmCuratedBiocExternal)) => {
+            let d = describe(url, t);
+            let (Some(base), Some(repo)) = (d.ppm_base.clone(), d.ppm_repo.clone()) else {
+                return feed;
+            };
+            let bioc_version = match &feed.repo {
+                crate::repos::feed::RepoId::Bioc(v) => Some(v.clone()),
+                _ => None,
+            };
+            with_ppm_files(feed, &d).with_curated(crate::repos::feed::CuratedRepo {
+                base,
+                repo,
+                bioc_version,
+            })
+        }
         _ => feed,
     }
 }
@@ -1097,6 +1113,66 @@ mod tests {
                     MetadataFeed::bioc("3.22").with_files("https://ppm.acme.com/bioconductor")
                 ),
             ]
+        );
+    }
+
+    #[test]
+    fn curated_ppm_entries_are_filtered() {
+        use crate::repos::feed::CuratedRepo;
+        let setting = |metadata: &str, rtype: RepoType| RepoSettings {
+            metadata: Some(metadata.to_string()),
+            repo_type: Some(rtype),
+            extend: None,
+        };
+        let settings = HashMap::from([
+            (
+                "curated-cran".to_string(),
+                setting("https://ppm.r-pkg.org/v1", RepoType::PpmCuratedCranExternal),
+            ),
+            (
+                "curated-bioc-biocsoft".to_string(),
+                setting(
+                    "https://ppm-bioc.r-pkg.org/v1/%v",
+                    RepoType::PpmCuratedBiocExternal,
+                ),
+            ),
+        ]);
+        let repos = repos_from_entries(
+            &entries(&[
+                (
+                    "curated-cran",
+                    "https://ppm.acme.com/curated-cran/__linux__/jammy/latest",
+                ),
+                (
+                    "curated-bioc-BioCsoft",
+                    "https://ppm.acme.com/curated-bioc/latest/packages/3.22/bioc",
+                ),
+            ]),
+            &settings,
+            true,
+            Some("3.22"),
+            &no_detect,
+        );
+        let curated = |repo: &str, bioc: Option<&str>| CuratedRepo {
+            base: "https://ppm.acme.com".to_string(),
+            repo: repo.to_string(),
+            bioc_version: bioc.map(|v| v.to_string()),
+        };
+        assert_eq!(
+            repos,
+            vec![
+                PkgRepo::Extended(MetadataFeed::cran().with_curated(curated("curated-cran", None))),
+                PkgRepo::Extended(
+                    MetadataFeed::bioc("3.22").with_curated(curated("curated-bioc", Some("3.22")))
+                ),
+            ]
+        );
+        let PkgRepo::Extended(cran) = &repos[0] else {
+            unreachable!()
+        };
+        assert_eq!(
+            cran.files.as_deref(),
+            Some("https://ppm.acme.com/curated-cran")
         );
     }
 

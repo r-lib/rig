@@ -24,6 +24,7 @@ use crate::download::{
 };
 use crate::output::{Context, OUTPUT};
 use crate::rds::*;
+use crate::repos::curated::CuratedSet;
 use crate::repos::feed::{
     resolve_download_url, CranlikeProtocol, CranlikeRepo, MetadataFeed, OfflineSource, PkgRepo,
     RepoFilter, RepoId,
@@ -701,6 +702,11 @@ pub struct DbSourcePackageLoader {
     /// Some of their versions are only looked up when the solver asks for
     /// the package, see [`super::offline::resolve_pending`].
     offline: Vec<(String, OfflineSource)>,
+    /// For each repository in [`DbSourcePackageLoader::repos`], the curated
+    /// packages and versions of a feed of a curated PPM repository: only
+    /// these are served, and they download from that repository, see
+    /// [`super::curated`].
+    curated: Vec<Option<Arc<CuratedSet>>>,
 }
 
 impl DbSourcePackageLoader {
@@ -712,6 +718,7 @@ impl DbSourcePackageLoader {
         let conn = open_metadata_db()?;
         let mut repo_ids = vec![];
         let mut download_bases = vec![];
+        let mut curated = vec![];
         for (idx, repo) in repos.iter().enumerate() {
             let key = source_index_key(repo);
             let history = ppm_git_history_key(repo);
@@ -728,6 +735,7 @@ impl DbSourcePackageLoader {
                 PkgRepo::Cranlike(_) => None,
             };
             download_bases.push((key, files));
+            curated.push(curated_set_of(repo));
         }
         let offline = repos
             .iter()
@@ -750,6 +758,7 @@ impl DbSourcePackageLoader {
             os_type_hidden: RefCell::new(HashMap::new()),
             blocked_hidden: RefCell::new(HashMap::new()),
             offline,
+            curated,
         })
     }
 
@@ -777,7 +786,16 @@ impl DbSourcePackageLoader {
             os_type_hidden: RefCell::new(HashMap::new()),
             blocked_hidden: RefCell::new(HashMap::new()),
             offline: vec![],
+            curated: vec![None; keys.len()],
         }
+    }
+
+    /// Only serve the curated versions `set` from the repository at
+    /// position `idx`, see [`DbSourcePackageLoader::curated`].
+    #[cfg(test)]
+    fn with_curated(mut self, idx: usize, set: CuratedSet) -> Self {
+        self.curated[idx] = Some(Arc::new(set));
+        self
     }
 
     /// Hide the versions published after `cutoff` (`YYYY-MM-DD`), see
@@ -824,17 +842,62 @@ impl DbSourcePackageLoader {
 
 /// Ensure the metadata of `repos` is fresh, and return the usable ones, in
 /// order, see [`ensure_feeds_fresh`] and [`ensure_cranlike_sources_fresh`].
+///
+/// The feed of a curated PPM repository is only usable if its curated
+/// packages can be loaded, see [`super::curated`]. Otherwise it is dropped,
+/// with a warning: it is never used without the filter.
 pub(crate) fn ensure_repos_fresh(repos: &[PkgRepo]) -> Result<Vec<PkgRepo>, Box<dyn Error>> {
     let usable_feeds = ensure_feeds_fresh(&PkgRepo::feeds(repos))?;
     let repos: Vec<PkgRepo> = repos
         .iter()
         .filter(|r| match r {
-            PkgRepo::Extended(feed) => usable_feeds.contains(feed),
+            PkgRepo::Extended(feed) => usable_feeds.contains(feed) && ensure_curated_loads(feed),
             PkgRepo::Cranlike(_) => true,
         })
         .cloned()
         .collect();
     Ok(ensure_cranlike_sources_fresh(&repos))
+}
+
+/// Whether the curated packages of `feed` can be loaded, if it is the feed
+/// of a curated PPM repository. A curated repository that fails to load is
+/// not tried again in this process, and it is only reported once.
+fn ensure_curated_loads(feed: &MetadataFeed) -> bool {
+    let Some(curated) = &feed.curated else {
+        return true;
+    };
+    let key = format!("curated:{}", curated.display_name());
+    if FAILED_FEEDS.lock().unwrap().contains(&key) {
+        return false;
+    }
+    match super::curated::load(curated) {
+        Ok(_) => true,
+        Err(e) => {
+            debug!(
+                "Cannot load the curated packages of {}: {}",
+                curated.display_name(),
+                e
+            );
+            OUTPUT.warn(&format!(
+                "Cannot load the packages of curated repository {}, skipping it.",
+                feed.name.clone().unwrap_or_else(|| curated.display_name())
+            ));
+            FAILED_FEEDS.lock().unwrap().insert(key);
+            false
+        }
+    }
+}
+
+/// The curated packages of `repo`, if it is the feed of a curated PPM
+/// repository, and they are loaded, see [`ensure_curated_loads`].
+fn curated_set_of(repo: &PkgRepo) -> Option<Arc<CuratedSet>> {
+    match repo {
+        PkgRepo::Extended(MetadataFeed {
+            curated: Some(curated),
+            ..
+        }) => super::curated::load(curated).ok(),
+        _ => None,
+    }
 }
 
 /// The shared metadata database, the same file every feed is cached in.
@@ -966,6 +1029,11 @@ impl PackageVersionLoader for DbSourcePackageLoader {
             let Some((rank, repo)) = self.repo_of(repo_id) else {
                 continue; // row from a repo we do not source from
             };
+            if let Some(Some(set)) = self.curated.get(rank) {
+                if !set.allows(package, &ver) {
+                    continue; // not in the curated repository
+                }
+            }
             if self
                 .repo_index(repo_id)
                 .is_some_and(|(_, fallback)| fallback)
@@ -1020,7 +1088,10 @@ impl PackageVersionLoader for DbSourcePackageLoader {
             let deps: PackageDependencies = serde_json::from_str(&row.deps_json)?;
             let mut pkg = Package::from_crandb(package.to_string(), version, deps.dependencies);
             pkg.sha256sum = row.sha256sum;
+            let curated = self.curated.get(row.rank).and_then(|c| c.as_ref());
             pkg.download_url = match (row.download_url, self.download_bases.get(row.rank)) {
+                // A curated repository serves its versions at its own paths.
+                _ if curated.is_some() => curated.and_then(|set| set.source_url(package, &ver)),
                 (Some(url), Some((index, files))) => {
                     Some(resolve_download_url(index, &url, files.as_deref()))
                 }
@@ -1275,15 +1346,22 @@ pub fn all_available_packages(
 
     let mut best: HashMap<String, (RPackageVersion, String, RepoId)> = HashMap::new();
     for repo in &repos {
-        let feed_best = feed_latest_packages(&conn, &source_index_key(repo), os_type)?;
+        let curated = curated_set_of(repo);
+        let feed_best =
+            feed_latest_packages(&conn, &source_index_key(repo), os_type, curated.as_deref())?;
         let archived = match repo {
-            PkgRepo::Extended(feed) if !include_archived => {
+            // The archived packages of a curated repository are the ones
+            // that it does not have currently.
+            PkgRepo::Extended(feed) if !include_archived && curated.is_none() => {
                 feed_archived_names(&conn, &feed.archived_url)?
             }
             _ => std::collections::HashSet::new(),
         };
         for (name, (version, deps_json)) in feed_best {
             if archived.contains(&name) {
+                continue;
+            }
+            if !include_archived && curated.as_ref().is_some_and(|c| !c.is_current(&name)) {
                 continue;
             }
             let better = match best.get(&name) {
@@ -1307,11 +1385,13 @@ pub fn all_available_packages(
 }
 
 /// `name -> (latest version, dependencies JSON)` of the ALLPACKAGES feed at
-/// `url`, of the versions that work on `os_type`, if given.
+/// `url`, of the versions that work on `os_type`, if given, and that are in
+/// the curated repository `curated`, if given.
 fn feed_latest_packages(
     conn: &Connection,
     url: &str,
     os_type: Option<OsType>,
+    curated: Option<&CuratedSet>,
 ) -> Result<HashMap<String, (RPackageVersion, String)>, Box<dyn Error>> {
     let repo_ids = source_repo_ids(conn, url, "source")?;
     let mut best: HashMap<String, (RPackageVersion, String)> = HashMap::new();
@@ -1336,6 +1416,9 @@ fn feed_latest_packages(
     for row in rows {
         let (name, ver, deps_json, pkg_os_type) = row?;
         if os_type.is_some_and(|os| !os.allows(pkg_os_type.as_deref())) {
+            continue;
+        }
+        if curated.is_some_and(|c| !c.allows(&name, &ver)) {
             continue;
         }
         let version = RPackageVersion::from_str(&ver)?;
@@ -3000,6 +3083,76 @@ Version: 4.0
         let _ = std::fs::remove_file(&db);
     }
 
+    /// The feed of a curated repository only has the curated versions, and
+    /// they download from the curated repository.
+    #[test]
+    fn loader_filters_curated_versions() {
+        let url = "https://ppm.r-pkg.org/v1/ALLPACKAGES.zst";
+        let mut db = std::env::temp_dir();
+        db.push(format!("rig-test-curated-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&db);
+        ensure_db_schema(&db).unwrap();
+        store_feed(
+            &db,
+            url,
+            "Package: cli
+Version: 3.6.3
+DownloadURL: 2024-06-21/src/contrib/cli_3.6.3.tar.gz
+
+Package: cli
+Version: 3.6.5
+DownloadURL: 2025-04-23/src/contrib/cli_3.6.5.tar.gz
+
+Package: cli
+Version: 3.6.6
+DownloadURL: 2026-04-10/src/contrib/cli_3.6.6.tar.gz
+
+Package: zoo
+Version: 1.8-12
+DownloadURL: 2023-04-13/src/contrib/zoo_1.8-12.tar.gz
+",
+        );
+        let mut set = CuratedSet::new("http://localhost:4242/curated-cran", 22);
+        let archive = std::collections::BTreeMap::from([(
+            "cli".to_string(),
+            vec![super::super::offline::ArchivedVersion {
+                version: "3.6.5".to_string(),
+                published: 0,
+            }],
+        )]);
+        set.add(
+            "http://localhost:4242/curated-cran/22/src/contrib",
+            b"Package: cli\nVersion: 3.6.6\n",
+            &archive,
+        )
+        .unwrap();
+        let loader =
+            DbSourcePackageLoader::from_conn(open_db(&db).unwrap(), &[(url, RepoId::Cran)])
+                .with_curated(0, set);
+        let mut versions = loader.load_versions("cli").unwrap();
+        versions.sort_by(|a, b| a.version.cmp(&b.version));
+        let got: Vec<(String, Option<String>)> = versions
+            .iter()
+            .map(|p| (p.version.to_string(), p.download_url.clone()))
+            .collect();
+        let base = "http://localhost:4242/curated-cran/22/src/contrib";
+        assert_eq!(
+            got,
+            vec![
+                (
+                    "3.6.5".to_string(),
+                    Some(format!("{}/Archive/cli/cli_3.6.5.tar.gz", base))
+                ),
+                (
+                    "3.6.6".to_string(),
+                    Some(format!("{}/cli_3.6.6.tar.gz", base))
+                ),
+            ]
+        );
+        assert!(loader.load_versions("zoo").unwrap().is_empty());
+        let _ = std::fs::remove_file(&db);
+    }
+
     #[test]
     fn loader_keeps_ppm_source() {
         let url = "https://example.com/all/ALLPACKAGES.zst";
@@ -3162,7 +3315,7 @@ Version: 1.0.0
 
         let conn = open_db(&db).unwrap();
         let latest = |os_type| {
-            let mut names: Vec<String> = feed_latest_packages(&conn, url, os_type)
+            let mut names: Vec<String> = feed_latest_packages(&conn, url, os_type, None)
                 .unwrap()
                 .into_keys()
                 .collect();

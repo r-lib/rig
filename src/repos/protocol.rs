@@ -10,12 +10,16 @@
 //!   embedded in rig, see [`crate::repos::offline`]. So does a
 //!   `ppm-bioc-extended-offline` repository, one feed per Bioconductor
 //!   release.
+//! * A `ppm-curated-cran-external` repository uses CRAN's extended feed,
+//!   and a `ppm-curated-bioc-external` repository the feed of a
+//!   Bioconductor release, filtered to the packages and versions of the
+//!   curated repository, see [`crate::repos::curated`].
 //! * `r-universe`: the `PACKAGES` files, plus the r-universe API for the git
 //!   commit of each package.
 //! * `cran`: the `PACKAGES` files, for everything else.
 
 use super::detect::{DetectedRepo, RepoType};
-use super::feed::{CranlikeRepo, MetadataFeed, RepoId};
+use super::feed::{CranlikeRepo, CuratedRepo, MetadataFeed, RepoId};
 
 /// The repositories of a Bioconductor release, below `packages/<version>`,
 /// with the names R gives them in its `repositories` file.
@@ -71,7 +75,25 @@ pub fn repos_for(
             _ => cranlike(),
         },
 
-        RepoType::PpmBioc | RepoType::PpmBiocExtendedOffline | RepoType::Bioc
+        // A curated PPM CRAN repository: CRAN's feed, filtered to the
+        // curated packages, with the files from the repository.
+        RepoType::PpmCuratedCranExternal if extend => match curated_repo(repo, None) {
+            Some(curated) => {
+                let feed = repo
+                    .metadata
+                    .as_deref()
+                    .and_then(|m| MetadataFeed::from_metadata_url(m, None))
+                    .unwrap_or_else(MetadataFeed::cran);
+                let feed = with_ppm_files(feed, repo).with_curated(curated);
+                vec![PkgRepo::Extended(feed.with_name(name))]
+            }
+            None => cranlike(),
+        },
+
+        RepoType::PpmBioc
+        | RepoType::PpmBiocExtendedOffline
+        | RepoType::PpmCuratedBiocExternal
+        | RepoType::Bioc
             if repo.bioc_subrepo.is_none() =>
         {
             // A URL ending in `packages/<version>` is that version only.
@@ -87,6 +109,15 @@ pub fn repos_for(
             if extend && repo.repo_type == RepoType::PpmBiocExtendedOffline {
                 if let (Some(b), Some(ppm_repo)) = (&repo.ppm_base, &repo.ppm_repo) {
                     let feed = MetadataFeed::offline_bioc(b, ppm_repo, version).with_name(name);
+                    return vec![PkgRepo::Extended(feed)];
+                }
+            } else if extend && repo.repo_type == RepoType::PpmCuratedBiocExternal {
+                // A curated PPM Bioconductor repository: the feed of the
+                // release, filtered to the curated packages.
+                if let Some(curated) = curated_repo(repo, Some(version)) {
+                    let feed = with_ppm_files(MetadataFeed::bioc(version), repo)
+                        .with_curated(curated)
+                        .with_name(name);
                     return vec![PkgRepo::Extended(feed)];
                 }
             } else if extend {
@@ -163,6 +194,8 @@ pub fn repos_for(
         | RepoType::PpmCranExtendedOffline
         | RepoType::PpmBioc
         | RepoType::PpmBiocExtendedOffline
+        | RepoType::PpmCuratedCranExternal
+        | RepoType::PpmCuratedBiocExternal
         | RepoType::Bioc
         | RepoType::PpmOther
         | RepoType::PpmGit
@@ -186,6 +219,21 @@ pub(crate) fn with_ppm_files(feed: MetadataFeed, repo: &DetectedRepo) -> Metadat
         return feed;
     }
     feed.with_files(&format!("{}/{}", base.trim_end_matches('/'), name))
+}
+
+/// The curated PPM repository of `repo`, a `ppm-curated-cran-external` or
+/// `ppm-curated-bioc-external` repository, for Bioconductor release
+/// `bioc_version`. `None` if the URL does not name the PPM instance and
+/// repository.
+fn curated_repo(repo: &DetectedRepo, bioc_version: Option<&str>) -> Option<CuratedRepo> {
+    match (&repo.ppm_base, &repo.ppm_repo) {
+        (Some(base), Some(name)) => Some(CuratedRepo {
+            base: base.trim_end_matches('/').to_string(),
+            repo: name.clone(),
+            bioc_version: bioc_version.map(|v| v.to_string()),
+        }),
+        _ => None,
+    }
 }
 
 /// The URL of the source packages of a PPM repository: without the
@@ -496,6 +544,72 @@ mod tests {
                 "BioCsoft",
                 "https://ppm.acme.com/bioconductor/__linux__/noble/latest/packages/3.22/bioc"
             )
+        );
+    }
+
+    fn curated(base: &str, repo: &str, bioc: Option<&str>) -> CuratedRepo {
+        CuratedRepo {
+            base: base.to_string(),
+            repo: repo.to_string(),
+            bioc_version: bioc.map(|v| v.to_string()),
+        }
+    }
+
+    #[test]
+    fn test_ppm_curated() {
+        let mut d = detected(
+            "http://localhost:4242/curated-cran/latest",
+            RepoType::PpmCuratedCranExternal,
+        );
+        d.ppm_base = Some("http://localhost:4242".to_string());
+        d.ppm_repo = Some("curated-cran".to_string());
+        let repos = repos_for("cur", &d, true, None);
+        let [PkgRepo::Extended(feed)] = repos.as_slice() else {
+            panic!("not one feed: {:?}", repos);
+        };
+        assert_eq!(feed.repo, RepoId::Cran);
+        assert_eq!(feed.allpackages_url, MetadataFeed::cran().allpackages_url);
+        assert_eq!(
+            feed.curated,
+            Some(Box::new(curated(
+                "http://localhost:4242",
+                "curated-cran",
+                None
+            )))
+        );
+        assert_eq!(
+            feed.files.as_deref(),
+            Some("http://localhost:4242/curated-cran")
+        );
+        assert_eq!(feed.name.as_deref(), Some("cur"));
+        assert_eq!(
+            repos_for("cur", &d, false, None),
+            vec![cranlike("cur", "http://localhost:4242/curated-cran/latest")]
+        );
+
+        let mut d = detected(
+            "http://localhost:4242/curated-bioc/latest",
+            RepoType::PpmCuratedBiocExternal,
+        );
+        d.ppm_base = Some("http://localhost:4242".to_string());
+        d.ppm_repo = Some("curated-bioc".to_string());
+        let repos = repos_for("cb", &d, true, Some("3.23"));
+        let [PkgRepo::Extended(feed)] = repos.as_slice() else {
+            panic!("not one feed: {:?}", repos);
+        };
+        assert_eq!(feed.repo, RepoId::Bioc("3.23".to_string()));
+        assert_eq!(
+            feed.curated,
+            Some(Box::new(curated(
+                "http://localhost:4242",
+                "curated-bioc",
+                Some("3.23")
+            )))
+        );
+        assert_eq!(repos_for("cb", &d, true, None), vec![]);
+        assert_eq!(
+            repos_for("cb", &d, false, Some("3.23")).len(),
+            BIOC_SUBREPOS.len()
         );
     }
 
