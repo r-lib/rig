@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 use std::error::Error;
+use std::sync::Arc;
 
 use log::*;
 
@@ -23,6 +24,7 @@ use crate::repos::cranlike_metadata::{
     ppm_git_history_rows, ppm_git_history_urls, ppm_git_linux_binary_cached,
     ppm_git_linux_binary_store,
 };
+use crate::repos::curated::CuratedSet;
 use crate::repos::feed::{CranlikeProtocol, CranlikeRepo, MetadataFeed, PpmRepoRef, RepoId};
 use crate::repos::ppm_git::{
     linux_binary_tag, linux_binary_url, probe_linux_binaries, snapshot_url, transaction_of,
@@ -88,9 +90,15 @@ impl BinaryTarget {
 /// One HTTP request per package and feed, cached for a day, made lazily as the
 /// solver visits packages. A Bioconductor index is only requested for the
 /// packages that release has, so CRAN packages cost no extra requests.
+///
+/// The feed of a curated PPM repository only has the binaries of the curated
+/// versions, at the paths of that repository, see [`CuratedSet::binary_url`].
 pub struct P3mBinaryLoader {
     target: BinaryTarget,
     feeds: Vec<(MetadataFeed, Option<HashSet<String>>)>,
+    /// The curated packages of each feed in [`P3mBinaryLoader::feeds`], for
+    /// the feed of a curated PPM repository.
+    curated: Vec<Option<Arc<CuratedSet>>>,
 }
 
 impl P3mBinaryLoader {
@@ -99,11 +107,30 @@ impl P3mBinaryLoader {
     pub fn new_for(target: BinaryTarget, feeds: &[MetadataFeed]) -> Self {
         // The offline feeds have no binary index, see
         // [`super::offline::OfflineBinaryLoader`].
-        let feeds = feeds
+        let feeds: Vec<MetadataFeed> = feeds
             .iter()
             .filter(|feed| feed.offline.is_none())
+            .cloned()
+            .collect();
+        let curated: Vec<Option<Arc<CuratedSet>>> = feeds
+            .iter()
             .map(|feed| {
-                let names = if feed.repo.is_bioc() {
+                let c = feed.curated.as_ref()?;
+                crate::repos::curated::load(c)
+                    .map_err(|e| debug!("Cannot load curated repository: {}", e))
+                    .ok()
+            })
+            .collect();
+        let feeds = feeds
+            .iter()
+            .zip(curated.iter())
+            .map(|(feed, set)| {
+                let names = if let Some(set) = set {
+                    Some(set.names())
+                } else if feed.curated.is_some() {
+                    // Cannot load the curated packages: no binaries.
+                    Some(HashSet::new())
+                } else if feed.repo.is_bioc() {
                     // Without the names, no Bioconductor index is fetched,
                     // and the release's packages solve from source.
                     Some(feed_package_names(feed).unwrap_or_else(|e| {
@@ -116,7 +143,11 @@ impl P3mBinaryLoader {
                 (feed.clone(), names)
             })
             .collect();
-        P3mBinaryLoader { target, feeds }
+        P3mBinaryLoader {
+            target,
+            feeds,
+            curated,
+        }
     }
 
     fn has(names: &Option<HashSet<String>>, package: &str) -> bool {
@@ -127,7 +158,7 @@ impl P3mBinaryLoader {
 impl BinaryIndexLoader for P3mBinaryLoader {
     fn load_artifacts(&self, package: &str) -> Result<PackageArtifacts, Box<dyn Error>> {
         let mut out = PackageArtifacts::default();
-        for (feed, names) in &self.feeds {
+        for ((feed, names), curated) in self.feeds.iter().zip(self.curated.iter()) {
             if !Self::has(names, package) {
                 continue;
             }
@@ -135,6 +166,11 @@ impl BinaryIndexLoader for P3mBinaryLoader {
                 continue;
             };
             let mut artifacts = artifacts_for_target(&cached.index, &self.target);
+            if let Some(set) = curated {
+                curate_artifacts(&mut artifacts, feed, set, package);
+                out.merge(artifacts);
+                continue;
+            }
             for bin in &mut artifacts.binaries {
                 bin.repository = Some(feed.repo.clone());
                 bin.url = resolve_index_url(feed, package, &bin.url);
@@ -161,6 +197,41 @@ impl BinaryIndexLoader for P3mBinaryLoader {
             prefetch_binary_indices_in(feed, &packages, None);
         }
     }
+}
+
+/// Keep the artifacts of the curated versions `set` of `package` only, at
+/// the paths of the curated repository. The binaries of the archived
+/// versions are mostly not available, then they are dropped, and the version
+/// is installed from source.
+fn curate_artifacts(
+    artifacts: &mut PackageArtifacts,
+    feed: &MetadataFeed,
+    set: &CuratedSet,
+    package: &str,
+) {
+    // The paths of the metadata, in the curated repository.
+    let feed = feed
+        .curated
+        .as_ref()
+        .map(|c| feed.clone().with_files(&c.url()))
+        .unwrap_or_else(|| feed.clone());
+    let binaries = std::mem::take(&mut artifacts.binaries);
+    for mut bin in binaries {
+        let url = resolve_index_url(&feed, package, &bin.url);
+        let Some(url) = set.binary_url(package, &bin.version.original, &url) else {
+            continue;
+        };
+        bin.url = url;
+        bin.repository = Some(feed.repo.clone());
+        artifacts.binaries.push(bin);
+    }
+    let allowed = |v: &RPackageVersion| set.allows(package, &v.original);
+    artifacts.source_urls = artifacts
+        .source_urls
+        .keys()
+        .filter_map(|v| Some((v.clone(), set.source_url(package, &v.original)?)))
+        .collect();
+    artifacts.source_sha256.retain(|v, _| allowed(v));
 }
 
 impl PackageArtifacts {

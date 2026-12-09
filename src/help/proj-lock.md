@@ -146,6 +146,18 @@ type = "cran"
   for the packages of the `bioc` repository from Bioconductor 3.23. Posit
   Package Manager has no binaries of the data packages and of older
   releases.
+* A curated CRAN repository of Posit Package Manager
+  (`ppm-curated-cran-external`), or a curated Bioconductor repository
+  (`ppm-curated-bioc-external`). The package metadata comes from an external
+  source, <https://ppm.r-pkg.org/v1> or <https://ppm-bioc.r-pkg.org/v1>, so rig
+  needs to reach it. rig only uses the package versions that the curated
+  repository has: the current ones in its `PACKAGES` file, and the older ones
+  in its `src/contrib/Meta/archive.rds`, at the repository's last
+  transaction. All package files come from the curated repository. It has
+  binaries of the current versions, and Linux binaries of older CRAN
+  versions; rig installs other older versions from source. If rig cannot
+  reach the external metadata when it detects the type, the repository is
+  `ppm-other`.
 * An r-universe (`r-universe`). rig reads its `PACKAGES` files, and records the
   git commit of each package in `rproj.lock`, from the r-universe API.
   r-universe replaces the files of a package when its git repository

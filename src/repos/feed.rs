@@ -183,7 +183,9 @@ impl PkgRepo {
     /// `repos` with a single CRAN feed. A solve has one CRAN: if one of
     /// the feeds is not the default (P3M's) feed, e.g. the own metadata of a
     /// PPM CRAN repository, it replaces the default one. Otherwise the first
-    /// CRAN feed wins.
+    /// CRAN feed that is not filtered to a curated repository wins, because
+    /// the curated packages are a subset of the full feed. If all CRAN feeds
+    /// are curated, the first one wins.
     pub fn one_cran_feed(repos: Vec<PkgRepo>) -> Vec<PkgRepo> {
         let is_cran = |r: &PkgRepo| matches!(r, PkgRepo::Extended(f) if f.repo == RepoId::Cran);
         let default_url = MetadataFeed::cran().allpackages_url;
@@ -192,6 +194,11 @@ impl PkgRepo {
             .position(|r| {
                 matches!(r, PkgRepo::Extended(f)
                     if f.repo == RepoId::Cran && f.allpackages_url != default_url)
+            })
+            .or_else(|| {
+                repos.iter().position(
+                    |r| matches!(r, PkgRepo::Extended(f) if f.repo == RepoId::Cran && f.curated.is_none()),
+                )
             })
             .or_else(|| repos.iter().position(is_cran));
         repos
@@ -265,6 +272,23 @@ pub struct MetadataFeed {
     /// metadata to download from `allpackages_url`, `archived_url` and
     /// `binaries_url`; they are only keys.
     pub offline: Option<OfflineSource>,
+    /// For a `ppm-curated-cran-external` or `ppm-curated-bioc-external`
+    /// repository: the curated PPM repository. The feed's metadata is then
+    /// filtered to the packages and versions of that repository, and the
+    /// package files are downloaded from it, see [`crate::repos::curated`].
+    pub curated: Option<Box<CuratedRepo>>,
+}
+
+/// A curated CRAN or Bioconductor repository of a PPM instance, see
+/// [`MetadataFeed::curated`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CuratedRepo {
+    /// The root of the PPM instance, without a trailing `/`.
+    pub base: String,
+    /// The name of the repository.
+    pub repo: String,
+    /// The Bioconductor release, `None` for a curated CRAN repository.
+    pub bioc_version: Option<String>,
 }
 
 /// The PPM repository of a `ppm-cran-extended-offline` or
@@ -325,13 +349,15 @@ impl OfflineSource {
 
 /// The mirror, the name and the files are not part of a feed's identity:
 /// two feeds with the same metadata are the same repository, wherever their
-/// files are downloaded from.
+/// files are downloaded from. A feed filtered to a curated repository is not
+/// the same as the full feed, though.
 impl PartialEq for MetadataFeed {
     fn eq(&self, other: &MetadataFeed) -> bool {
         self.repo == other.repo
             && self.allpackages_url == other.allpackages_url
             && self.archived_url == other.archived_url
             && self.binaries_url == other.binaries_url
+            && self.curated == other.curated
     }
 }
 
@@ -363,6 +389,7 @@ impl MetadataFeed {
             name: None,
             files: None,
             offline: None,
+            curated: None,
         }
     }
 
@@ -388,6 +415,7 @@ impl MetadataFeed {
             name: None,
             files: None,
             offline: Some(source),
+            curated: None,
         }
     }
 
@@ -415,6 +443,7 @@ impl MetadataFeed {
             name: None,
             files: None,
             offline: Some(source),
+            curated: None,
         }
     }
 
@@ -442,6 +471,15 @@ impl MetadataFeed {
     pub fn with_files(self, files: &str) -> MetadataFeed {
         MetadataFeed {
             files: Some(files.trim_end_matches('/').to_string()),
+            ..self
+        }
+    }
+
+    /// This feed, filtered to the curated PPM repository `curated`, see
+    /// [`MetadataFeed::curated`].
+    pub fn with_curated(self, curated: CuratedRepo) -> MetadataFeed {
+        MetadataFeed {
+            curated: Some(Box::new(curated)),
             ..self
         }
     }
@@ -501,6 +539,7 @@ impl MetadataFeed {
             name: None,
             files: None,
             offline: None,
+            curated: None,
         }
     }
 
@@ -696,6 +735,25 @@ mod tests {
         assert_eq!(PkgRepo::one_cran_feed(repos), vec![bioc, default]);
 
         assert_eq!(PkgRepo::one_cran_feed(vec![other.clone()]), vec![other]);
+    }
+
+    #[test]
+    fn full_cran_feed_wins_over_curated() {
+        let curated = PkgRepo::Extended(MetadataFeed::cran().with_curated(CuratedRepo {
+            base: "http://localhost:4242".to_string(),
+            repo: "curated-cran".to_string(),
+            bioc_version: None,
+        }));
+        let default = PkgRepo::Extended(MetadataFeed::cran());
+        assert_ne!(curated, default);
+        assert_eq!(
+            PkgRepo::one_cran_feed(vec![curated.clone(), default.clone()]),
+            vec![default]
+        );
+        assert_eq!(
+            PkgRepo::one_cran_feed(vec![curated.clone(), curated.clone()]),
+            vec![curated]
+        );
     }
 
     #[test]

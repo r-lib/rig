@@ -44,6 +44,7 @@ mod repos_status;
 use repos_status::sc_repos_status;
 pub mod allpackages_embed;
 pub mod cranlike_metadata;
+pub mod curated;
 pub mod feed;
 pub mod format_version;
 pub mod offline;
