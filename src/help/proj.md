@@ -1,9 +1,6 @@
-Manage R projects (experimental)
+Manage R projects
 
 ## Description
-
-Manage R projects. `rig proj` is currently experimental, and might change in
-future versions. Feedback is appreciated.
 
 A project is a directory with an `rproj.toml` manifest file, that declares
 the R packages the project depends on.

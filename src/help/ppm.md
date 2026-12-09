@@ -1,4 +1,4 @@
-Query Posit Package Manager (experimental)
+Query Posit Package Manager
 
 ## Description
 

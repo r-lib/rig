@@ -6,13 +6,6 @@ title: "R projects"
 that declares the R and package dependencies the project needs, resolved to
 an exact, reproducible set of versions in `rproj.lock`.
 
-::: {.callout-note}
-## Experimental
-
-`rig proj` is experimental. Its commands, manifest format and lock file
-format may still change.
-:::
-
 `rig proj` is a companion to [`rig pkg`](pkg-guide.qmd): use `rig pkg
 install` for one-off packages in a library, and `rig proj` when you want a
 project's dependencies to be declared, locked and reproducible on every
