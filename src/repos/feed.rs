@@ -14,6 +14,9 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use crate::repos::blocks::BlockSource;
+use crate::repos::vulns::VulnSource;
+
 /// Default base URL of CRAN's extended metadata.
 pub const PPM_METADATA_URL: &str = "https://ppm.r-pkg.org/v1";
 
@@ -85,7 +88,7 @@ pub struct PpmRepoRef {
 }
 
 /// A plain CRAN-like repository.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct CranlikeRepo {
     pub name: String,
     /// Without a trailing `/`.
@@ -93,7 +96,26 @@ pub struct CranlikeRepo {
     pub protocol: CranlikeProtocol,
     /// For [`CranlikeProtocol::PpmApi`], the Package Manager repository.
     pub ppm: Option<PpmRepoRef>,
+    /// Where to look up the known vulnerabilities of its packages, see
+    /// [`crate::repos::vulns`].
+    pub vulns: Option<VulnSource>,
+    /// Where to look up its blocked package versions, see
+    /// [`crate::repos::blocks`].
+    pub blocks: Option<BlockSource>,
 }
+
+/// Where the vulnerabilities and blocks come from is not part of a
+/// repository's identity.
+impl PartialEq for CranlikeRepo {
+    fn eq(&self, other: &CranlikeRepo) -> bool {
+        self.name == other.name
+            && self.url == other.url
+            && self.protocol == other.protocol
+            && self.ppm == other.ppm
+    }
+}
+
+impl Eq for CranlikeRepo {}
 
 impl CranlikeRepo {
     pub fn new(name: &str, url: &str) -> CranlikeRepo {
@@ -105,6 +127,8 @@ impl CranlikeRepo {
             url: url.trim_end_matches('/').to_string(),
             protocol: CranlikeProtocol::Cran,
             ppm: None,
+            vulns: None,
+            blocks: None,
         }
     }
 
@@ -167,6 +191,48 @@ impl PkgRepo {
     /// `feeds`, as repositories, in the same order.
     pub fn from_feeds(feeds: Vec<MetadataFeed>) -> Vec<PkgRepo> {
         feeds.into_iter().map(PkgRepo::Extended).collect()
+    }
+
+    /// Where to look up the known vulnerabilities of the packages of this
+    /// repository, see [`crate::repos::vulns`]. An extended feed that was
+    /// not set up by [`crate::repos::protocol::repos_for`], e.g. one of the
+    /// default feeds, uses the public P3M instance.
+    pub fn vulns(&self) -> Option<VulnSource> {
+        match self {
+            PkgRepo::Extended(feed) => feed.vulns.clone().or_else(|| match &feed.repo {
+                RepoId::Cran => Some(VulnSource::public_cran()),
+                RepoId::Bioc(v) => Some(VulnSource::public_bioc(v)),
+                RepoId::Cranlike { .. } => None,
+            }),
+            PkgRepo::Cranlike(repo) => repo.vulns.clone(),
+        }
+    }
+
+    /// This repository, with the known vulnerabilities of its packages
+    /// from `vulns`.
+    pub fn with_vulns(self, vulns: Option<VulnSource>) -> PkgRepo {
+        match self {
+            PkgRepo::Extended(feed) => PkgRepo::Extended(MetadataFeed { vulns, ..feed }),
+            PkgRepo::Cranlike(repo) => PkgRepo::Cranlike(CranlikeRepo { vulns, ..repo }),
+        }
+    }
+
+    /// Where to look up the blocked versions of the packages of this
+    /// repository, see [`crate::repos::blocks`].
+    pub fn blocks(&self) -> Option<BlockSource> {
+        match self {
+            PkgRepo::Extended(feed) => feed.blocks.clone(),
+            PkgRepo::Cranlike(repo) => repo.blocks.clone(),
+        }
+    }
+
+    /// This repository, with the blocked versions of its packages from
+    /// `blocks`.
+    pub fn with_blocks(self, blocks: Option<BlockSource>) -> PkgRepo {
+        match self {
+            PkgRepo::Extended(feed) => PkgRepo::Extended(MetadataFeed { blocks, ..feed }),
+            PkgRepo::Cranlike(repo) => PkgRepo::Cranlike(CranlikeRepo { blocks, ..repo }),
+        }
     }
 
     /// The extended feeds in `repos`, in order.
@@ -277,6 +343,12 @@ pub struct MetadataFeed {
     /// filtered to the packages and versions of that repository, and the
     /// package files are downloaded from it, see [`crate::repos::curated`].
     pub curated: Option<Box<CuratedRepo>>,
+    /// Where to look up the known vulnerabilities of its packages, see
+    /// [`crate::repos::vulns`]. Not part of the feed's identity.
+    pub vulns: Option<VulnSource>,
+    /// Where to look up its blocked package versions, see
+    /// [`crate::repos::blocks`]. Not part of the feed's identity.
+    pub blocks: Option<BlockSource>,
 }
 
 /// A curated CRAN or Bioconductor repository of a PPM instance, see
@@ -406,6 +478,8 @@ impl MetadataFeed {
             files: None,
             offline: None,
             curated: None,
+            vulns: None,
+            blocks: None,
         }
     }
 
@@ -462,6 +536,8 @@ impl MetadataFeed {
             files: None,
             offline: Some(source),
             curated: None,
+            vulns: None,
+            blocks: None,
         }
     }
 
@@ -497,6 +573,8 @@ impl MetadataFeed {
             files: None,
             offline: Some(source),
             curated: None,
+            vulns: None,
+            blocks: None,
         }
     }
 
@@ -593,6 +671,8 @@ impl MetadataFeed {
             files: None,
             offline: None,
             curated: None,
+            vulns: None,
+            blocks: None,
         }
     }
 

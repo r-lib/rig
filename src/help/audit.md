@@ -27,14 +27,30 @@ any repository, so they are not checked.
 
 ## Where the data comes from
 
-Only a repositories that serve their own extended metadata with
-vulnerabilities and blocked versions, and repositories that rig can expand
-(see [`rig proj lock`](proj.qmd#repositories)) are supported. <https://ppm.r-pkg.org/v1>, if the
-repository has it.
+Known vulnerabilities come from two places:
+
+- the extended metadata of the repository: the CRAN package history
+  at <https://ppm.r-pkg.org/v1>, or the own metadata of a Posit Package
+  Manager CRAN repository, and
+- the vulnerabilities API of Posit Package Manager. A repository of a
+  Package Manager instance uses the API of that instance, a Bioconductor
+  repository with its Bioconductor version. CRAN mirrors, Bioconductor
+  mirrors and the default repositories use the public
+  instance, <https://p3m.dev>. Git and local Package Manager repositories,
+  r-universe and other repositories have no vulnerability data. rig updates
+  this data at most once a day. Set the `vulns` [config](config.qmd) entry or `RIG_VULNS` to
+  `false` to turn it off.
+
+Blocked versions come from the own extended metadata of a Package Manager
+CRAN repository, and, for the other repositories of a Package Manager
+instance of your own, from the package history API of the instance. rig
+asks about each package, and keeps the answers for a day. The public
+instance, <https://p3m.dev>, blocks nothing. Set the `ppm-blocks` [config](config.qmd) entry
+or `RIG_PPM_BLOCKS` to `false` to turn it off.
 
 Independently of `rig audit`, rig never picks a package version blocked by
-PPM, version when it installs or locks packages, and it warns if it picks a
-version with known vulnerabilities.
+the repository when it installs or locks packages, and it warns if it picks
+a version with known vulnerabilities.
 
 ## Fixing problems
 

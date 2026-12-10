@@ -977,10 +977,7 @@ impl RPackageRegistry {
             more => Some(format!(
                 "These versions of {} are blocked by the repository: {}.",
                 pkg,
-                more.iter()
-                    .map(|(v, reason)| format!("{} ({})", v, reason))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                describe_blocked(more)
             )),
         }
     }
@@ -1566,8 +1563,60 @@ fn collect_requirements<'a, M: Eq + Clone + fmt::Debug + fmt::Display>(
     }
 }
 
+/// The blocked versions `blocked`, in order, with their reasons. The
+/// versions with the same reason are listed together, and a long run of
+/// them is shortened to its first and last version.
+fn describe_blocked(blocked: &[(RPackageVersion, String)]) -> String {
+    let mut groups: Vec<(&str, Vec<&RPackageVersion>)> = vec![];
+    for (v, reason) in blocked {
+        match groups.last_mut() {
+            Some((r, vs)) if *r == reason.as_str() => vs.push(v),
+            _ => groups.push((reason.as_str(), vec![v])),
+        }
+    }
+    groups
+        .iter()
+        .map(|(reason, vs)| {
+            let versions = match vs.as_slice() {
+                [first, .., last] if vs.len() > 5 => {
+                    format!("{} to {}, {} versions", first, last, vs.len())
+                }
+                _ => vs
+                    .iter()
+                    .map(|v| v.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            };
+            format!("{} ({})", versions, reason)
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn describe_blocked_groups_reasons() {
+        let v = |s: &str| RPackageVersion::from_str(s).unwrap();
+        let rule = "blocklist rule 1".to_string();
+        let blocked = vec![
+            (v("1.0"), rule.clone()),
+            (v("1.1"), rule.clone()),
+            (v("2.0"), "too new".to_string()),
+        ];
+        assert_eq!(
+            describe_blocked(&blocked),
+            "1.0, 1.1 (blocklist rule 1); 2.0 (too new)"
+        );
+        let many: Vec<_> = (0..7)
+            .map(|i| (v(&format!("1.{}", i)), rule.clone()))
+            .collect();
+        assert_eq!(
+            describe_blocked(&many),
+            "1.0 to 1.6, 7 versions (blocklist rule 1)"
+        );
+    }
+
     use super::*;
     use std::sync::{Arc, Mutex};
 

@@ -118,6 +118,18 @@ configuration file takes precedence over rig's built-in default.
   downloads them at most once a day, and uses the copy built into rig if it
   cannot download them.
 
+- `vulns` (`RIG_VULNS`): whether rig looks up the known vulnerabilities of
+  packages from the vulnerabilities API of Posit Package Manager, for the
+  warnings of [`rig proj lock`](proj.qmd#rig-proj-lock) and [`rig pkg install`](pkg.qmd#rig-pkg-install), and for [`rig audit`](audit.qmd).
+  Defaults to `true`. Vulnerabilities in the extended metadata of a
+  repository are reported either way.
+
+- `ppm-blocks` (`RIG_PPM_BLOCKS`): whether rig asks a Posit Package Manager
+  instance of your own which package versions it blocks, so that [`rig proj
+  lock`](proj.qmd#rig-proj-lock) and [`rig pkg install`](pkg.qmd#rig-pkg-install) do not pick them, and [`rig audit`](audit.qmd) reports them.
+  Defaults to `true`. Blocked versions in the extended metadata of a
+  repository are used either way.
+
 - `ppm-address` (`PACKAGEMANAGER_ADDRESS`): the base URL of a Posit Package
   Manager instance, e.g. `https://ppm.acme.com`. The [`rig ppm`](ppm.qmd) commands query
   it, and new R installations use its repositories instead of the public
