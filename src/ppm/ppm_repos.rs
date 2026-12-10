@@ -104,11 +104,13 @@ pub(crate) fn bioc_query(args: &ArgMatches, q: &mut Query) {
     }
 }
 
-/// Whether the server asked for a Bioconductor version.
+/// Whether the server asked for a Bioconductor version. `GET` endpoints say
+/// "not provided", `POST /url` says "You must provide a valid ...".
 pub(crate) fn needs_bioc_version(e: &(dyn Error + 'static)) -> bool {
     matches!(
         e.downcast_ref::<ApiError>(),
         Some(ae) if ae.message.contains("Bioconductor version not provided")
+            || ae.message.contains("provide a valid Bioconductor version")
     )
 }
 
@@ -315,6 +317,179 @@ impl Snapshot {
             &self.alias
         }
     }
+
+    /// The day of the snapshot, `YYYY-MM-DD`.
+    fn day(&self) -> &str {
+        self.date.get(..10).unwrap_or(&self.date)
+    }
+
+    fn field(&self, key: &str) -> Option<&str> {
+        self.extra.get(key).and_then(|v| v.as_str())
+    }
+}
+
+/// The answer of `POST /__api__/url`. `upsi` is the snapshot's name in
+/// repository URLs, e.g. `2026-11-21+qpaS1KXL`.
+#[derive(Deserialize)]
+struct PinnedUrl {
+    upsi: String,
+}
+
+/// The request body of `POST /__api__/url` for the end of `day`. Without
+/// `pin` Package Manager pins every source of the repository to its state
+/// on that day. `pin` is a source name and a transaction id, to pin a
+/// one-source repository to that transaction, even if it is not the last
+/// one of `day`.
+fn pin_request(
+    repo: &str,
+    day: &str,
+    bioc_version: Option<&str>,
+    pin: Option<(&str, i64)>,
+) -> Value {
+    let mut body = serde_json::json!({
+        "repo": repo,
+        "snapshot": format!("{}T00:00:00Z", day),
+    });
+    if let Some(v) = bioc_version {
+        body["bioc_version"] = Value::String(v.to_string());
+    }
+    if let Some((source, tx)) = pin {
+        body["pins"] = serde_json::json!([{"source": source, "tx": tx.to_string()}]);
+    }
+    body
+}
+
+/// The name of the snapshot that pins every source of `repo` to its state on
+/// `day`, `YYYY-MM-DD`. This is how repositories without dated snapshot
+/// names, e.g. ones with a curated or Git source, or with several sources,
+/// are pinned. For a Bioconductor repository without `bioc_version`, the
+/// newest Bioconductor version is used.
+pub(crate) fn pinned_snapshot(
+    repo: &str,
+    day: &str,
+    bioc_version: Option<&str>,
+) -> Result<String, Box<dyn Error>> {
+    let post = |v: Option<&str>| api::post::<PinnedUrl>(&["url"], &pin_request(repo, day, v, None));
+    match post(bioc_version) {
+        Ok(p) => Ok(p.upsi),
+        Err(e) if bioc_version.is_none() && needs_bioc_version(e.as_ref()) => {
+            let v = latest_bioc_version(repo)?;
+            Ok(post(Some(&v))?.upsi)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// How many `POST /url` requests to send at once.
+const PIN_CONCURRENCY: usize = 8;
+
+/// Give the snapshots without a name the name of the snapshot that pins
+/// their repository to their transaction (one-source repositories, see
+/// [`mark_single_source`]) or to its state on their day. A snapshot that
+/// cannot be named keeps its date, with a warning.
+fn name_snapshots(snaps: &mut [Snapshot]) {
+    use futures::StreamExt;
+    let base = ppm_url();
+    let todo: Vec<(usize, Value)> = snaps
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.alias.is_empty())
+        .map(|(i, s)| {
+            let body = pin_request(
+                s.field("repo").unwrap_or(""),
+                s.day(),
+                s.field("bioc_version"),
+                s.field("source").map(|src| (src, s.transaction_id)),
+            );
+            (i, body)
+        })
+        .collect();
+    if todo.is_empty() {
+        return;
+    }
+    let results: Vec<(usize, Result<PinnedUrl, String>)> = crate::utils::block_on(async {
+        futures::stream::iter(todo.iter().map(|(i, body)| {
+            let base = &base;
+            async move {
+                let res = api::post_at::<PinnedUrl>(base, &["url"], body)
+                    .await
+                    .map_err(|e| e.to_string());
+                (*i, res)
+            }
+        }))
+        .buffer_unordered(PIN_CONCURRENCY)
+        .collect()
+        .await
+    });
+    for (i, res) in results {
+        match res {
+            Ok(p) => snaps[i].alias = p.upsi,
+            Err(e) => OUTPUT.warn(&format!(
+                "Cannot get the URL of the {} snapshot of {}: {}",
+                snaps[i].day(),
+                snaps[i].field("repo").unwrap_or(""),
+                e
+            )),
+        }
+    }
+}
+
+/// The source id of a repository's snapshots if they all come from one
+/// source, have a transaction id and no name. Such a repository is pinned
+/// per transaction, not per day.
+fn single_source(snaps: &[Snapshot]) -> Option<i64> {
+    let first = snaps.first()?;
+    snaps
+        .iter()
+        .all(|s| s.alias.is_empty() && s.transaction_id > 0 && s.source_id == first.source_id)
+        .then_some(first.source_id)
+}
+
+/// Record the source name in the snapshots of a one-source repository, so
+/// that each transaction is its own snapshot. If the source cannot be
+/// looked up, the snapshots stay per day.
+fn mark_single_source(repo: &str, snaps: &mut [Snapshot]) {
+    let Some(id) = single_source(snaps) else {
+        return;
+    };
+    let Some(name) = load_sources(Some(repo))
+        .ok()
+        .and_then(|srcs| srcs.into_iter().find(|s| s.id == id))
+        .map(|s| s.name)
+    else {
+        return;
+    };
+    for s in snaps.iter_mut() {
+        s.extra
+            .insert("source".to_string(), Value::String(name.clone()));
+    }
+}
+
+/// Keep one snapshot per day of each repository without dated snapshot
+/// names: these are pinned by day, so several transactions on the same day
+/// are the same snapshot. `snaps` is newest first, so the newest transaction
+/// of the day is kept. Snapshots of one-source repositories are pinned per
+/// transaction, so they are all kept.
+fn one_per_day(snaps: Vec<Snapshot>) -> Vec<Snapshot> {
+    let mut seen = std::collections::HashSet::new();
+    snaps
+        .into_iter()
+        .filter(|s| {
+            !s.alias.is_empty()
+                || s.field("source").is_some()
+                || seen.insert((
+                    s.field("repo").unwrap_or("").to_string(),
+                    s.day().to_string(),
+                ))
+        })
+        .collect()
+}
+
+/// Newest first, one per day for repositories without dated snapshot names.
+fn sort_snapshots(mut snaps: Vec<Snapshot>) -> Vec<Snapshot> {
+    // Stable, so the repositories stay in order for the same date
+    snaps.sort_by(|a, b| b.date.cmp(&a.date));
+    one_per_day(snaps)
 }
 
 pub fn sc_ppm_snapshots(
@@ -323,24 +498,29 @@ pub fn sc_ppm_snapshots(
     mainargs: &ArgMatches,
 ) -> Result<(), Box<dyn Error>> {
     let found = query_repos(args, |repo| {
-        let (mut snaps, _) = with_bioc_version(args, repo, &vec![], |q| {
+        let (mut snaps, bioc_version) = with_bioc_version(args, repo, &vec![], |q| {
             api::get::<Vec<Snapshot>>(&["repos", repo, "transaction-dates"], q)
         })?;
         for s in snaps.iter_mut() {
             s.extra
                 .insert("repo".to_string(), Value::String(repo.to_string()));
+            if let Some(v) = &bioc_version {
+                s.extra
+                    .insert("bioc_version".to_string(), Value::String(v.clone()));
+            }
         }
+        mark_single_source(repo, &mut snaps);
         Ok(snaps)
     })?;
-    let mut snaps: Vec<Snapshot> = found.into_iter().flat_map(|(_, s)| s).collect();
-    // Stable, so the repositories stay in order for the same date
-    snaps.sort_by(|a, b| b.date.cmp(&a.date));
+    let snaps: Vec<Snapshot> = found.into_iter().flat_map(|(_, s)| s).collect();
+    let mut snaps = sort_snapshots(snaps);
     if let Some(since) = args.get_one::<String>("since") {
         snaps.retain(|s| s.date.as_str() >= since.as_str());
     }
     if !args.get_flag("all") {
         snaps.truncate(limit_arg(args, 20));
     }
+    name_snapshots(&mut snaps);
 
     if want_json(args, ppmargs, mainargs) {
         println!("{}", serde_json::to_string_pretty(&snaps)?);
@@ -355,7 +535,7 @@ pub fn sc_ppm_snapshots(
             .with_cell("url"),
     );
     for s in &snaps {
-        let repo = s.extra.get("repo").and_then(|r| r.as_str()).unwrap_or("");
+        let repo = s.field("repo").unwrap_or("");
         let url = if s.alias.is_empty() {
             String::new()
         } else {
@@ -840,6 +1020,114 @@ mod tests {
         let json = r#"[{"repo_id":2,"source_id":1,"transaction_id":0,"alias":"2017-10-10","date":"2017-10-10T00:00:00Z"}]"#;
         let s: Vec<Snapshot> = serde_json::from_str(json).unwrap();
         assert_eq!(s[0].alias, "2017-10-10");
+    }
+
+    #[test]
+    fn test_sort_snapshots_one_per_day() {
+        let s = |repo: &str, alias: &str, date: &str| -> Snapshot {
+            serde_json::from_value(serde_json::json!({
+                "repo": repo, "alias": alias, "date": date
+            }))
+            .unwrap()
+        };
+        let snaps = vec![
+            s("curated-cran", "", "2026-12-05T16:31:58.234367Z"),
+            s("curated-cran", "", "2026-11-21T15:04:18.232074Z"),
+            s("curated-cran", "", "2026-12-05T16:43:36.278417Z"),
+            s("git", "", "2026-12-05T10:00:00Z"),
+            s("cran", "2026-12-05", "2026-12-05T00:00:00Z"),
+            s("cran", "2026-12-04", "2026-12-04T00:00:00Z"),
+        ];
+        let got: Vec<String> = sort_snapshots(snaps)
+            .iter()
+            .map(|s| format!("{} {}", s.field("repo").unwrap(), s.date))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                "curated-cran 2026-12-05T16:43:36.278417Z",
+                "git 2026-12-05T10:00:00Z",
+                "cran 2026-12-05T00:00:00Z",
+                "cran 2026-12-04T00:00:00Z",
+                "curated-cran 2026-11-21T15:04:18.232074Z",
+            ]
+        );
+    }
+
+    #[test]
+    fn test_one_source_snapshots_are_per_transaction() {
+        let s = |source: &str, tx: i64, date: &str| -> Snapshot {
+            serde_json::from_value(serde_json::json!({
+                "repo": "abind-old", "alias": "", "source": source,
+                "source_id": 9, "transaction_id": tx, "date": date
+            }))
+            .unwrap()
+        };
+        let snaps = vec![
+            s("abind-old", 49, "2026-12-10T14:10:36.118441Z"),
+            s("abind-old", 51, "2026-12-10T14:10:43.660767Z"),
+        ];
+        let got: Vec<i64> = sort_snapshots(snaps)
+            .iter()
+            .map(|s| s.transaction_id)
+            .collect();
+        assert_eq!(got, vec![51, 49]);
+    }
+
+    #[test]
+    fn test_single_source() {
+        let s = |source_id: i64, tx: i64, alias: &str| -> Snapshot {
+            serde_json::from_value(serde_json::json!({
+                "alias": alias, "source_id": source_id, "transaction_id": tx,
+                "date": "2026-12-10T00:00:00Z"
+            }))
+            .unwrap()
+        };
+        assert_eq!(single_source(&[s(9, 49, ""), s(9, 51, "")]), Some(9));
+        // several sources, e.g. Git and CRAN
+        assert_eq!(single_source(&[s(5, 42, ""), s(1, 0, "")]), None);
+        // dated snapshot names, e.g. CRAN
+        assert_eq!(single_source(&[s(1, 0, "2026-12-05")]), None);
+        // OpenVSX dates have no transaction
+        assert_eq!(single_source(&[s(4, 0, "")]), None);
+        assert_eq!(single_source(&[]), None);
+    }
+
+    #[test]
+    fn test_pin_request() {
+        assert_eq!(
+            pin_request("curated-cran", "2026-11-21", None, None),
+            serde_json::json!({"repo": "curated-cran", "snapshot": "2026-11-21T00:00:00Z"})
+        );
+        assert_eq!(
+            pin_request("curated-bioc", "2026-11-21", Some("3.23"), None)["bioc_version"],
+            "3.23"
+        );
+        assert_eq!(
+            pin_request("abind-old", "2026-12-10", None, Some(("abind-old", 49))),
+            serde_json::json!({
+                "repo": "abind-old",
+                "snapshot": "2026-12-10T00:00:00Z",
+                "pins": [{"source": "abind-old", "tx": "49"}]
+            })
+        );
+    }
+
+    #[test]
+    fn test_needs_bioc_version_post() {
+        let e: Box<dyn Error> = Box::new(api::ApiError {
+            status: 400,
+            code: Some(7),
+            message: "You must provide a valid Bioconductor version".to_string(),
+        });
+        assert!(needs_bioc_version(e.as_ref()));
+    }
+
+    #[test]
+    fn test_parse_pinned_url() {
+        let json = r#"{"upsi":"2026-11-21+qpaS1KXL","example":"http://localhost:4242/curated-cran/2026-11-21+qpaS1KXL","short_url":"","short_example":"","pins":[{"source":"6","tx":"12"}]}"#;
+        let p: PinnedUrl = serde_json::from_str(json).unwrap();
+        assert_eq!(p.upsi, "2026-11-21+qpaS1KXL");
     }
 
     #[test]

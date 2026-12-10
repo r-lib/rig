@@ -253,18 +253,34 @@ fn repo_url(base: &str, repo: &str, snapshot: &str, linux: Option<&str>) -> Stri
 /// without a snapshot means the latest snapshot before it, as in PPM's own
 /// UI.
 fn resolve_snapshot(repo: &str, snapshot: &str) -> Result<String, Box<dyn Error>> {
-    let mut snaps = load_snapshots(repo)?;
-    // Snapshots without a name cannot be used in a URL: repositories with
-    // several sources, or a curated or Git source, are pinned with a URL
-    // from Package Manager's UI instead.
+    // A pinned snapshot name, from `rig ppm snapshots` or Package Manager's
+    // UI, e.g. `2026-11-21+qpaS1KXL`
+    if snapshot
+        .split_once('+')
+        .is_some_and(|(d, rest)| looks_like_date(d) && !rest.is_empty())
+    {
+        return Ok(snapshot.to_string());
+    }
+    let mut snaps = match load_snapshots(repo) {
+        Ok(s) => s,
+        // Bioconductor repositories have no dated snapshot names
+        Err(e) if ppm_repos::needs_bioc_version(e.as_ref()) => vec![],
+        Err(e) => return Err(e),
+    };
+    // Repositories with several sources, or a curated or Git source, have
+    // no dated snapshot names. They are pinned by date with `POST /url`.
     snaps.retain(|s| !s.alias.is_empty());
     if snaps.is_empty() {
-        bail!(
-            "Repository '{}' has no dated snapshots. Repositories with several sources, \
-             or with a curated or Git source, are pinned with a snapshot URL from \
-             Package Manager's UI.",
-            repo
-        );
+        if !looks_like_date(snapshot) {
+            bail!(
+                "Invalid snapshot '{}' for repository '{}', use a date (YYYY-MM-DD) \
+                 or a name from `rig ppm snapshots {}`",
+                snapshot,
+                repo,
+                repo
+            );
+        }
+        return ppm_repos::pinned_snapshot(repo, snapshot, None);
     }
     if snaps.iter().any(|s| s.alias == snapshot) {
         return Ok(snapshot.to_string());

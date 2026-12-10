@@ -22,10 +22,12 @@ instead, to use as a package repository in R:
 
 * `--repo`: the repository, by default the first R repository that [`rig ppm
   repos`](#rig-ppm-repos) lists.
-* `--snapshot`: `latest` (the default), or a date. For a date without a
-  snapshot, the latest snapshot before it is used. See [`rig ppm snapshots`](#rig-ppm-snapshots).
-  Repositories with several sources, or with a curated or Git source, have
-  no dated snapshots.
+* `--snapshot`: `latest` (the default), a date, or a snapshot name from [`rig ppm
+  snapshots`](#rig-ppm-snapshots). For a date without a snapshot, the latest snapshot before it
+  is used. Repositories with several sources, or with a curated, Git or
+  local source, have no dated snapshot names; for these rig asks Package
+  Manager for a snapshot that pins every source of the repository to its
+  state on that date.
 * `--platform`: on Linux, binary packages have their own URLs. This is a
   build target, e.g. `noble`, a rig platform string, or `current` for the
   current platform. macOS and Windows binaries use the plain repository
