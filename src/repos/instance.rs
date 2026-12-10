@@ -101,6 +101,21 @@ impl InstanceRepo {
         }
     }
 
+    /// Whether the repository has exactly one CRAN or curated CRAN source,
+    /// and other sources that are all Git or local: a mixed repository, see
+    /// [`RepoType::PpmMixedCranExternal`].
+    fn is_mixed_cran(&self) -> bool {
+        let Some(sources) = &self.sources else {
+            return false;
+        };
+        let is_cran = |t: &str| t == "cran" || t == "curated-cran";
+        sources.len() > 1
+            && sources.iter().filter(|s| is_cran(&s.source_type)).count() == 1
+            && sources.iter().all(|s| {
+                is_cran(&s.source_type) || s.source_type == "git" || s.source_type == "local"
+            })
+    }
+
     /// The single source type of the repository, if it has exactly one
     /// kind of source.
     fn single_source_type(&self) -> Option<&str> {
@@ -354,6 +369,12 @@ pub fn instance_group(addr: &str, info: &InstanceInfo) -> Repository {
                 Some(PPM_METADATA_URL.to_string()),
                 RepoType::PpmCuratedCranExternal,
             ),
+            // CRAN's metadata, filtered to the packages of the repository,
+            // and the history of the others from the API.
+            _ if repo.is_mixed_cran() => (
+                Some(PPM_METADATA_URL.to_string()),
+                RepoType::PpmMixedCranExternal,
+            ),
             _ => (None, repo.api_repo_type().unwrap_or(RepoType::PpmOther)),
         };
         let spec = EntrySpec {
@@ -456,6 +477,8 @@ pub fn project_repositories(addr: &str, info: &InstanceInfo) -> Vec<crate::rproj
             RepoType::PpmCran
         } else if single == Some("curated-cran") {
             RepoType::PpmCuratedCranExternal
+        } else if repo.is_mixed_cran() {
+            RepoType::PpmMixedCranExternal
         } else {
             repo.api_repo_type().unwrap_or(RepoType::PpmOther)
         };
@@ -596,7 +619,7 @@ mod tests {
                 want("git", "git", RepoType::PpmGit),
                 want("local", "local", RepoType::PpmLocal),
                 want("bioc", "bioconductor", RepoType::PpmBioc),
-                want("cran", "all", RepoType::PpmOther),
+                want("cran", "all", RepoType::PpmMixedCranExternal),
             ]
         );
     }
@@ -672,8 +695,8 @@ mod tests {
         };
         assert_eq!(meta("cran").as_deref(), Some(PPM_METADATA_URL));
         assert_eq!(meta("curated-cran").as_deref(), Some(PPM_METADATA_URL));
-        // `all`, with mixed sources.
-        assert_eq!(meta("CRAN"), None);
+        // `all`, with CRAN and Git sources, CRAN's metadata, filtered.
+        assert_eq!(meta("CRAN").as_deref(), Some(PPM_METADATA_URL));
         assert_eq!(meta("local"), None);
         assert_eq!(meta("BioCsoft").as_deref(), Some(BIOC_METADATA_URL));
         assert_eq!(meta("BioCann"), None);

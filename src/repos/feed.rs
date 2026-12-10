@@ -80,8 +80,20 @@ pub struct PpmRepoRef {
     /// The name of the repository.
     pub repo: String,
     /// The kind of its sources, `git` or `local`. The PPM source of a
-    /// package version is `<kind>::<source name>`.
+    /// package version is `<kind>::<source name>`. For a mixed repository,
+    /// [`PPM_MIXED_KIND`], the kind of each source comes from the API.
     pub kind: &'static str,
+}
+
+/// The [`PpmRepoRef::kind`] of a repository with a CRAN or curated CRAN
+/// source and Git or local sources.
+pub const PPM_MIXED_KIND: &str = "mixed";
+
+impl PpmRepoRef {
+    /// Whether this is a mixed repository, see [`CranlikeRepo::ppm_mixed`].
+    pub fn is_mixed(&self) -> bool {
+        self.kind == PPM_MIXED_KIND
+    }
 }
 
 /// A plain CRAN-like repository.
@@ -126,6 +138,15 @@ impl CranlikeRepo {
     /// Git sources: repository `repo` of the instance at `base`.
     pub fn ppm_local(name: &str, url: &str, base: &str, repo: &str) -> CranlikeRepo {
         CranlikeRepo::ppm_api(name, url, base, repo, "local")
+    }
+
+    /// A Package Manager repository with a CRAN or curated CRAN source and
+    /// Git or local sources: repository `repo` of the instance at `base`.
+    /// Only the packages that do not come from CRAN have their history
+    /// looked up in the API, see
+    /// [`crate::repos::cranlike_metadata::ensure_ppm_git_history`].
+    pub fn ppm_mixed(name: &str, url: &str, base: &str, repo: &str) -> CranlikeRepo {
+        CranlikeRepo::ppm_api(name, url, base, repo, PPM_MIXED_KIND)
     }
 
     fn ppm_api(name: &str, url: &str, base: &str, repo: &str, kind: &'static str) -> CranlikeRepo {
@@ -289,6 +310,11 @@ pub struct CuratedRepo {
     pub repo: String,
     /// The Bioconductor release, `None` for a curated CRAN repository.
     pub bioc_version: Option<String>,
+    /// A mixed repository, with a CRAN or curated CRAN source and Git or
+    /// local sources, not a curated one. Its versions are at `latest`: a
+    /// transaction of a mixed repository only has the packages of its Git
+    /// and local sources.
+    pub latest: bool,
 }
 
 /// The PPM repository of a `ppm-cran-extended-offline`,
@@ -307,6 +333,11 @@ pub struct OfflineSource {
     /// dated snapshots, only transactions, and its feed is built at its last
     /// transaction, see [`crate::repos::curated`].
     pub curated: bool,
+    /// Whether this is a mixed repository, with a CRAN or curated CRAN
+    /// source and Git or local sources. Its feed is built at `latest`, but
+    /// like for a curated repository, only with the versions of the
+    /// repository, see [`CuratedRepo::latest`].
+    pub mixed: bool,
 }
 
 impl OfflineSource {
@@ -318,7 +349,15 @@ impl OfflineSource {
             base: self.ppm_base.clone(),
             repo: self.ppm_repo.clone(),
             bioc_version: self.bioc_version.clone(),
+            latest: self.mixed,
         }
+    }
+
+    /// Whether the feed only has the versions in the repository's own
+    /// files, and none of the other versions of the embedded metadata: a
+    /// curated or a mixed repository.
+    pub fn own_versions_only(&self) -> bool {
+        self.curated || self.mixed
     }
 
     /// The URL of the repository at `snapshot`, e.g. `latest` or a date.
@@ -421,6 +460,23 @@ impl MetadataFeed {
             ppm_repo: ppm_repo.to_string(),
             bioc_version: None,
             curated: false,
+            mixed: false,
+        })
+    }
+
+    /// The feed of a `ppm-mixed-cran-extended-offline` repository, the
+    /// PPM repository `ppm_repo` at `ppm_base`, with a CRAN or curated CRAN
+    /// source and Git or local sources. The same as
+    /// [`MetadataFeed::offline`], but only with the versions of the
+    /// repository: the CRAN versions of a package of a Git source are not in
+    /// the repository.
+    pub fn offline_mixed(ppm_base: &str, ppm_repo: &str) -> MetadataFeed {
+        MetadataFeed::offline_cran_source(OfflineSource {
+            ppm_base: ppm_base.trim_end_matches('/').to_string(),
+            ppm_repo: ppm_repo.to_string(),
+            bioc_version: None,
+            curated: false,
+            mixed: true,
         })
     }
 
@@ -440,6 +496,7 @@ impl MetadataFeed {
             ppm_repo: ppm_repo.to_string(),
             bioc_version: bioc_version.map(|v| v.to_string()),
             curated: true,
+            mixed: false,
         };
         match bioc_version {
             None => MetadataFeed::offline_cran_source(source),
@@ -450,13 +507,21 @@ impl MetadataFeed {
     /// The offline feed of the CRAN repository `source`. A curated
     /// repository has no mirror: its download URLs are at its last
     /// transaction, and they are full URLs.
+    /// The keys of a mixed repository are not the ones of the same repository
+    /// as a `ppm-cran-extended-offline` repository, whose feed has more
+    /// versions.
     fn offline_cran_source(source: OfflineSource) -> MetadataFeed {
         let url = source.url();
+        let mixed = if source.mixed { "mixed-" } else { "" };
         MetadataFeed {
             repo: RepoId::Cran,
-            allpackages_url: format!("{}/src/contrib/Meta/archive.rds", url),
-            archived_url: format!("{}/src/contrib/Meta/archive.rds#archived", url),
-            binaries_url: format!("{}#binaries", url),
+            allpackages_url: format!(
+                "{}/src/contrib/Meta/archive.rds{}",
+                url,
+                if source.mixed { "#mixed" } else { "" }
+            ),
+            archived_url: format!("{}/src/contrib/Meta/archive.rds#{}archived", url, mixed),
+            binaries_url: format!("{}#{}binaries", url, mixed),
             mirror: (!source.curated).then_some(url),
             name: None,
             files: None,
@@ -479,6 +544,7 @@ impl MetadataFeed {
             ppm_repo: ppm_repo.to_string(),
             bioc_version: Some(version.to_string()),
             curated: false,
+            mixed: false,
         })
     }
 
@@ -796,6 +862,7 @@ mod tests {
             base: "http://localhost:4242".to_string(),
             repo: "curated-cran".to_string(),
             bioc_version: None,
+            latest: false,
         }));
         let default = PkgRepo::Extended(MetadataFeed::cran());
         assert_ne!(curated, default);

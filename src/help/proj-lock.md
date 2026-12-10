@@ -500,8 +500,9 @@ instead. The types are:
   never locks a blocked version, and it warns about a version with known
   vulnerabilities, see [`rig audit`](audit.qmd). A Posit Package Manager repository with
   CRAN and other sources, e.g. GitHub, is a CRAN repository (`ppm-cran`) if
-  it serves its own package history. `rproj.lock` records the name of the
-  repository for its packages that do not come from CRAN.
+  it serves its own package history, otherwise it is a mixed repository,
+  see below. `rproj.lock` records the name of the repository for its packages
+  that do not come from CRAN.
 * A Posit Package Manager repository whose sources are all Git repositories
   (`ppm-git`), or whose sources are local, possibly with Git sources
   (`ppm-local`). rig uses the PPM API to learn about all package versions and
@@ -555,6 +556,36 @@ instead. The types are:
   transactions of the repository. Binary packages are the same as for the
   external metadata: binaries of the current versions, and Linux binaries
   of older CRAN versions.
+* A mixed Posit Package Manager repository, with one CRAN or curated CRAN
+  source and Git or local sources, e.g. CRAN and GitHub
+  (`ppm-mixed-cran-external`). Package Manager serves each package from one
+  source only: if a Git source has a package, its CRAN versions are not in
+  the repository. rig only uses the package versions that the repository
+  has, from its `PACKAGES` and `src/contrib/Meta/archive.rds` files. The
+  metadata of the CRAN packages comes from <https://ppm.r-pkg.org/v1>, like
+  for a curated repository. For the other packages rig uses the PPM API,
+  like for `ppm-git`: it only asks about the packages whose versions are not
+  CRAN versions, and keeps the answers. All package files come from the
+  repository. `rproj.lock` has every file at a snapshot of the repository,
+  not at `latest` or in `src/contrib/Archive`, so the locked file stays the
+  same after a new release. A binary of a CRAN package is at the snapshot
+  of the day it was built, because Package Manager may have several builds
+  of a version, against different `LinkingTo` versions. Any other file is at
+  the snapshot where its version was added, from the package history of the
+  PPM API. `rproj.lock` also records the name of the repository for the
+  packages that do not come from CRAN.
+* A mixed Posit Package Manager repository, when rig cannot
+  reach <https://ppm.r-pkg.org/v1> (`ppm-mixed-cran-extended-offline`). This
+  works like `ppm-curated-cran-extended-offline`, but with the files of the
+  repository at `latest`: a transaction of a mixed repository only has the
+  packages of its Git and local sources. The dependencies of the versions
+  that are newer than the copy of the package history built into rig come
+  from the `PACKAGES` files of their snapshots, from the PPM API. The
+  binaries of CRAN packages are looked up at the snapshots of the days when
+  a version, or a version of a package that it links to, was published.
+  These are the same snapshots that `ppm-mixed-cran-external` uses, so the
+  lock file is the same, except that it does not have the hashes of the
+  binary builds.
 * The root of a Posit Package Manager server (`ppm`) is all of its R
   repositories, each according to its own type.
 * A Posit Package Manager snapshot (`ppm-snapshot`), or another Posit Package

@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -255,6 +255,12 @@ pub(crate) fn cranlike_key(repo: &CranlikeRepo, path: &str) -> String {
 /// return the repositories that are usable. A repository whose index cannot
 /// be loaded is dropped with a warning.
 fn ensure_cranlike_sources_fresh(repos: &[PkgRepo]) -> Vec<PkgRepo> {
+    // The CRAN feed of the solve, to tell the CRAN packages of a mixed
+    // Package Manager repository from the others.
+    let cran_key = repos.iter().find_map(|r| match r {
+        PkgRepo::Extended(feed) if feed.repo == RepoId::Cran => Some(feed.allpackages_url.clone()),
+        _ => None,
+    });
     let mut out = vec![];
     for repo in repos {
         let PkgRepo::Cranlike(cranlike) = repo else {
@@ -269,7 +275,7 @@ fn ensure_cranlike_sources_fresh(repos: &[PkgRepo]) -> Vec<PkgRepo> {
             Ok(()) => {
                 // Without its history, the solve still has the current
                 // versions, from `PACKAGES`.
-                if let Err(e) = ensure_ppm_git_history(cranlike) {
+                if let Err(e) = ensure_ppm_git_history(cranlike, cran_key.as_deref()) {
                     debug!("Cannot update the versions of {}: {}", cranlike.name, e);
                 }
                 out.push(repo.clone())
@@ -306,17 +312,60 @@ fn index_versions(
     Ok(out)
 }
 
+/// The packages of the index with database key `key` that have a version
+/// that is not a version of the same package in the feed with database key
+/// `feed_key`. The `+` keeps SQLite from looking up the feed's rows by
+/// `repo_id`, which is a scan of the whole feed for every package, instead
+/// of by name and version.
+fn versions_not_in(
+    conn: &Connection,
+    key: &str,
+    feed_key: &str,
+) -> Result<HashSet<String>, Box<dyn Error>> {
+    let feed_ids = source_repo_ids(conn, feed_key, "source")?;
+    let feed_ids = feed_ids
+        .iter()
+        .map(|id| id.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut stmt = conn.prepare(&format!(
+        "SELECT DISTINCT p.name FROM packages p WHERE p.repo_id = ?1 AND NOT EXISTS \
+         (SELECT 1 FROM packages c WHERE c.name = p.name AND c.version = p.version \
+         AND +c.repo_id IN ({}))",
+        feed_ids
+    ))?;
+    let mut out = HashSet::new();
+    for id in source_repo_ids(conn, key, "source")? {
+        for name in stmt.query_map(params![id], |row| row.get::<_, String>(0))? {
+            out.insert(name?);
+        }
+    }
+    Ok(out)
+}
+
 /// Ensure the history of a Package Manager Git or local repository is in the
 /// database: every version of every package in its `PACKAGES` index, see
 /// [`crate::repos::ppm_git`]. Call it after [`ensure_cranlike_index`]
 /// refreshed the index. A no-op for other repositories.
+///
+/// For a mixed repository, one with a CRAN source and Git or local sources,
+/// only the packages that do not come from CRAN have a history. CRAN's feed
+/// `cran_key` has the CRAN ones. The candidates are the packages with a
+/// version that is not in the feed, and the API tells which of them come
+/// from another source. The others are new CRAN versions that the feed does
+/// not have yet, the `PACKAGES` index serves them. rig remembers these, see
+/// [`MixedCranVersions`], so it does not ask about them again. Without a
+/// CRAN feed a mixed repository has no history.
 ///
 /// The history is stored under [`ppm_git_history_key`], and it is never
 /// refreshed, only added to: a version of a Git or local repository never changes.
 /// rig only asks the API about a package if its current version is not in
 /// the history yet. The current version is stored last, after the older
 /// ones, so if a request fails, rig asks again next time.
-fn ensure_ppm_git_history(repo: &CranlikeRepo) -> Result<(), Box<dyn Error>> {
+fn ensure_ppm_git_history(
+    repo: &CranlikeRepo,
+    cran_key: Option<&str>,
+) -> Result<(), Box<dyn Error>> {
     let Some(key) = ppm_git_history_key(&PkgRepo::Cranlike(repo.clone())) else {
         return Ok(());
     };
@@ -329,10 +378,25 @@ fn ensure_ppm_git_history(repo: &CranlikeRepo) -> Result<(), Box<dyn Error>> {
     let db = metadata_db_file()?;
     ensure_db_schema(&db)?;
     let conn = open_db(&db)?;
-    let current = index_versions(&conn, &cranlike_key(repo, "src/contrib"))?;
+    let index_key = cranlike_key(repo, "src/contrib");
+    let current = index_versions(&conn, &index_key)?;
+    let candidates = match (ppm.is_mixed(), cran_key) {
+        (false, _) => None,
+        (true, Some(cran_key)) => Some(versions_not_in(&conn, &index_key, cran_key)?),
+        (true, None) => {
+            debug!(
+                "No CRAN feed, no history for the packages of mixed repository {}",
+                repo.name
+            );
+            return Ok(());
+        }
+    };
+    let mut from_cran = MixedCranVersions::load(&index_key);
     let known = index_versions(&conn, &key)?;
     let mut wanted: Vec<crate::repos::ppm_git::Wanted> = current
         .iter()
+        .filter(|(name, _)| candidates.as_ref().is_none_or(|c| c.contains(*name)))
+        .filter(|(name, versions)| !versions.iter().all(|v| from_cran.has(name, v)))
         .filter(|(name, versions)| {
             let known = known.get(*name);
             !versions
@@ -353,12 +417,58 @@ fn ensure_ppm_git_history(repo: &CranlikeRepo) -> Result<(), Box<dyn Error>> {
     wanted.sort_by(|a, b| a.package.cmp(&b.package));
 
     announce_update(&repo.name);
-    let fetched = crate::repos::ppm_git::fetch_new_versions(ppm, &wanted);
+    // The sources of a mixed repository, by id.
+    let sources: HashMap<i64, crate::repos::ppm_git::RepoSource> = if ppm.is_mixed() {
+        crate::repos::ppm_git::fetch_sources(ppm)?
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect()
+    } else {
+        HashMap::new()
+    };
+    let cran_sources: HashSet<i64> = sources
+        .values()
+        .filter(|s| s.is_cran())
+        .map(|s| s.id)
+        .collect();
+    // The files of a mixed repository are at its last transaction.
+    let last_tran = if ppm.is_mixed() {
+        Some(crate::repos::curated::latest_transaction(
+            &crate::repos::feed::CuratedRepo {
+                base: ppm.base.clone(),
+                repo: ppm.repo.clone(),
+                bioc_version: None,
+                latest: true,
+            },
+        )?)
+    } else {
+        None
+    };
+    let fetched = crate::repos::ppm_git::fetch_new_versions(ppm, &wanted, &cran_sources);
     let mut packages = vec![];
     for (name, records) in fetched {
         for rec in records {
+            let source = sources.get(&rec.source_id);
+            if ppm.is_mixed() && source.is_none_or(|s| s.is_cran()) {
+                debug!(
+                    "{} {} of {} comes from CRAN, or an unknown source",
+                    name, rec.version, repo.name
+                );
+                if source.is_some() {
+                    from_cran.add(&name, &rec.version);
+                }
+                continue;
+            }
             match rec.to_package(ppm) {
-                Ok(pkg) => packages.push(pkg),
+                Ok(mut pkg) => {
+                    if let Some(source) = source {
+                        pkg.ppm_source = Some(format!("{}::{}", source.kind(), source.name));
+                    }
+                    if let Some(tran) = last_tran {
+                        pkg.download_url = Some(rec.mixed_download_url(ppm, tran));
+                    }
+                    packages.push(pkg)
+                }
                 Err(e) => debug!("Skipping {} {}: {}", name, rec.version, e),
             }
         }
@@ -368,6 +478,9 @@ fn ensure_ppm_git_history(repo: &CranlikeRepo) -> Result<(), Box<dyn Error>> {
         packages.len(),
         repo.name
     );
+    if ppm.is_mixed() {
+        from_cran.save(&index_key);
+    }
     save_packages_to_db(
         &packages,
         &db,
@@ -379,6 +492,72 @@ fn ensure_ppm_git_history(repo: &CranlikeRepo) -> Result<(), Box<dyn Error>> {
         false,
         None,
     )
+}
+
+/// The versions of a mixed Package Manager repository that the API said
+/// come from its CRAN source, but that CRAN's feed does not have yet, see
+/// [`ensure_ppm_git_history`]. Kept in the cache, so rig does not ask about
+/// them again. Versions that the feed has by now are dropped, as they are
+/// not candidates any more.
+#[derive(Debug, Default)]
+struct MixedCranVersions {
+    versions: HashSet<(String, String)>,
+    changed: bool,
+}
+
+impl MixedCranVersions {
+    /// The cache file of the repository with index key `index_key`.
+    fn path(index_key: &str) -> Option<std::path::PathBuf> {
+        let dir = crate::cache::get_cache_dir().ok()?;
+        Some(dir.join("p3m").join("mixed").join(format!(
+            "cran-versions-{}.json",
+            crate::utils::calculate_hash(index_key)
+        )))
+    }
+
+    fn load(index_key: &str) -> MixedCranVersions {
+        let versions: Vec<(String, String)> = MixedCranVersions::path(index_key)
+            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        MixedCranVersions {
+            versions: versions.into_iter().collect(),
+            changed: false,
+        }
+    }
+
+    fn has(&self, name: &str, version: &str) -> bool {
+        self.versions
+            .contains(&(name.to_string(), version.to_string()))
+    }
+
+    fn add(&mut self, name: &str, version: &str) {
+        self.changed |= self
+            .versions
+            .insert((name.to_string(), version.to_string()));
+    }
+
+    fn save(&self, index_key: &str) {
+        if !self.changed {
+            return;
+        }
+        let Some(path) = MixedCranVersions::path(index_key) else {
+            return;
+        };
+        let mut versions: Vec<&(String, String)> = self.versions.iter().collect();
+        versions.sort();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        match serde_json::to_vec(&versions) {
+            Ok(json) => {
+                if let Err(e) = std::fs::write(&path, json) {
+                    debug!("Cannot write {}: {}", path.display(), e);
+                }
+            }
+            Err(e) => debug!("Cannot serialize the CRAN versions: {}", e),
+        }
+    }
 }
 
 /// The versions of `package` in the history of the Package Manager Git
@@ -2887,6 +3066,54 @@ DownloadURL: 2019-12-11/src/contrib/cli_2.0.1.tar.gz
         assert_eq!(versions(Some("2020-01-01")), vec!["2.0.0"]);
         assert!(versions(Some("2019-01-01")).is_empty());
 
+        let _ = std::fs::remove_file(&db);
+    }
+
+    #[test]
+    fn mixed_repository_history_candidates() {
+        let mut db = std::env::temp_dir();
+        db.push(format!("rig-test-ppm-mixed-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&db);
+        ensure_db_schema(&db).unwrap();
+
+        let repo = CranlikeRepo::ppm_mixed(
+            "all",
+            "http://ppm.test/all/latest",
+            "http://ppm.test",
+            "all",
+        );
+        assert!(repo.ppm.as_ref().unwrap().is_mixed());
+        assert!(ppm_git_history_key(&PkgRepo::Cranlike(repo.clone())).is_some());
+        let save = |key: &str, text: &[u8]| {
+            let pkgs = parse_cranlike_packages(text, &repo, "src/contrib", ".tar.gz").unwrap();
+            save_packages_to_db(&pkgs, &db, key, None, "source", "test", None, true, None).unwrap();
+        };
+        // CRAN has `rlang` 1.3.0 and `cli` 3.6.5. The repository has `cli`
+        // from Git, `rlang` from CRAN, `uncovr` from Git, and `new`, a CRAN
+        // release that the feed does not have yet.
+        let cran_key = "http://cran.test/ALLPACKAGES.zst";
+        save(
+            cran_key,
+            b"Package: rlang\nVersion: 1.3.0\n\nPackage: cli\nVersion: 3.6.5\n\n\
+              Package: new\nVersion: 1.0\n",
+        );
+        let packages_key = cranlike_key(&repo, "src/contrib");
+        save(
+            &packages_key,
+            b"Package: cli\nVersion: 3.6.6.9000.1\n\nPackage: rlang\nVersion: 1.3.0\n\n\
+              Package: uncovr\nVersion: 0.0.1\n\nPackage: new\nVersion: 1.1\n",
+        );
+
+        let conn = open_db(&db).unwrap();
+        let mut got: Vec<String> = versions_not_in(&conn, &packages_key, cran_key)
+            .unwrap()
+            .into_iter()
+            .collect();
+        got.sort();
+        // Only these are asked about in the API, which tells that `new` comes
+        // from CRAN.
+        assert_eq!(got, vec!["cli", "new", "uncovr"]);
+        drop(conn);
         let _ = std::fs::remove_file(&db);
     }
 

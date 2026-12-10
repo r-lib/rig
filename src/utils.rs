@@ -126,8 +126,12 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), Box<dyn Error>>
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    // The process id and a counter, so that threads of the same process
+    // that write the same file at the same time use different files.
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     let mut tmp = path.as_os_str().to_os_string();
-    tmp.push(format!(".{}.tmp", std::process::id()));
+    tmp.push(format!(".{}.{}.tmp", std::process::id(), n));
     let tmp = PathBuf::from(tmp);
     if let Err(err) = std::fs::write(&tmp, bytes) {
         let _ = std::fs::remove_file(&tmp);

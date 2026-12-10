@@ -53,6 +53,20 @@
 //! * It has no dated snapshots, so step 4 looks for a version in the
 //!   `PACKAGES` files of the transactions from its publication on, see
 //!   [`crate::repos::curated::transactions_after`].
+//!
+//! A mixed repository, `ppm-mixed-cran-extended-offline`, with a CRAN or
+//! curated CRAN source and Git or local sources, is in between, see
+//! [`OfflineSource::mixed`]. Its feed is built at `latest`, because a
+//! transaction of a mixed repository only has the packages of its Git and
+//! local sources. But like for a curated repository, the feed only has the
+//! versions of the repository: Package Manager serves a package from one
+//! source only, so the CRAN versions of a Git package are left out. Step 4
+//! first looks for a version at its snapshot from the history API of
+//! Package Manager, see [`crate::repos::mixed`], which works for CRAN, Git
+//! and local versions, then in the transactions, like for a curated
+//! repository. For the binaries see
+//! [`crate::repos::binaries::offline`]: a CRAN build is at the snapshot of
+//! its first day, any other version at its snapshot from the history API.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::error::Error;
@@ -609,7 +623,7 @@ pub fn build_offline(
     // version as the one in `src/contrib`, and that one is already in. For
     // Bioconductor, the versions from before the release. A curated
     // repository does not have these.
-    let uncurated = embedded.filter(|_| !source.curated);
+    let uncurated = embedded.filter(|_| !source.own_versions_only());
     for r in uncurated.iter().flat_map(|e| e.data.records.iter()) {
         if r.release != source.bioc_version || !seen.insert((r.package.clone(), r.version.clone()))
         {
@@ -819,7 +833,7 @@ fn fetch_subrepo(
     let archive_url = format!("{}/Meta/archive.rds", contrib);
     let archive = match fetch_file(source, &archive_url)? {
         Some(bytes) => parse_archive_rds(&bytes)?,
-        None if source.bioc_version.is_some() || source.curated => {
+        None if source.bioc_version.is_some() || source.own_versions_only() => {
             debug!("No archived packages at {}", archive_url);
             BTreeMap::new()
         }
@@ -1035,7 +1049,12 @@ pub fn resolve_pending(
         package
     );
 
-    let candidates = if source.curated {
+    // A mixed repository has the snapshots of the history API, for every
+    // version, see `crate::repos::mixed`. And like a curated repository, its
+    // transactions, which have the versions of its Git and local sources.
+    let candidates = if source.mixed {
+        mixed_candidates(conn, feed, source, package, &pending)
+    } else if source.own_versions_only() {
         curated_candidates(conn, feed, source)
     } else {
         snapshot_candidates(source, package, &pending)
@@ -1170,6 +1189,40 @@ fn curated_candidates<'a>(conn: &Connection, feed: &str, source: &OfflineSource)
     })
 }
 
+/// The candidate snapshots of the pending versions `pending` of `package` of
+/// the mixed repository `source`: the snapshot of the version from the
+/// history API, see [`crate::repos::mixed::snapshots`], then the
+/// transactions, see [`curated_candidates`].
+fn mixed_candidates<'a>(
+    conn: &Connection,
+    feed: &str,
+    source: &OfflineSource,
+    package: &str,
+    pending: &[(String, String, String)],
+) -> Candidates<'a> {
+    let repo = crate::repos::mixed::MixedRepo::new(&source.ppm_base, &source.ppm_repo);
+    let mut wanted = BTreeMap::new();
+    wanted.insert(
+        package.to_string(),
+        pending
+            .iter()
+            .map(|(v, _, _)| v.clone())
+            .collect::<Vec<_>>(),
+    );
+    let found = crate::repos::mixed::snapshots(&repo, &wanted);
+    let package = package.to_string();
+    let transactions = curated_candidates(conn, feed, source);
+    Box::new(move |version: &str, published: &str| {
+        let mut out: Vec<String> = found
+            .get(&(package.clone(), version.to_string()))
+            .map(|pin| pin.snapshot.clone())
+            .into_iter()
+            .collect();
+        out.extend(transactions(version, published));
+        out
+    })
+}
+
 /// The pending versions of the repository `subrepo` of the feed `feed` that
 /// are in `paras`.
 fn pending_in(
@@ -1288,6 +1341,7 @@ mod tests {
             ppm_repo: "cran".to_string(),
             bioc_version: None,
             curated: false,
+            mixed: false,
         }
     }
 
@@ -1297,6 +1351,7 @@ mod tests {
             ppm_repo: "bioconductor".to_string(),
             bioc_version: Some("3.22".to_string()),
             curated: false,
+            mixed: false,
         }
     }
 

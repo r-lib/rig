@@ -71,6 +71,21 @@
   `ppm-curated-cran-extended-offline` and
   `ppm-curated-bioc-extended-offline`).
 
+* A Posit Package Manager repository with one CRAN or curated CRAN source
+  and Git or local sources, e.g. CRAN and GitHub, that does not serve its
+  own package metadata, is now a mixed repository (new repository type
+  `ppm-mixed-cran-external`), instead of a plain CRAN-like repository. rig
+  reads the older versions of its CRAN packages from the external CRAN
+  metadata, leaving out the CRAN versions of the packages that come from
+  another source, and every version of its Git and local packages from the
+  Package Manager API. `rproj.lock` has every file at a snapshot of the
+  repository: a binary of a CRAN package at the snapshot of the day it was
+  built, any other file at the snapshot where its version was added. If
+  rig cannot reach the external metadata, it builds the metadata itself,
+  from the files of the repository, the package history built into rig, and
+  the same snapshots (new repository type
+  `ppm-mixed-cran-extended-offline`).
+
 * `rig ppm` has new subcommands to query a Posit Package Manager instance:
   `repos`, `snapshots`, `sources`, `transactions` and `whoami`. The new
   `rig ppm pkg` group has the commands about packages: `list`, `info`,
