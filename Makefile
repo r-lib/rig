@@ -63,7 +63,7 @@ endif
 gsudo.exe:
 	mkdir -p gsudo
 	curl -L https://github.com/gerardog/gsudo/releases/download/v2.6.1/gsudo.portable.zip -o gsudo/gsudo.zip
-	cd gsudo && unzip -o gsudo.zip
+	cd gsudo && 7z x -y gsudo.zip
 	cp gsudo/$(GSUDO_ARCH)/gsudo.exe .
 
 # -------------------------------------------------------------------------
