@@ -41,6 +41,17 @@ pub const REPO_TYPES: [&str; 18] = [
     "cran-like",
 ];
 
+/// `--type` values for `rig repos add`. The Posit Package Manager types are
+/// accepted, but hidden from `--help`, as they are only interesting for
+/// users of a private Package Manager instance.
+fn repo_type_values() -> clap::builder::PossibleValuesParser {
+    clap::builder::PossibleValuesParser::new(
+        REPO_TYPES
+            .iter()
+            .map(|t| clap::builder::PossibleValue::new(*t).hide(t.starts_with("ppm"))),
+    )
+}
+
 fn pak_version_values() -> clap::builder::PossibleValuesParser {
     clap::builder::PossibleValuesParser::new([
         clap::builder::PossibleValue::new("stable"),
@@ -3931,7 +3942,7 @@ pub fn rig_app() -> Command {
                         .help("Type of the repository, detected if not given")
                         .long("type")
                         .num_args(1)
-                        .value_parser(REPO_TYPES)
+                        .value_parser(repo_type_values())
                         .required(false),
                 )
                 .arg(

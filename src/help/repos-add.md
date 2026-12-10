@@ -30,12 +30,10 @@ the full history of CRAN, so older versions are available, too, and
 downloads source packages from the mirror first. `--no-extend` turns this
 off, and rig only reads the `PACKAGES` files of the mirror. Use `--type` to
 give the type yourself, e.g. if rig cannot reach the server now. The types
-are `cran`, `ppm-cran`, `ppm-cran-extended-offline`, `ppm-bioc`,
-`ppm-bioc-extended-offline`, `ppm-curated-cran-external`,
-`ppm-curated-bioc-external`, `ppm-curated-cran-extended-offline`,
-`ppm-curated-bioc-extended-offline`, `ppm-other`, `ppm-git`, `ppm-local`,
-`ppm-snapshot`, `ppm`, `bioc`, `extended`, `r-universe` and `cran-like`. See
-["Repositories" in `rig proj lock --help`](proj.qmd#repositories) for what each type means.
+are `cran`, `bioc`, `extended`, `r-universe` and `cran-like`. See ["Repositories" in
+`rig proj lock --help`](proj.qmd#repositories) for what each type means. Repositories of Posit
+Package Manager have their own types, they all start with `ppm`, see ["Posit
+Package Manager repositories" in `rig proj lock --help`](proj.qmd#posit-package-manager-repositories).
 
 If the repository needs a username and a password, put the username into
 the URL, e.g. `https://alice@cran.acme.com/cran`, but not the password: rig
