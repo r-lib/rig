@@ -17,6 +17,14 @@
   for a package library, inside or outside a project. `--exclude-newer`
   limits the upgrades to versions published before a given date.
 
+* rig now looks up known package vulnerabilities from the Posit Package
+  Manager API, for every Package Manager repository type, and from the
+  public instance for CRAN and Bioconductor mirrors. So `rig audit`, `rig
+  proj lock` and `rig pkg install` also report vulnerabilities in
+  repositories without extended metadata, e.g. a Package Manager snapshot.
+  Set `RIG_VULNS=false` or the `vulns` config entry to `false` to turn it
+  off.
+
 * rig now reads a package repository according to its type (CRAN mirror,
   Posit Package Manager, Bioconductor, r-universe, etc.), detected from the
   server or set with `type` in `rproj.toml` or `rig repos add --type`. For

@@ -526,6 +526,7 @@ fn snapshot_repo(repo: &CranlikeRepo, ppm: &PpmRepoRef, tran: i64) -> CranlikeRe
         url: snapshot_url(ppm, tran),
         protocol: CranlikeProtocol::Cran,
         ppm: None,
+        vulns: None,
     }
 }
 

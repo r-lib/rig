@@ -49,6 +49,7 @@ pub mod feed;
 pub mod format_version;
 pub mod offline;
 pub mod policy;
+pub mod vulns;
 pub use cranlike_metadata::DbSourcePackageLoader;
 pub mod binaries;
 mod setup;

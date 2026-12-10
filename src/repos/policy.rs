@@ -16,6 +16,9 @@
 //!   is still served, but clients should not pick it for a new solve.
 //! * `YankedReason`: why the version was yanked, for people.
 //!
+//! The loader of the solver also adds the vulnerabilities from the Package
+//! Manager API, see [`crate::repos::vulns`].
+//!
 //! A repository blocks a version by refusing to serve it, so rig never picks
 //! a blocked version. A vulnerable version is not blocked, but rig warns
 //! about it, and `rig audit` reports it. rig records yanks, but does not act

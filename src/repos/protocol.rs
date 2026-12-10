@@ -24,6 +24,7 @@
 
 use super::detect::{DetectedRepo, RepoType};
 use super::feed::{CranlikeRepo, CuratedRepo, MetadataFeed, RepoId};
+use super::vulns::VulnSource;
 
 /// The repositories of a Bioconductor release, below `packages/<version>`,
 /// with the names R gives them in its `repositories` file.
@@ -43,7 +44,84 @@ pub const BIOC_SUBREPOS: [(&str, &str); 5] = [
 /// `extend = false` turns off the extended metadata, and `bioc_version` is the
 /// Bioconductor version of the target, if any. Without the extended metadata,
 /// a Bioconductor root has R's repositories, `BioCsoft`, `BioCann`, etc.
+///
+/// Each repository also has the PPM repository to look up the known
+/// vulnerabilities of its packages from, see [`vuln_source`].
 pub fn repos_for(
+    name: &str,
+    repo: &DetectedRepo,
+    extend: bool,
+    bioc_version: Option<&str>,
+) -> Vec<super::feed::PkgRepo> {
+    let out = repos_for_type(name, repo, extend, bioc_version);
+    // The repositories of a PPM root have their own sources already.
+    if repo.repo_type == RepoType::Ppm {
+        return out;
+    }
+    out.into_iter()
+        .map(|r| {
+            let src = vuln_source(repo, &r, bioc_version);
+            r.with_vulns(src)
+        })
+        .collect()
+}
+
+/// The PPM repository to look up the known vulnerabilities of the packages
+/// of `pkg_repo` from, one of the repositories of `repo`, see
+/// [`crate::repos::vulns`].
+///
+/// * A repository of a PPM instance uses its own PPM repository, except
+///   for Git and local repositories, which do not support vulnerabilities.
+/// * A CRAN mirror, P3M's CRAN feed, or an extended CRAN feed uses the
+///   public P3M instance's `cran` repository, a Bioconductor mirror or
+///   feed its `bioconductor` repository.
+/// * Other repositories, e.g. r-universe, have none.
+fn vuln_source(
+    repo: &DetectedRepo,
+    pkg_repo: &super::feed::PkgRepo,
+    bioc_version: Option<&str>,
+) -> Option<VulnSource> {
+    let bioc = match pkg_repo.repo_id() {
+        RepoId::Bioc(v) => Some(v),
+        _ => repo
+            .bioc_version
+            .clone()
+            .or_else(|| bioc_version.map(|v| v.to_string())),
+    };
+    match repo.repo_type {
+        RepoType::PpmCran
+        | RepoType::PpmCranExtendedOffline
+        | RepoType::PpmCuratedCranExternal
+        | RepoType::PpmCuratedCranExtendedOffline
+        | RepoType::PpmOther
+        | RepoType::PpmSnapshot => {
+            let (base, name) = (repo.ppm_base.as_ref()?, repo.ppm_repo.as_ref()?);
+            Some(VulnSource::new(base, name, None))
+        }
+        RepoType::PpmBioc
+        | RepoType::PpmBiocExtendedOffline
+        | RepoType::PpmCuratedBiocExternal
+        | RepoType::PpmCuratedBiocExtendedOffline => {
+            let (base, name) = (repo.ppm_base.as_ref()?, repo.ppm_repo.as_ref()?);
+            Some(VulnSource::new(base, name, Some(bioc.as_deref()?)))
+        }
+        RepoType::Cran => Some(VulnSource::public_cran()),
+        RepoType::Bioc => Some(VulnSource::public_bioc(bioc.as_deref()?)),
+        RepoType::Extended => match pkg_repo.repo_id() {
+            RepoId::Cran => Some(VulnSource::public_cran()),
+            RepoId::Bioc(v) => Some(VulnSource::public_bioc(&v)),
+            RepoId::Cranlike { .. } => None,
+        },
+        RepoType::PpmGit
+        | RepoType::PpmLocal
+        | RepoType::Ppm
+        | RepoType::RUniverse
+        | RepoType::CranLike => None,
+    }
+}
+
+/// [`repos_for`], without the sources of the vulnerabilities.
+fn repos_for_type(
     name: &str,
     repo: &DetectedRepo,
     extend: bool,
@@ -833,5 +911,97 @@ mod tests {
             panic!("not a feed: {:?}", repos[0]);
         };
         assert_eq!(all.name.as_deref(), Some("p3m/all"));
+
+        // Each repository of the root asks its own PPM repository about
+        // vulnerabilities.
+        let keys: Vec<Option<String>> = repos.iter().map(|r| r.vulns().map(|s| s.key())).collect();
+        assert_eq!(
+            keys,
+            vec![
+                Some("https://p3m.dev/__api__/repos/all/vulns".to_string()),
+                Some(
+                    "https://p3m.dev/__api__/repos/bioconductor/vulns?bioc_version=3.22"
+                        .to_string()
+                ),
+                Some("https://p3m.dev/__api__/repos/cran/vulns".to_string()),
+                Some("https://p3m.dev/__api__/repos/internal/vulns".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_vuln_sources() {
+        let key = |repos: Vec<PkgRepo>| -> Vec<Option<String>> {
+            repos.iter().map(|r| r.vulns().map(|s| s.key())).collect()
+        };
+        let public_cran = Some("https://p3m.dev/__api__/repos/cran/vulns".to_string());
+
+        // A CRAN mirror uses the public P3M instance, with or without the
+        // extended metadata.
+        let d = detected("https://cran.acme.com", RepoType::Cran);
+        assert_eq!(
+            key(repos_for("acme", &d, true, None)),
+            vec![public_cran.clone()]
+        );
+        assert_eq!(
+            key(repos_for("acme", &d, false, None)),
+            vec![public_cran.clone()]
+        );
+
+        // A private PPM repository uses its own repository, also for a
+        // snapshot and for other repositories.
+        for rtype in [
+            RepoType::PpmCran,
+            RepoType::PpmCranExtendedOffline,
+            RepoType::PpmCuratedCranExternal,
+            RepoType::PpmOther,
+            RepoType::PpmSnapshot,
+        ] {
+            let mut d = detected("https://ppm.acme.com/cran/2026-01-01", rtype);
+            d.ppm_base = Some("https://ppm.acme.com".to_string());
+            d.ppm_repo = Some("cran".to_string());
+            d.snapshot = Some("2026-01-01".to_string());
+            assert_eq!(
+                key(repos_for("acme", &d, true, None)),
+                vec![Some(
+                    "https://ppm.acme.com/__api__/repos/cran/vulns".to_string()
+                )],
+                "{:?}",
+                rtype
+            );
+        }
+
+        // A PPM Bioconductor repository needs the Bioconductor release.
+        let mut d = detected("https://ppm.acme.com/bioc/latest", RepoType::PpmBioc);
+        d.ppm_base = Some("https://ppm.acme.com".to_string());
+        d.ppm_repo = Some("bioc".to_string());
+        assert_eq!(
+            key(repos_for("bioc", &d, true, Some("3.22"))),
+            vec![Some(
+                "https://ppm.acme.com/__api__/repos/bioc/vulns?bioc_version=3.22".to_string()
+            )]
+        );
+
+        // A Bioconductor mirror uses the public P3M instance.
+        let d = detected("https://bioconductor.org", RepoType::Bioc);
+        let bioc = key(repos_for("bioc", &d, false, Some("3.22")));
+        assert_eq!(bioc.len(), BIOC_SUBREPOS.len());
+        assert!(bioc.iter().all(|k| k.as_deref()
+            == Some("https://p3m.dev/__api__/repos/bioconductor/vulns?bioc_version=3.22")));
+
+        // Git and local PPM repositories and r-universe have none.
+        let mut d = detected("https://ppm.acme.com/git/latest", RepoType::PpmGit);
+        d.ppm_base = Some("https://ppm.acme.com".to_string());
+        d.ppm_repo = Some("git".to_string());
+        d.snapshot = Some("latest".to_string());
+        assert_eq!(key(repos_for("git", &d, true, None)), vec![None]);
+        let d = detected("https://r-lib.r-universe.dev", RepoType::RUniverse);
+        assert_eq!(key(repos_for("rlib", &d, true, None)), vec![None]);
+
+        // A default feed, not from `repos_for`, uses the public instance.
+        assert_eq!(
+            key(vec![PkgRepo::Extended(MetadataFeed::cran())]),
+            vec![public_cran]
+        );
     }
 }

@@ -7,9 +7,10 @@
 //! `--r-version`.
 //!
 //! The data comes from the extended metadata of the repositories, see
-//! [`crate::repos::policy`]. Only a repository's own metadata has it, e.g.
-//! that of a Posit Package Manager instance, so with the default P3M
-//! metadata there is nothing to find.
+//! [`crate::repos::policy`], e.g. P3M's CRAN feed or the own metadata of a
+//! Posit Package Manager repository, and from the vulnerabilities API of
+//! Package Manager, see [`crate::repos::vulns`]. Blocked versions only come
+//! from a repository's own metadata.
 //!
 //! `--fix` upgrades every affected package to the nearest newer version that
 //! is not blocked and has no known vulnerabilities: in a project with
