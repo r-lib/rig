@@ -9,8 +9,9 @@
 //! The data comes from the extended metadata of the repositories, see
 //! [`crate::repos::policy`], e.g. P3M's CRAN feed or the own metadata of a
 //! Posit Package Manager repository, and from the vulnerabilities API of
-//! Package Manager, see [`crate::repos::vulns`]. Blocked versions only come
-//! from a repository's own metadata.
+//! Package Manager, see [`crate::repos::vulns`]. Blocked versions come from
+//! a repository's own metadata, and from the package history API of a
+//! private Package Manager instance, see [`crate::repos::blocks`].
 //!
 //! `--fix` upgrades every affected package to the nearest newer version that
 //! is not blocked and has no known vulnerabilities: in a project with
@@ -448,6 +449,20 @@ fn library_subjects(
 /// Check every subject of `scope`.
 fn run_audit(scope: &Scope) -> Result<Report, Box<dyn Error>> {
     OUTPUT.status("Checking packages against the repositories");
+    // The blocked versions of private Package Manager repositories are
+    // looked up per package, see `crate::repos::blocks`.
+    for (idx, repos) in scope.repos.iter().enumerate() {
+        let mut packages: Vec<String> = scope
+            .subjects
+            .iter()
+            .filter(|s| s.repos == idx)
+            .map(|s| s.package.clone())
+            .filter(|p| p != "R" && !BASE_PKGS.contains(&p.as_str()))
+            .collect();
+        packages.sort();
+        packages.dedup();
+        crate::repos::blocks::prefetch(repos, &packages);
+    }
     let loaders: Vec<DbSourcePackageLoader> = scope
         .repos
         .iter()

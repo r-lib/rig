@@ -17,7 +17,8 @@
 //! * `YankedReason`: why the version was yanked, for people.
 //!
 //! The loader of the solver also adds the vulnerabilities from the Package
-//! Manager API, see [`crate::repos::vulns`].
+//! Manager API, see [`crate::repos::vulns`], and the versions that a private
+//! Package Manager instance blocks, see [`crate::repos::blocks`].
 //!
 //! A repository blocks a version by refusing to serve it, so rig never picks
 //! a blocked version. A vulnerable version is not blocked, but rig warns

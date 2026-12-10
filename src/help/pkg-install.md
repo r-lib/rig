@@ -47,7 +47,9 @@ A CRAN repository of Posit Package Manager may serve its own full package
 history. Then rig reads that instead of <https://ppm.r-pkg.org/v1>. It also
 says which versions the repository blocks, and their known vulnerabilities.
 rig never installs a blocked version, and it warns about a version with
-known vulnerabilities. See [`rig audit`](audit.qmd).
+known vulnerabilities. See [`rig audit`](audit.qmd). For the other repositories of a
+Package Manager instance of your own, rig asks the instance which versions
+it blocks, see [`rig proj lock`](proj.qmd#rig-proj-lock).
 
 For a package of an r-universe, rig also looks up the git commit it was
 built from. If r-universe replaced the package file since rig read its

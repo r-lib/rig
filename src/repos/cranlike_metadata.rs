@@ -24,6 +24,7 @@ use crate::download::{
 };
 use crate::output::{Context, OUTPUT};
 use crate::rds::*;
+use crate::repos::blocks;
 use crate::repos::curated::CuratedSet;
 use crate::repos::feed::{
     resolve_download_url, CranlikeProtocol, CranlikeRepo, MetadataFeed, OfflineSource, PkgRepo,
@@ -718,7 +719,18 @@ pub struct DbSourcePackageLoader {
     /// The known vulnerabilities of each package and source looked up so
     /// far.
     vulns: RefCell<HashMap<(String, String), VulnList>>,
+    /// For each repository in [`DbSourcePackageLoader::repos`], the
+    /// database key of the source of its blocked versions, see
+    /// [`crate::repos::blocks`]. `None` if it has none, e.g. a repository of
+    /// the public P3M instance, or if rig does not look them up.
+    block_keys: Vec<Option<String>>,
+    /// The blocked versions of each package and source looked up so far.
+    blocks: RefCell<HashMap<(String, String), BlockList>>,
 }
+
+/// The blocked versions of a package in a source, with their policies, see
+/// [`DbSourcePackageLoader::blocks`].
+type BlockList = Arc<HashMap<String, VersionPolicy>>;
 
 /// The known vulnerabilities of a package in a source, see
 /// [`DbSourcePackageLoader::vulns`].
@@ -762,6 +774,10 @@ impl DbSourcePackageLoader {
                 PkgRepo::Cranlike(_) => None,
             })
             .collect();
+        let block_keys = block_keys(&repos)?;
+        if block_keys.iter().any(|k| k.is_some()) {
+            blocks::ensure_schema(&conn)?;
+        }
         Ok(DbSourcePackageLoader {
             conn,
             repo_ids,
@@ -776,6 +792,8 @@ impl DbSourcePackageLoader {
             curated,
             vuln_keys: vuln_keys(&repos)?,
             vulns: RefCell::new(HashMap::new()),
+            block_keys,
+            blocks: RefCell::new(HashMap::new()),
         })
     }
 
@@ -806,7 +824,38 @@ impl DbSourcePackageLoader {
             curated: vec![None; keys.len()],
             vuln_keys: vec![None; keys.len()],
             vulns: RefCell::new(HashMap::new()),
+            block_keys: vec![None; keys.len()],
+            blocks: RefCell::new(HashMap::new()),
         }
+    }
+
+    /// Add the blocked versions of the source `key` to the policies of the
+    /// package versions of the repository at position `idx`, see
+    /// [`crate::repos::blocks`].
+    #[cfg(test)]
+    fn with_block_key(mut self, idx: usize, key: String) -> Self {
+        self.block_keys[idx] = Some(key);
+        self
+    }
+
+    /// The blocked versions of `package` in the repository at position
+    /// `idx`, from the PPM API, see [`crate::repos::blocks`]. A database
+    /// error is only logged: then there are none.
+    fn blocks_of(&self, idx: usize, package: &str) -> BlockList {
+        let Some(key) = self.block_keys.get(idx).and_then(|k| k.as_ref()) else {
+            return Arc::new(HashMap::new());
+        };
+        let cache_key = (package.to_string(), key.clone());
+        if let Some(b) = self.blocks.borrow().get(&cache_key) {
+            return b.clone();
+        }
+        let found = blocks::cached_blocks(&self.conn, key, package).unwrap_or_else(|e| {
+            debug!("Cannot read the blocked versions of {}: {}", package, e);
+            vec![]
+        });
+        let found: BlockList = Arc::new(found.into_iter().collect());
+        self.blocks.borrow_mut().insert(cache_key, found.clone());
+        found
     }
 
     /// Add the known vulnerabilities of the source `key` to the policies
@@ -840,9 +889,9 @@ impl DbSourcePackageLoader {
     }
 
     /// `policy`, the policy of `package` `version` in the repository at
-    /// position `idx`, with the known vulnerabilities of that repository
-    /// from the PPM API.
-    fn add_vulns(
+    /// position `idx`, with the known vulnerabilities and the blocks of that
+    /// repository from the PPM API.
+    fn add_api_policy(
         &self,
         idx: usize,
         package: &str,
@@ -850,7 +899,18 @@ impl DbSourcePackageLoader {
         policy: Option<VersionPolicy>,
     ) -> Option<VersionPolicy> {
         let vulns = self.vulns_of(idx, package);
-        vulns::with_vulns(policy, &vulns, version)
+        let policy = vulns::with_vulns(policy, &vulns, version);
+        let blocks = self.blocks_of(idx, package);
+        if blocks.is_empty() {
+            return policy;
+        }
+        let block = blocks.get(&version.to_string()).or_else(|| {
+            blocks
+                .iter()
+                .find(|(v, _)| RPackageVersion::from_str(v).is_ok_and(|v| &v == version))
+                .map(|(_, p)| p)
+        });
+        blocks::with_block(policy, block)
     }
 
     /// Only serve the curated versions `set` from the repository at
@@ -938,6 +998,17 @@ fn vuln_keys(repos: &[PkgRepo]) -> Result<Vec<Option<String>>, Box<dyn Error>> {
     Ok(repos
         .iter()
         .map(|r| r.vulns().filter(|_| enabled).map(|s| s.key()))
+        .collect())
+}
+
+/// For each of `repos`, the database key of the source of its blocked
+/// versions, all `None` if rig does not look them up, see
+/// [`crate::repos::blocks`].
+fn block_keys(repos: &[PkgRepo]) -> Result<Vec<Option<String>>, Box<dyn Error>> {
+    let enabled = blocks::enabled()?;
+    Ok(repos
+        .iter()
+        .map(|r| r.blocks().filter(|_| enabled).map(|s| s.key()))
         .collect())
 }
 
@@ -1141,7 +1212,7 @@ impl PackageVersionLoader for DbSourcePackageLoader {
             }
             let policy = policy.and_then(|p| serde_json::from_str::<VersionPolicy>(&p).ok());
             let policy = match RPackageVersion::from_str(&ver) {
-                Ok(v) => self.add_vulns(rank, package, &v, policy),
+                Ok(v) => self.add_api_policy(rank, package, &v, policy),
                 Err(_) => policy,
             };
             if let Some(p) = policy.as_ref().filter(|p| p.is_blocked()) {
@@ -1271,13 +1342,24 @@ impl DbSourcePackageLoader {
                 row.get::<_, String>(3)?,
             ))
         })?;
-        // The packages with known vulnerabilities from the PPM API: all
-        // their versions are checked below, with the merged policies.
+        // The packages with known vulnerabilities or blocked versions from
+        // the PPM API: all their versions are checked below, with the merged
+        // policies.
         let keys: Vec<String> = self.vuln_keys.iter().flatten().cloned().collect();
-        let vuln_pkgs = vulns::cached_packages(&self.conn, &keys).unwrap_or_else(|e| {
+        let mut vuln_pkgs = vulns::cached_packages(&self.conn, &keys).unwrap_or_else(|e| {
             debug!("Cannot read the vulnerabilities: {}", e);
             vec![]
         });
+        let keys: Vec<String> = self.block_keys.iter().flatten().cloned().collect();
+        if !keys.is_empty() {
+            let blocked = blocks::cached_packages(&self.conn, &keys).unwrap_or_else(|e| {
+                debug!("Cannot read the blocked versions: {}", e);
+                vec![]
+            });
+            vuln_pkgs.extend(blocked);
+            vuln_pkgs.sort();
+            vuln_pkgs.dedup();
+        }
         let mut out = vec![];
         for row in rows {
             let (name, version, repo_id, policy) = row?;
@@ -1332,7 +1414,7 @@ impl DbSourcePackageLoader {
                 continue;
             };
             let policy = policy.and_then(|p| serde_json::from_str(&p).ok());
-            let policy = self.add_vulns(idx, package, &version, policy);
+            let policy = self.add_api_policy(idx, package, &version, policy);
             out.push(AuditVersion {
                 version,
                 sha256sum,
@@ -3514,6 +3596,114 @@ Version: 1.8.5
                 ("jsonlite".to_string(), "1.8.6".to_string()),
                 ("jsonlite".to_string(), "1.8.7".to_string()),
                 ("png".to_string(), "0.1-8".to_string()),
+            ]
+        );
+        let _ = std::fs::remove_file(&db);
+    }
+
+    #[test]
+    fn loader_hides_versions_blocked_by_the_ppm_api() {
+        let url = "https://ppm.example.com/cran/ALLPACKAGES.zst";
+        let mut db = std::env::temp_dir();
+        db.push(format!("rig-test-api-blocks-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&db);
+        ensure_db_schema(&db).unwrap();
+        store_feed(
+            &db,
+            url,
+            "\
+Package: cli
+Version: 2.5.0
+
+Package: cli
+Version: 3.0.0
+
+Package: cli
+Version: 3.0.1
+
+Package: qgraph
+Version: 1.10.1
+",
+        );
+        // A Git repository with a package of the same name, and the same
+        // version, without blocks of its own.
+        let git = "https://ppm.example.com/git/latest/src/contrib";
+        store_feed(
+            &db,
+            git,
+            "\
+Package: cli
+Version: 2.5.0
+",
+        );
+        let conn = open_db(&db).unwrap();
+        blocks::ensure_schema(&conn).unwrap();
+        let src = blocks::BlockSource::new("https://ppm.example.com", "cran", None);
+        let block = |pkg: &str, ver: &str, rule: &str| {
+            let policy = VersionPolicy {
+                blocked: Some(blocks::BLOCKLIST_KIND.to_string()),
+                blocked_rule: Some(rule.to_string()),
+                blocked_reason: Some(format!("Block {}", pkg)),
+                ..VersionPolicy::default()
+            };
+            conn.execute(
+                "INSERT INTO blocks (source, package, version, policy) VALUES (?1, ?2, ?3, ?4)",
+                params![src.key(), pkg, ver, serde_json::to_string(&policy).unwrap()],
+            )
+            .unwrap();
+        };
+        block("cli", "2.5.0", "2");
+        block("cli", "3.0.0", "2");
+        block("qgraph", "1.10.1", "1");
+
+        let git_repo = RepoId::Cranlike {
+            name: "git".to_string(),
+            url: "https://ppm.example.com/git/latest".to_string(),
+        };
+        let loader =
+            DbSourcePackageLoader::from_conn(conn, &[(url, RepoId::Cran), (git, git_repo)])
+                .with_block_key(0, src.key());
+
+        // The blocked versions are hidden, the version of the Git
+        // repository is not.
+        let mut versions: Vec<String> = loader
+            .load_versions("cli")
+            .unwrap()
+            .iter()
+            .map(|p| p.version.to_string())
+            .collect();
+        versions.sort();
+        assert_eq!(versions, vec!["2.5.0".to_string(), "3.0.1".to_string()]);
+        assert!(loader.load_versions("qgraph").unwrap().is_empty());
+        let hidden = loader.blocked_hidden("qgraph");
+        assert_eq!(hidden.len(), 1);
+        assert_eq!(hidden[0].1, "blocklist rule 1: Block qgraph");
+
+        // `rig audit` sees them.
+        let audit: Vec<(String, bool)> = loader
+            .audit_versions("cli")
+            .unwrap()
+            .into_iter()
+            .map(|v| {
+                let blocked = v.policy.is_some_and(|p| p.is_blocked());
+                (v.version.to_string(), blocked)
+            })
+            .collect();
+        assert!(audit.contains(&("3.0.0".to_string(), true)));
+        assert!(audit.contains(&("3.0.1".to_string(), false)));
+        let mut summary: Vec<(String, String)> = loader
+            .policy_versions()
+            .unwrap()
+            .into_iter()
+            .map(|p| (p.package, p.version))
+            .collect();
+        summary.sort();
+        assert_eq!(
+            summary,
+            vec![
+                ("cli".to_string(), "2.5.0".to_string()),
+                ("cli".to_string(), "3.0.0".to_string()),
+                ("qgraph".to_string(), "1.10.1".to_string()),
             ]
         );
         let _ = std::fs::remove_file(&db);

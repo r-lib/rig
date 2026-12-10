@@ -527,6 +527,7 @@ fn snapshot_repo(repo: &CranlikeRepo, ppm: &PpmRepoRef, tran: i64) -> CranlikeRe
         protocol: CranlikeProtocol::Cran,
         ppm: None,
         vulns: None,
+        blocks: None,
     }
 }
 

@@ -41,8 +41,12 @@ Known vulnerabilities come from two places:
   this data at most once a day. Set the `vulns` [config](config.qmd) entry or `RIG_VULNS` to
   `false` to turn it off.
 
-Blocked versions only come from the own extended metadata of a Package
-Manager CRAN repository.
+Blocked versions come from the own extended metadata of a Package Manager
+CRAN repository, and, for the other repositories of a Package Manager
+instance of your own, from the package history API of the instance. rig
+asks about each package, and keeps the answers for a day. The public
+instance, <https://p3m.dev>, blocks nothing. Set the `ppm-blocks` [config](config.qmd) entry
+or `RIG_PPM_BLOCKS` to `false` to turn it off.
 
 Independently of `rig audit`, rig never picks a package version blocked by
 the repository when it installs or locks packages, and it warns if it picks

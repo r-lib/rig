@@ -25,6 +25,13 @@
   Set `RIG_VULNS=false` or the `vulns` config entry to `false` to turn it
   off.
 
+* rig now asks a private Posit Package Manager instance which package
+  versions it blocks, for every repository type, also without the
+  repository's own extended metadata. `rig proj lock` and `rig pkg install`
+  solve again without the blocked versions, instead of failing to download
+  them, and `rig audit` reports them. Set `RIG_PPM_BLOCKS=false` or the
+  `ppm-blocks` config entry to `false` to turn it off.
+
 * rig now reads a package repository according to its type (CRAN mirror,
   Posit Package Manager, Bioconductor, r-universe, etc.), detected from the
   server or set with `type` in `rproj.toml` or `rig repos add --type`. For

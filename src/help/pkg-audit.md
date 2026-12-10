@@ -23,9 +23,8 @@ project's lock file and library, use [`rig audit`](audit.qmd).
 Packages installed from GitHub, git, a URL or a local directory are not in
 any repository, so they are not checked. Known vulnerabilities come from
 the CRAN package history at <https://ppm.r-pkg.org/v1> and from the
-vulnerabilities API of Posit Package Manager. A CRAN repository of Posit
-Package Manager that serves its own extended metadata may also report
-blocked versions, see [`rig audit`](audit.qmd#where-the-data-comes-from).
+vulnerabilities API of Posit Package Manager. A Posit Package Manager
+instance of your own also reports blocked versions, see [`rig audit`](audit.qmd#where-the-data-comes-from).
 
 `rig pkg audit` does not check whether the packages work together, use [`rig
 pkg doctor`](#rig-pkg-doctor) for that.

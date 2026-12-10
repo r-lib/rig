@@ -518,8 +518,7 @@ instead. The types are:
   packages rig works out which builds Posit Package Manager has for each
   version, and the `LinkingTo` versions each build was compiled with, and
   asks the repository whether it has them. It keeps the answers, so this is
-  slower only the first time. This repository has no known vulnerabilities
-  or blocked versions.
+  slower only the first time.
 * A Bioconductor repository of Posit Package Manager, when rig cannot
   reach <https://ppm-bioc.r-pkg.org/v1> (`ppm-bioc-extended-offline`). This
   works the same way, for the Bioconductor release of the R version: rig
@@ -560,3 +559,13 @@ instead. The types are:
 * A Posit Package Manager snapshot (`ppm-snapshot`), or another Posit Package
   Manager repository (`ppm-other`). rig only sees the package versions in the
   `PACKAGES` files, usually the current version of each package.
+
+A Posit Package Manager instance of your own may block package versions,
+e.g. by name, license, age or known vulnerability. Its `PACKAGES` files still
+list them, but it refuses to serve their files. So rig asks the instance
+about the packages it picks, and solves again without the blocked versions,
+for every repository type of the instance, except a CRAN repository that
+serves its own package history, which already says which versions it
+blocks. rig keeps the answers for a day. The public instance, `p3m.dev`,
+blocks nothing. Set the `ppm-blocks` [config](config.qmd) entry or `RIG_PPM_BLOCKS` to `false`
+to turn this off.

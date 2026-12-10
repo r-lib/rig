@@ -268,6 +268,7 @@ impl ProjRepos {
                     protocol: c.protocol,
                     ppm: c.ppm.clone(),
                     vulns: c.vulns.clone(),
+                    blocks: c.blocks.clone(),
                     ..CranlikeRepo::new(&format!("{}-{}", repo.name, c.name), &c.url)
                 }),
                 r => r,
