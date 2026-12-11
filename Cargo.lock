@@ -2686,7 +2686,6 @@ dependencies = [
  "directories",
  "duct",
  "env_filter",
- "filetime",
  "flate2",
  "fs4",
  "futures",

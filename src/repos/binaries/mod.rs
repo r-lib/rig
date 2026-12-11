@@ -495,7 +495,7 @@ fn store_index(
 /// from now instead of from when it was downloaded.
 fn restart_ttl(feed: &MetadataFeed, package: &str) {
     if let Ok(etag_path) = etag_file_in(feed, package) {
-        let _ = filetime::set_file_mtime(&etag_path, filetime::FileTime::now());
+        let _ = crate::utils::set_file_mtime(&etag_path, SystemTime::now());
     }
 }
 
@@ -1936,9 +1936,9 @@ mod tests {
 
         // What the 304 path does, and what a marker older than the TTL means.
         let long_ago = SystemTime::now() - DEFAULT_TTL * 2;
-        filetime::set_file_mtime(&path, filetime::FileTime::from_system_time(long_ago)).unwrap();
+        crate::utils::set_file_mtime(&path, long_ago).unwrap();
         assert!(file_age(&path).unwrap() > DEFAULT_TTL);
-        filetime::set_file_mtime(&path, filetime::FileTime::now()).unwrap();
+        crate::utils::set_file_mtime(&path, SystemTime::now()).unwrap();
         assert!(file_age(&path).unwrap() < DEFAULT_TTL);
     }
 

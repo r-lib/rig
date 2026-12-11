@@ -12,7 +12,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 use std::time::SystemTime;
 
-use filetime::FileTime;
 use log::debug;
 use reqwest::StatusCode;
 
@@ -534,7 +533,7 @@ async fn download_if_newer_quiet(
 
     match resp.status() {
         StatusCode::NOT_MODIFIED => {
-            filetime::set_file_mtime(local_path, FileTime::now())?;
+            crate::utils::set_file_mtime(local_path, SystemTime::now())?;
             Ok((false, None))
         }
 
@@ -1075,7 +1074,7 @@ async fn download_optional_if_newer(
 
     match resp.status() {
         StatusCode::NOT_MODIFIED => {
-            filetime::set_file_mtime(local_path, FileTime::now())?;
+            crate::utils::set_file_mtime(local_path, SystemTime::now())?;
             Ok(Some((false, None)))
         }
 

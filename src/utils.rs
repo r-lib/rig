@@ -16,6 +16,15 @@ use std::error::Error;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::rversion::*;
 
+/// Set the modification time of a file. (`std::fs::set_times()` would do
+/// this without opening the file, but it needs Rust 1.99.)
+pub fn set_file_mtime<P: AsRef<Path>>(path: P, time: std::time::SystemTime) -> std::io::Result<()> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)?
+        .set_modified(time)
+}
+
 pub fn os(x: &str) -> OsString {
     let mut ostr = OsString::new();
     ostr.push(x);
