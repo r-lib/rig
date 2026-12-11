@@ -52,7 +52,15 @@
 
 * `rproj.lock` improvements:
   - standardized platform names;
-  - rig still reads older versions of the file, but writes the new version.
+  - rig still reads older versions of the file, but writes the new version;
+  - it is now possible to override the `cran` and `bioc` repositories.
+
+* `rig pkg sync --with-repos <name>=<URL>` and
+  `rig proj sync --frozen --with-repos <name>=<URL>` install a lock file
+  as it is, but download the packages of a repository from another
+  server (#515). The new server must serve the same kind of packages,
+  e.g. `cran` can be a CRAN mirror or a CRAN repository of Package
+  Manager, but not a Bioconductor or r-universe repository.
 
 * R sessions in synced rig projects now read `.Renviron.rig` after
   `~/.Renviron`. Put secrets that must not be committed into this file

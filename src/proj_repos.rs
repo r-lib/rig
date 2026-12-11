@@ -14,6 +14,7 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 
+use crate::lock_repos::{check_override, RepoKind};
 use crate::repos::detect::{describe, DetectedRepo, RepoType};
 use crate::repos::feed::{BiocSetting, CranlikeRepo, MetadataFeed, PkgRepo, RepoFilter, RepoId};
 use crate::repos::interpret_repos_args::{PkgReposArgs, ReposSetupArgs};
@@ -188,15 +189,19 @@ impl ProjRepos {
     /// of a private Package Manager instance `instance`, see
     /// [`crate::repos::instance::project_repositories`]. The built-in `cran`
     /// and `bioc` entries are the instance's, also if `repos` lists them,
-    /// e.g. to turn one off. The instance's repositories that `repos` does
-    /// not list come after the ones of `repos`, in the order of `instance`.
+    /// e.g. to turn one off, unless `repos` gives them a `url`. The
+    /// instance's repositories that `repos` does not list come after the
+    /// ones of `repos`, in the order of `instance`.
     pub fn with_instance(
         repos: &[Repository],
         pins: BTreeMap<String, String>,
         instance: &[Repository],
     ) -> ProjRepos {
         let mut entries = repos.to_vec();
-        for entry in entries.iter_mut().filter(|e| e.is_builtin()) {
+        for entry in entries
+            .iter_mut()
+            .filter(|e| e.is_builtin() && e.url.is_none())
+        {
             if let Some(i) = instance
                 .iter()
                 .find(|i| i.name.eq_ignore_ascii_case(&entry.name))
@@ -422,8 +427,9 @@ impl ProjRepos {
     /// [`ProjRepos::repos_of`].
     fn own_repos_of(&self, repo: &Repository, bioc_version: Option<&str>) -> Vec<PkgRepo> {
         let extend = repo.is_extended();
-        // The built-in entries of a private Package Manager instance have
-        // the URL of its repository, see `with_instance`.
+        // A built-in entry with a URL, from `rproj.toml`, `--with-repos` or
+        // a private Package Manager instance (see `with_instance`), is read
+        // like any other repository with a URL.
         if repo.url.is_some() {
             repos_for(&repo.name, &self.detected(repo), extend, bioc_version)
         } else if repo.is_cran() {
@@ -473,9 +479,25 @@ impl ProjRepos {
 
     /// Apply `--with-repos` and `--without-repos`. A repository name turns a
     /// repository on or off, a bare `--without-repos` turns every repository
-    /// off that `--with-repos` does not name. A repository given by URL comes
-    /// first, before the project's own.
+    /// off that `--with-repos` does not name. A new repository given by URL
+    /// comes first, before the project's own. `name=URL` for a repository of
+    /// the project, also `cran` or `bioc`, gives it this URL instead, and
+    /// turns it on.
+    ///
+    /// The new URL of a repository must serve the same kind of packages, see
+    /// [`crate::lock_repos::check_override`], e.g. `cran` can be a CRAN
+    /// mirror or a CRAN repository of Package Manager.
     pub fn apply_args(&mut self, over: &PkgReposArgs) -> Result<(), Box<dyn Error>> {
+        self.apply_args_with(over, crate::repos::repo_types::resolve_repo)
+    }
+
+    /// [`ProjRepos::apply_args`], with `detect` to find out the type of a
+    /// repository at a URL.
+    fn apply_args_with(
+        &mut self,
+        over: &PkgReposArgs,
+        detect: impl Fn(&str, Option<RepoType>) -> DetectedRepo,
+    ) -> Result<(), Box<dyn Error>> {
         let (whitelist, blacklist): (&[String], &[String]) = match &over.setup {
             ReposSetupArgs::Default {
                 whitelist,
@@ -483,6 +505,16 @@ impl ProjRepos {
             } => (whitelist, blacklist),
             ReposSetupArgs::Empty { whitelist } => (whitelist, &[]),
         };
+        if let Some((name, _)) = over
+            .urls
+            .iter()
+            .find(|(n, _)| blacklist.iter().any(|b| b.eq_ignore_ascii_case(n)))
+        {
+            bail!(
+                "Repository `{}` is both in --with-repos and --without-repos",
+                name
+            );
+        }
         for name in whitelist.iter().chain(blacklist.iter()) {
             if self.find(name).is_none() {
                 bail!(
@@ -508,26 +540,37 @@ impl ProjRepos {
             }
         }
 
+        // A repository that the project already has, e.g. `cran`, keeps its
+        // name, place and settings, and gets the new URL, so its pins and
+        // `--without-repos` still refer to it. Its type is detected again,
+        // see `resolve_types`, the old one belongs to the old URL.
         let mut first: Vec<Repository> = vec![];
         for (name, url) in &over.urls {
             let url = url.trim_end_matches('/');
-            if let Some(pos) = self
-                .entries
-                .iter()
-                .position(|r| r.name.eq_ignore_ascii_case(name))
-            {
-                let same_url = self.entries[pos]
+            if let Some(repo) = self.find_mut(name) {
+                let same_url = repo
                     .url
                     .as_deref()
                     .is_some_and(|u| u.trim_end_matches('/') == url);
                 if !same_url {
-                    bail!(
-                        "Repository `{}` of --with-repos is already a repository of the \
-                         project, with another URL",
-                        name
-                    );
+                    let old = match repo.url.as_deref() {
+                        None => RepoKind::of_builtin(&repo.name),
+                        // Unknown if the old URL does not respond.
+                        Some(u) => {
+                            let d = detect(u, repo.repo_type);
+                            let unreachable =
+                                d.repo_type == RepoType::CranLike && !d.notes.is_empty();
+                            (!unreachable).then(|| {
+                                RepoKind::of_type(d.repo_type, d.extended_flavor.as_deref())
+                            })
+                        }
+                    };
+                    check_override(name, old, url, &detect(url, None))?;
+                    repo.url = Some(url.to_string());
+                    repo.repo_type = None;
                 }
-                self.entries.remove(pos);
+                repo.enabled = Some(true);
+                continue;
             }
             first.push(Repository::at_url(name, url));
         }
@@ -1234,17 +1277,157 @@ mod tests {
         let err = repos.apply_args(&args(&["nope"], &[])).unwrap_err();
         assert!(err.to_string().contains("Unknown repository `nope`"));
 
-        let mut repos = ProjRepos::new(&[acme()], BTreeMap::new());
-        let err = repos
-            .apply_args(&args(&["acme=https://other.com"], &[]))
-            .unwrap_err();
-        assert!(err.to_string().contains("another URL"));
-        // The same URL again moves it first.
+        // The same URL again keeps it in its place.
         let mut repos = ProjRepos::new(&[Repository::builtin("cran"), acme()], BTreeMap::new());
         repos
             .apply_args(&args(&["acme=https://cran.acme.com"], &[]))
             .unwrap();
-        assert_eq!(names(&repos), vec!["acme", "cran", "bioc"]);
+        assert_eq!(names(&repos), vec!["cran", "acme", "bioc"]);
+    }
+
+    /// A detection for the tests, without the network: the type from the
+    /// URL.
+    fn fake_detect(url: &str, declared: Option<RepoType>) -> DetectedRepo {
+        let rtype = declared.unwrap_or(if url.contains("/cran/") {
+            RepoType::PpmCran
+        } else if url.contains("/bioconductor/") {
+            RepoType::PpmBioc
+        } else if url.contains("bioc.") {
+            RepoType::Bioc
+        } else if url.contains("r-universe") {
+            RepoType::RUniverse
+        } else if url.contains("cran") {
+            RepoType::Cran
+        } else {
+            RepoType::CranLike
+        });
+        describe(url.trim_end_matches('/'), rtype)
+    }
+
+    fn apply(repos: &mut ProjRepos, with: &[&str], without: &[&str]) -> Result<(), String> {
+        repos
+            .apply_args_with(&args(with, without), fake_detect)
+            .map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn overrides_must_serve_the_same_kind_of_packages() {
+        let ok = |name: &str, url: &str| {
+            let mut repos = ProjRepos::new(
+                &[
+                    typed("mirror", "https://cran.acme.com", RepoType::Cran),
+                    typed(
+                        "cc",
+                        "https://ppm.acme.com/cc/latest",
+                        RepoType::PpmCuratedCranExternal,
+                    ),
+                    typed("rlib", "https://r-lib.r-universe.dev", RepoType::RUniverse),
+                ],
+                BTreeMap::new(),
+            );
+            apply(&mut repos, &[&format!("{}={}", name, url)], &[])
+        };
+        // CRAN with a CRAN mirror or a CRAN repository of Package Manager,
+        // and the other way around.
+        ok("cran", "https://ppm.example.com/cran/latest").unwrap();
+        ok("cran", "https://cran.example.com").unwrap();
+        ok("mirror", "https://ppm.example.com/cran/latest").unwrap();
+        ok("cc", "https://cran.example.com").unwrap();
+        ok("bioc", "https://ppm.example.com/bioconductor/latest").unwrap();
+        ok("bioc", "https://bioc.example.com").unwrap();
+        ok("rlib", "https://other.r-universe.dev").unwrap();
+
+        let err = ok("cran", "https://ppm.example.com/bioconductor/latest").unwrap_err();
+        assert!(err.contains("`cran` is a CRAN repository"), "{}", err);
+        assert!(err.contains("a Bioconductor repository"), "{}", err);
+        assert!(ok("bioc", "https://cran.example.com").is_err());
+        assert!(ok("cran", "https://r-lib.r-universe.dev").is_err());
+        assert!(ok("rlib", "https://cran.example.com").is_err());
+        assert!(ok("cran", "https://example.com/repo").is_err());
+
+        // A new repository is not checked.
+        ok("new", "https://r-lib.r-universe.dev").unwrap();
+    }
+
+    #[test]
+    fn overriding_the_url_of_a_repository() {
+        // Another URL replaces the URL, the place and the settings stay,
+        // the type is detected again.
+        let mut explicit = typed("acme", "https://cran.acme.com", RepoType::Cran);
+        explicit.explicit = Some(true);
+        let mut repos = ProjRepos::new(&[Repository::builtin("cran"), explicit], BTreeMap::new());
+        apply(&mut repos, &["ACME=https://cran.other.com/"], &[]).unwrap();
+        assert_eq!(names(&repos), vec!["cran", "acme", "bioc"]);
+        let acme = repos.find("acme").unwrap();
+        assert_eq!(acme.url.as_deref(), Some("https://cran.other.com"));
+        assert_eq!(acme.repo_type, None);
+        assert!(acme.is_explicit());
+
+        // `cran` and `bioc` can have a URL, they keep their names, so pins
+        // and `--without-repos` still work.
+        let bioc = Repository {
+            version: Some("3.22".to_string()),
+            ..Repository::disabled("bioc")
+        };
+        let mut pins = BTreeMap::new();
+        pins.insert("cli".to_string(), "cran".to_string());
+        let mut repos = ProjRepos::new(&[bioc], pins);
+        apply(
+            &mut repos,
+            &[
+                "cran=https://ppm.acme.com/cran/latest",
+                "bioc=https://ppm.acme.com/bioconductor/latest",
+            ],
+            &[],
+        )
+        .unwrap();
+        repos.check().unwrap();
+        assert_eq!(names(&repos), vec!["bioc", "cran"]);
+        let bioc = repos.find("bioc").unwrap();
+        assert_eq!(
+            bioc.url.as_deref(),
+            Some("https://ppm.acme.com/bioconductor/latest")
+        );
+        assert_eq!(bioc.version.as_deref(), Some("3.22"));
+        assert_eq!(repos.bioc_setting().version.as_deref(), Some("3.22"));
+
+        repos.set_type(
+            "cran",
+            describe("https://ppm.acme.com/cran/latest", RepoType::PpmCran),
+        );
+        let ppm_cran = repos.find("cran").unwrap().clone();
+        assert_eq!(
+            repos.repo_filter(None).pins["cli"],
+            repos.repo_ids(&ppm_cran, None)
+        );
+        let lock = repos.lock_repositories();
+        let cran = lock.iter().find(|r| r.name == "cran").unwrap();
+        assert_eq!(
+            cran.url.as_deref(),
+            Some("https://ppm.acme.com/cran/latest")
+        );
+        assert_eq!(cran.repo_type, Some(RepoType::PpmCran));
+        assert_eq!(cran.metadata, None);
+
+        let mut repos = ProjRepos::default();
+        let err = repos
+            .apply_args(&args(&["cran=https://cran.acme.com"], &["CRAN"]))
+            .unwrap_err();
+        assert!(err.to_string().contains("both"), "{}", err);
+    }
+
+    #[test]
+    fn a_builtin_url_beats_the_private_instance() {
+        let cran = Repository::at_url("cran", "https://cran.example.com");
+        let repos = ProjRepos::with_instance(&[cran], BTreeMap::new(), &instance());
+        assert_eq!(
+            repos.find("cran").unwrap().url.as_deref(),
+            Some("https://cran.example.com")
+        );
+        assert_eq!(
+            repos.find("bioc").unwrap().url.as_deref(),
+            Some("https://ppm.acme.com/bioconductor/latest")
+        );
     }
 
     #[test]

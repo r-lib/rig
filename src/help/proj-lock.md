@@ -111,13 +111,25 @@ the repositories of the Bioconductor mirror: `BioCsoft`, `BioCann`, `BioCexp`,
 precedence: if two repositories have the same version of a package, the
 first one wins. The built-in repositories come after the entries of
 `rproj.toml`, Bioconductor first, unless they have an entry of their own. A
-`cran` or `bioc` entry has no `url`. It puts the repository at its place in the
-order, and `enabled = false` turns it off:
+`cran` or `bioc` entry puts the repository at its place in the order, and
+`enabled = false` turns it off:
 
 ```toml
 [[repository]]
 name = "cran"
 enabled = false
+```
+
+A `cran` or `bioc` entry can also have a `url`, and a `type`, to use another server
+instead of the public one, e.g. an internal Posit Package Manager or a CRAN
+mirror. The repository keeps its name, so pins to it, `--without-repos=cran`
+and the `cran` entry of `rproj.lock` still refer to it, and `rproj.lock` records
+its URL:
+
+```toml
+[[repository]]
+name = "cran"
+url = "https://ppm.example.com/cran/latest"
 ```
 
 Pin a dependency to a repository with `repository`, and rig only takes the
@@ -148,6 +160,13 @@ repositories for one `rig proj lock` run, without editing `rproj.toml`. Both
 take a comma-separated list, and can be repeated. An item of `--with-repos`
 is the name of a repository, which turns it on if `rproj.toml` turns it off,
 or a URL or `name=URL`: an extra repository that comes before all the others.
+If the project already has a repository of that name, `cran` and `bioc`
+included, `name=URL` gives it the new URL instead, and keeps its place and
+settings. The new URL must serve the same kind of packages: `cran` can be a
+CRAN mirror, or a CRAN or curated CRAN repository of Package Manager, `bioc`
+a Bioconductor mirror, or a Bioconductor or curated Bioconductor repository
+of Package Manager. Any other repository can only be replaced by one of the
+same type, e.g. an r-universe repository by another r-universe repository.
 `--without-repos=cran,bioc` turns those two off, and a bare `--without-repos`
 turns off all repositories of the project, so only the ones in `--with-repos`
 are used. E.g. to solve from one repository instead of CRAN and
@@ -155,6 +174,12 @@ Bioconductor, and keep the project's own repositories:
 
 ```sh
 rig proj lock --without-repos=cran,bioc --with-repos https://cran.example.com
+```
+
+Or to solve from an internal Package Manager instead of the public CRAN:
+
+```sh
+rig proj lock --with-repos cran=https://ppm.example.com/cran/latest
 ```
 
 `rproj.lock` records the repositories that are on in its `[tool.rig]` table, in

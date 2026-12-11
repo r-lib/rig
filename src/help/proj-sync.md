@@ -27,7 +27,27 @@ and the tools to build the package from source.
 
 `--with-repos` (`--index`) and `--without-repos` (`--no-index`) lock again first,
 with the project's repositories changed, see "Repositories" in [`rig proj
-lock`](#rig-proj-lock). They do not work with `--frozen`.
+lock`](#rig-proj-lock). They do not work with `--locked`.
+
+With `--frozen`, `--with-repos` does not lock again, it only changes where
+packages are downloaded from. Each item is `name=URL`, for a repository of
+`rproj.lock`, e.g. `cran` or `bioc`. The packages of that repository are
+downloaded from the new server, and not from the one in `rproj.lock`, e.g. on
+a machine that can only reach an internal Package Manager:
+
+```sh
+rig proj sync --frozen --with-repos cran=https://ppm.example.com/cran/latest
+```
+
+The new server must serve the same kind of packages, as for `rig proj lock
+--with-repos`, see "Repositories" in [`rig proj lock`](#rig-proj-lock), and it must have the
+same files. A Posit Package Manager repository serves the same paths as the
+public Package Manager, including dated snapshots and Linux binaries. A
+CRAN or Bioconductor mirror has no snapshots, so source packages are
+downloaded from its current and `Archive` directories, and macOS and Windows
+binaries from its `bin` directory. A mirror has no Linux binaries, so a lock
+file with Linux binaries needs a Package Manager URL. `rproj.lock` does not
+change. `--without-repos` does not work with `--frozen`.
 
 By default sync installs `[dependencies]` (`main`) plus the `dev` [dependency
 group](#rig-proj-lock), and nothing else: no other `[dependency-groups.*]` table, and no
