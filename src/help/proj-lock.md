@@ -191,6 +191,20 @@ name = "bioc"
 enabled = false
 ```
 
+Turning off the `bioc` entry keeps the Bioconductor release, if another
+repository needs one, e.g. a (curated) Bioconductor repository of Posit
+Package Manager in its place:
+
+```toml
+[[repository]]
+name = "curated-bioc"
+url = "https://ppm.example.com/curated-bioc/latest"
+
+[[repository]]
+name = "bioc"
+enabled = false
+```
+
 The `R_BIOC_VERSION` environment variable also pins the release, and
 `RIG_BIOCONDUCTOR=false` turns Bioconductor off for every project.
 
@@ -563,6 +577,14 @@ instead. The types are:
   URL do not change, and `rig proj lock` says when the repository has a newer
   one. `rig proj lock --upgrade` moves it to the newest transaction.
   `--upgrade-package` does not.
+
+  The same goes for a curated Bioconductor repository, which has a separate
+  source for each Bioconductor release, each with its own transactions.
+  Transaction ids are shared by all repositories of a Package Manager
+  instance, so `rproj.lock` records one `transaction` for all releases, the
+  newest of their transactions, and each release is at its own last
+  transaction up to it. A curated Bioconductor repository at a pinned
+  snapshot keeps the snapshot of its URL, it has no single transaction.
 * A curated CRAN or Bioconductor repository of Posit Package Manager, when
   rig cannot reach the external metadata
   (`ppm-curated-cran-extended-offline`, `ppm-curated-bioc-extended-offline`).

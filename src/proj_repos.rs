@@ -58,44 +58,74 @@ fn is_curated_cran(rtype: RepoType) -> bool {
     )
 }
 
+/// Whether `rtype` is a curated PPM Bioconductor repository.
+fn is_curated_bioc(rtype: RepoType) -> bool {
+    matches!(
+        rtype,
+        RepoType::PpmCuratedBiocExternal | RepoType::PpmCuratedBiocExtendedOffline
+    )
+}
+
+/// Whether `rtype` is a curated PPM CRAN or Bioconductor repository.
+fn is_curated(rtype: RepoType) -> bool {
+    is_curated_cran(rtype) || is_curated_bioc(rtype)
+}
+
+/// The newest transaction of the curated repository `d`, to lock it at:
+/// its last transaction for CRAN, see [`crate::repos::curated::transaction`],
+/// the newest one of all of its releases for Bioconductor, see
+/// [`crate::repos::curated::bioc_lock_transaction`].
+fn latest_curated_transaction(d: &DetectedRepo) -> Result<i64, Box<dyn Error>> {
+    let (Some(base), Some(name)) = (&d.ppm_base, &d.ppm_repo) else {
+        bail!("Not a PPM repository: {}", d.url);
+    };
+    if is_curated_bioc(d.repo_type) {
+        return crate::repos::curated::bioc_lock_transaction(base.trim_end_matches('/'), name);
+    }
+    let Some(mut curated) = crate::repos::protocol::curated_repo(d, None) else {
+        bail!("Not a PPM repository: {}", d.url);
+    };
+    curated.snapshot = None;
+    crate::repos::curated::latest_transaction(&curated)
+}
+
 /// Whether a PPM repository is at `latest`.
 fn at_latest(d: &DetectedRepo) -> bool {
     d.snapshot.as_deref().is_none_or(|s| s == "latest")
 }
 
-/// The transaction of the curated PPM CRAN repository `repo`, detected as
-/// `d`, and its URL at that transaction, for the lock file. `None` for other
+/// The transaction of the curated PPM repository `repo`, detected as `d`,
+/// and its URL at that transaction, for the lock file. `None` for other
 /// repositories, and if the transaction cannot be found out.
 ///
 /// A repository at `latest` in the manifest, at the transaction of the lock
 /// file (see [`ProjRepos::resolve_types`]), keeps that transaction. Other
-/// repositories ask PPM for the transaction of their snapshot, see
-/// [`crate::repos::curated::transaction`].
+/// repositories at `latest` are locked at their newest transaction, see
+/// [`latest_curated_transaction`]. A curated CRAN repository at a fixed
+/// snapshot is at the transaction of its snapshot, see
+/// [`crate::repos::curated::transaction`]. A curated Bioconductor
+/// repository at a fixed transaction id is at that id, each of its releases
+/// at its last transaction up to it; at a pinned snapshot it has no single
+/// transaction.
 fn curated_snapshot(repo: &Repository, d: &DetectedRepo) -> Option<(i64, String)> {
-    if !is_curated_cran(d.repo_type) {
+    if !is_curated(d.repo_type) {
         return None;
     }
     let configured = describe(repo.url.as_deref()?, d.repo_type);
-    let locked = if at_latest(&configured) {
-        d.snapshot.as_deref().and_then(|s| s.parse::<i64>().ok())
-    } else {
-        None
+    let fixed = d.snapshot.as_deref().and_then(|s| s.parse::<i64>().ok());
+    let found = match fixed {
+        // At the transaction of the lock file.
+        Some(t) if at_latest(&configured) => Ok(t),
+        Some(t) if is_curated_bioc(d.repo_type) => Ok(t),
+        None if at_latest(d) => latest_curated_transaction(d),
+        _ if is_curated_bioc(d.repo_type) => return None,
+        _ => crate::repos::curated::transaction(&crate::repos::protocol::curated_repo(d, None)?),
     };
-    let tran = match locked {
-        Some(t) => t,
-        None => {
-            let curated = crate::repos::protocol::curated_repo(d, None)?;
-            match crate::repos::curated::transaction(&curated) {
-                Ok(t) => t,
-                Err(e) => {
-                    log::debug!(
-                        "Cannot find the transaction of {}: {}",
-                        curated.display_name(),
-                        e
-                    );
-                    return None;
-                }
-            }
+    let tran = match found {
+        Ok(t) => t,
+        Err(e) => {
+            log::debug!("Cannot find the transaction of {}: {}", d.url, e);
+            return None;
         }
     };
     Some((tran, snapshot_url(d, tran)?))
@@ -233,10 +263,17 @@ impl ProjRepos {
             });
             let from_lock = lock_entry.and_then(|l| l.repo_type).map(recheck_offline);
             let mut detected = resolve_repo(url, repo.repo_type.or(from_lock));
-            // A curated repository at `latest` stays at the transaction of
-            // the lock file.
-            if let Some(tran) = lock_entry.and_then(|l| l.transaction) {
-                if is_curated_cran(detected.repo_type) && at_latest(&detected) {
+            // A curated repository at `latest` is at the transaction of the
+            // lock file, or else at its newest transaction, so that the whole
+            // solve, and the lock file, is at the same transaction.
+            if is_curated(detected.repo_type) && at_latest(&detected) {
+                let tran = match lock_entry.and_then(|l| l.transaction) {
+                    Some(t) => Some(t),
+                    None => latest_curated_transaction(&detected)
+                        .map_err(|e| log::debug!("Cannot find the transaction of {}: {}", url, e))
+                        .ok(),
+                };
+                if let Some(tran) = tran {
                     detected.snapshot = Some(tran.to_string());
                     if let Some(u) = snapshot_url(&detected, tran) {
                         detected.url = u;
@@ -251,7 +288,7 @@ impl ProjRepos {
         self.types = types;
     }
 
-    /// The curated PPM CRAN repositories at `latest` in the manifest that
+    /// The curated PPM repositories at `latest` in the manifest that
     /// [`ProjRepos::resolve_types`] kept at the transaction of the lock
     /// file, while PPM has a newer one: `(name, locked, latest)`.
     pub fn newer_curated_snapshots(&self) -> Vec<(String, i64, i64)> {
@@ -263,7 +300,7 @@ impl ProjRepos {
             let Some(url) = repo.url.as_deref() else {
                 continue;
             };
-            if !is_curated_cran(d.repo_type) || at_latest(d) {
+            if !is_curated(d.repo_type) || at_latest(d) {
                 continue;
             }
             if !at_latest(&describe(url, d.repo_type)) {
@@ -272,11 +309,7 @@ impl ProjRepos {
             let Some(locked) = d.snapshot.as_deref().and_then(|s| s.parse::<i64>().ok()) else {
                 continue;
             };
-            let Some(mut curated) = crate::repos::protocol::curated_repo(d, None) else {
-                continue;
-            };
-            curated.snapshot = None;
-            if let Ok(latest) = crate::repos::curated::latest_transaction(&curated) {
+            if let Ok(latest) = latest_curated_transaction(d) {
                 if latest > locked {
                     newer.push((repo.name.clone(), locked, latest));
                 }
@@ -534,14 +567,36 @@ impl ProjRepos {
     }
 
     /// Whether and which Bioconductor release to use. `RIG_BIOCONDUCTOR`
-    /// turns Bioconductor off for every project.
+    /// turns Bioconductor off for every project. With the built-in `bioc`
+    /// entry off, a solve still has a Bioconductor release if another
+    /// repository that is on needs one, e.g. a curated Bioconductor
+    /// repository of Package Manager, see [`ProjRepos::needs_bioc_version`].
     pub fn bioc_setting(&self) -> BiocSetting {
         let mut setting = BiocSetting::default();
         if let Some(repo) = self.find(BIOC_REPOSITORY_NAME) {
-            setting.enabled = setting.enabled && repo.is_enabled();
+            let others = self
+                .enabled()
+                .any(|r| r.url.is_some() && self.needs_bioc_version(r));
+            setting.enabled = setting.enabled && (repo.is_enabled() || others);
             setting.version = repo.version.clone();
         }
         setting
+    }
+
+    /// Whether the repository `repo`, with a URL, is a Bioconductor
+    /// repository without a release in its URL, so it needs the release of
+    /// the solve.
+    fn needs_bioc_version(&self, repo: &Repository) -> bool {
+        let d = self.detected(repo);
+        let bioc = matches!(
+            d.repo_type,
+            RepoType::Bioc
+                | RepoType::PpmBioc
+                | RepoType::PpmBiocExtendedOffline
+                | RepoType::PpmCuratedBiocExternal
+                | RepoType::PpmCuratedBiocExtendedOffline
+        );
+        bioc && d.bioc_version.is_none() && d.bioc_subrepo.is_none()
     }
 
     /// The repository ids of `repo` in a solve with Bioconductor release
@@ -1100,6 +1155,46 @@ mod tests {
         let lock = ProjRepos::new(&[off], BTreeMap::new()).lock_repositories();
         let names: Vec<&str> = lock.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, vec!["cran"]);
+    }
+
+    #[test]
+    fn a_bioc_repository_keeps_bioconductor_on_without_the_builtin_entry() {
+        let bioc_off = Repository {
+            enabled: Some(false),
+            version: Some("3.23".to_string()),
+            ..Repository::builtin(BIOC_REPOSITORY_NAME)
+        };
+        let curated = |url: &str| Repository {
+            repo_type: Some(RepoType::PpmCuratedBiocExtendedOffline),
+            ..Repository::at_url("cb", url)
+        };
+        let on = |repos: &[Repository]| {
+            let mut r = ProjRepos::new(repos, BTreeMap::new());
+            r.resolve_types(&[]);
+            r.bioc_setting()
+        };
+
+        // Off without another Bioconductor repository.
+        let s = on(std::slice::from_ref(&bioc_off));
+        assert!(!s.enabled);
+        // On with a curated Bioconductor repository, with the version of
+        // the `bioc` entry.
+        let s = on(&[curated("http://127.0.0.1:1/cb/latest"), bioc_off.clone()]);
+        assert_eq!(s.enabled, BiocSetting::default().enabled);
+        assert_eq!(s.version.as_deref(), Some("3.23"));
+        // Not if its URL has the release already.
+        let s = on(&[
+            curated("http://127.0.0.1:1/cb/latest/packages/3.23"),
+            bioc_off.clone(),
+        ]);
+        assert!(!s.enabled);
+        // Not for another repository.
+        let plain = Repository {
+            repo_type: Some(RepoType::CranLike),
+            ..acme()
+        };
+        let s = on(&[plain, bioc_off]);
+        assert!(!s.enabled);
     }
 
     #[test]

@@ -366,10 +366,101 @@ pub fn transaction(repo: &CuratedRepo) -> Result<i64, Box<dyn Error>> {
     match at_or_before(&trans, n) {
         Some(t) => Ok(t),
         None => bail!(
-            "Repository {} has no transaction at or before {}",
+            "Repository {} has no transaction at or before {}. If the lock file has \
+             this transaction, run `rig proj lock --upgrade`",
             repo.display_name(),
             n
         ),
+    }
+}
+
+/// The transaction to lock a curated Bioconductor repository `repo` of the
+/// PPM instance at `base` at: the newest transaction of all of its
+/// Bioconductor releases. Each release has its own source, with its own
+/// transactions, and the transaction ids are global to the instance, so at
+/// this transaction each release is at its own last transaction, see
+/// [`transaction`]. This is also what PPM serves at `<repo>/<transaction>`.
+pub fn bioc_lock_transaction(base: &str, repo: &str) -> Result<i64, Box<dyn Error>> {
+    let mut last = None;
+    for version in bioc_versions(base, repo)? {
+        let curated = CuratedRepo {
+            base: base.to_string(),
+            repo: repo.to_string(),
+            bioc_version: Some(version),
+            snapshot: None,
+        };
+        let t = latest_transaction(&curated)?;
+        last = last.max(Some(t));
+    }
+    match last {
+        Some(t) => Ok(t),
+        None => bail!("Repository {}/{} has no Bioconductor releases", base, repo),
+    }
+}
+
+/// A source of a PPM repository, for [`bioc_versions`].
+#[derive(Debug, Deserialize)]
+struct BiocSource {
+    #[serde(default)]
+    bioc_version: String,
+}
+
+/// The cached Bioconductor releases of a repository.
+#[derive(Debug, Serialize, Deserialize)]
+struct CachedBiocVersions {
+    versions: Vec<String>,
+    /// Seconds since the epoch.
+    checked: u64,
+}
+
+/// The Bioconductor releases of the curated Bioconductor repository `repo`
+/// at `base`, one per source, from the PPM API, cached for
+/// [`TRANSACTION_TTL`]. If the API cannot be reached, an older cached value
+/// is used.
+fn bioc_versions(base: &str, repo: &str) -> Result<Vec<String>, Box<dyn Error>> {
+    let path = get_cache_dir()?.join("p3m").join("curated").join(format!(
+        "bioc-versions-{}.json",
+        calculate_hash(&format!("{}/{}", base, repo))
+    ));
+    let cached: Option<CachedBiocVersions> = std::fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    if let Some(c) = &cached {
+        if now().saturating_sub(c.checked) < TRANSACTION_TTL.as_secs() {
+            return Ok(c.versions.clone());
+        }
+    }
+    let fetched: Result<Vec<BiocSource>, Box<dyn Error>> = crate::utils::block_on(
+        crate::ppm::api::get_at(base, &["repos", repo, "sources"], &vec![]),
+    );
+    match fetched {
+        Ok(sources) => {
+            let mut versions: Vec<String> = sources
+                .into_iter()
+                .map(|s| s.bioc_version)
+                .filter(|v| !v.is_empty())
+                .collect();
+            versions.sort();
+            versions.dedup();
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let c = CachedBiocVersions {
+                versions,
+                checked: now(),
+            };
+            if let Ok(json) = serde_json::to_vec(&c) {
+                let _ = std::fs::write(&path, json);
+            }
+            Ok(c.versions)
+        }
+        Err(e) => match cached {
+            Some(c) => {
+                debug!("Using the cached Bioconductor releases of {}: {}", repo, e);
+                Ok(c.versions)
+            }
+            None => Err(e),
+        },
     }
 }
 
@@ -909,5 +1000,49 @@ mod tests {
         assert!(is_snapshot("2026-04-27"));
         assert!(is_snapshot("2026-12-11+MTY6Njk7NTQxQTdDNTk"));
         assert!(!is_snapshot("src"));
+    }
+
+    #[test]
+    fn bioc_lock_transaction_is_the_newest_of_all_releases() {
+        use wiremock::matchers::{method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let server = rt.block_on(MockServer::start());
+        rt.block_on(
+            Mock::given(method("GET"))
+                .and(path("/__api__/repos/cb/sources"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+                    {"id": 7, "type": 15, "bioc_version": "3.23"},
+                    {"id": 9, "type": 15, "bioc_version": "3.22"}
+                ])))
+                .mount(&server),
+        );
+        for (v, trans) in [("3.23", vec![25, 40]), ("3.22", vec![30])] {
+            let body: Vec<serde_json::Value> = trans
+                .iter()
+                .map(|t| serde_json::json!({"transaction_id": t, "date": "2026-11-27T00:00:00Z"}))
+                .collect();
+            rt.block_on(
+                Mock::given(method("GET"))
+                    .and(path("/__api__/repos/cb/transaction-dates"))
+                    .and(query_param("bioc_version", v))
+                    .respond_with(ResponseTemplate::new(200).set_body_json(body))
+                    .mount(&server),
+            );
+        }
+        assert_eq!(bioc_lock_transaction(&server.uri(), "cb").unwrap(), 40);
+
+        // Each release at its own last transaction up to it.
+        let at = |v: &str, snapshot: &str| CuratedRepo {
+            base: server.uri(),
+            repo: "cb".to_string(),
+            bioc_version: Some(v.to_string()),
+            snapshot: Some(snapshot.to_string()),
+        };
+        assert_eq!(transaction(&at("3.23", "40")).unwrap(), 40);
+        assert_eq!(transaction(&at("3.22", "40")).unwrap(), 30);
+        assert_eq!(transaction(&at("3.23", "35")).unwrap(), 25);
+        assert!(transaction(&at("3.22", "29")).is_err());
     }
 }
