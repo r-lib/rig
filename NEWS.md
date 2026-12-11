@@ -2,131 +2,25 @@
 
 ## New features
 
-* New `rig proj scan` command: it finds the R packages that a project's
-  code uses, in R scripts and in R Markdown, Quarto and Sweave documents.
-  `--check` compares them with the dependencies in `rproj.toml` and exits
-  with status 1 if one is missing, `--fix` adds the missing ones. `rig proj
-  init --scan` creates a project with the packages that the existing code
-  uses (#538).
+* New `rig proj scan` command that finds dependencies in the project's
+  code (#538).
 
-* New `rig audit` command: it checks the packages of a project's lock file
-  and library, or of an R library, for known vulnerabilities and for
-  versions that the repository blocks. `rig audit --fix` upgrades them to
-  the nearest version without known problems. It exits with status 1 if it
-  finds problems, so it can be used in CI. `rig pkg audit` does the same
-  for a package library, inside or outside a project. `--exclude-newer`
-  limits the upgrades to versions published before a given date.
+* New `rig audit` command to check projects and libraries for
+  vulnerabilities and packages blocked by Posit Package Manager.
 
 * rig now looks up known package vulnerabilities from the Posit Package
-  Manager API, for every Package Manager repository type, and from the
-  public instance for CRAN and Bioconductor mirrors. So `rig audit`, `rig
-  proj lock` and `rig pkg install` also report vulnerabilities in
-  repositories without extended metadata, e.g. a Package Manager snapshot.
-  Set `RIG_VULNS=false` or the `vulns` config entry to `false` to turn it
-  off.
+  Manager API.
 
-* rig now asks a private Posit Package Manager instance which package
-  versions it blocks, for every repository type, also without the
-  repository's own extended metadata. `rig proj lock` and `rig pkg install`
-  solve again without the blocked versions, instead of failing to download
-  them, and `rig audit` reports them. Set `RIG_PPM_BLOCKS=false` or the
-  `ppm-blocks` config entry to `false` to turn it off.
-
-* rig now reads a package repository according to its type (CRAN mirror,
-  Posit Package Manager, Bioconductor, r-universe, etc.), detected from the
-  server or set with `type` in `rproj.toml` or `rig repos add --type`. For
-  CRAN mirrors rig reads the full history of CRAN, so older versions are
-  available, too.
-
-* `rig proj lock` and `rig pkg install` now record the git commit of
-  packages from r-universe repositories. If r-universe later replaces the
-  package file, `rig proj sync` builds the package from git at the locked
-  commit.
+* Improved package repository support:
+  - better detection and handling of various Posit Package Manager
+    repositories, see more below in the "Posit Package Manager" section;
+  - rig now records the git commit of packages from r-universe repositories
+    and reused that to build the package at the locked commit, if needed.
 
 * New `rig config delete` command, to remove an entry from the rig
   configuration file.
 
-## Posit Package Manager
-
-* If `PACKAGEMANAGER_ADDRESS`, or the new `ppm-address` configuration entry,
-  names your own Posit Package Manager instance, then new R installations
-  use all R and Bioconductor repositories of that instance, and none of the
-  public repositories. On Linux rig uses the instance's binary URLs for your
-  distribution. `rig repos setup` switches installed R versions to it.
-  `PACKAGEMANAGER_ADDRESS` is now also kept when rig runs `sudo`.
-
-* rig now uses the shorter `https://p3m.dev` URL for the public P3M. It
-  still recognizes `https://packagemanager.posit.co` as the same instance.
-
-* A Posit Package Manager repository that has CRAN and other sources, e.g.
-  CRAN and GitHub, now replaces CRAN if it serves its own package metadata,
-  like a CRAN-only Package Manager repository does. rig reads the full
-  history of the repository, with its blocked versions and known
-  vulnerabilities. The lock file records the name of the repository for the
-  packages that do not come from CRAN.
-
-* rig now reads every version of the packages of a Posit Package Manager
-  repository whose sources are all Git repositories (new repository type
-  `ppm-git`), not only the latest ones. Older versions, their dependencies
-  and their binary packages come from the Package Manager API, and rig
-  caches them for good. `rproj.lock` records the files of a version in the
-  snapshot that added it, so `rig proj sync` still works after newer
-  commits. The same is true for repositories with local sources, possibly
-  together with Git sources (new repository type `ppm-local`), so older
-  uploads stay available.
-
-* Curated CRAN and Bioconductor repositories of Posit Package Manager now
-  only offer the packages and versions that they have (new repository
-  types `ppm-curated-cran-external` and `ppm-curated-bioc-external`). The
-  package metadata comes from the external CRAN and Bioconductor metadata,
-  the package files from the curated repository, at its last transaction.
-  If rig cannot reach the external metadata, it builds the metadata of the
-  curated packages itself, from the files of the curated repository and
-  the package history built into rig (new repository types
-  `ppm-curated-cran-extended-offline` and
-  `ppm-curated-bioc-extended-offline`).
-
-* A Posit Package Manager repository with one CRAN or curated CRAN source
-  and Git or local sources, e.g. CRAN and GitHub, that does not serve its
-  own package metadata, is now a mixed repository (new repository type
-  `ppm-mixed-cran-external`), instead of a plain CRAN-like repository. rig
-  reads the older versions of its CRAN packages from the external CRAN
-  metadata, leaving out the CRAN versions of the packages that come from
-  another source, and every version of its Git and local packages from the
-  Package Manager API. `rproj.lock` has every file at a snapshot of the
-  repository: a binary of a CRAN package at the snapshot of the day it was
-  built, any other file at the snapshot where its version was added. If
-  rig cannot reach the external metadata, it builds the metadata itself,
-  from the files of the repository, the package history built into rig, and
-  the same snapshots (new repository type
-  `ppm-mixed-cran-extended-offline`).
-
-* `rig ppm` has new subcommands to query a Posit Package Manager instance:
-  `repos`, `snapshots`, `sources`, `transactions` and `whoami`. The new
-  `rig ppm pkg` group has the commands about packages: `list`, `info`,
-  `history`, `vulns`, `downloads`, and `publish`, which uploads
-  a package to a local source. `rig ppm builds` and `rig ppm build-log` moved
-  to `rig ppm pkg builds` and `rig ppm pkg build-log`; the old names still
-  work. `rig ppm url` can now print repository URLs, for a snapshot and for
-  Linux binaries, and `rig ppm status` also shows the statistics and feature
-  flags of the instance.
-
-* rig now reads a Package Manager token from the `PACKAGEMANAGER_TOKEN`
-  environment variable, for the instance in `PACKAGEMANAGER_ADDRESS`. It
-  sends Package Manager tokens to the Package Manager API as bearer tokens.
-
 ## Projects
-
-* `rproj.lock` is now version 8. The platform of generic glibc Linux
-  binaries is now `<arch>-unknown-linux-gnu-manylinux_2_28` instead of
-  `<arch>-unknown-linux-gnu`, and the platforms of Linux distributions
-  that use the binaries of another one are named after that one, e.g.
-  `x86_64-unknown-linux-gnu-rhel-8` for CentOS 8. rig still reads version
-  5, 6 and 7 lock files, and `rig proj lock` writes them as version 8.
-
-* R sessions in synced rig projects now read `.Renviron.rig` after
-  `~/.Renviron`. Put secrets that must not be committed into this file
-  (#518).
 
 * `rig proj import` improvements. It now:
    - parses author names better, and `rig proj export` writes them back
@@ -156,15 +50,13 @@
   `pkg (== 1.0.0)` in `DESCRIPTION`, because R does not support a single
   `=`. It also writes strict bounds as `>` and `<`, not `>>` and `<<`.
 
-* In admin mode, when `rig proj sync` or `rig run` need to install R, they
-  now run `rig add` in a separate process, and only that process runs with
-  `sudo` (or as administrator on Windows). Before, the whole command ran
-  again with `sudo` after the R installation, so the project library and
-  the package cache were owned by root (#503).
+* `rproj.lock` improvements:
+  - standardized platform names;
+  - rig still reads older versions of the file, but writes the new version.
 
-* `rig proj sync` no longer fails to install the project's own package.
-  It copied the project's `.rvenv` directory too, while it was installing
-  the dependencies there, and this sometimes failed.
+* R sessions in synced rig projects now read `.Renviron.rig` after
+  `~/.Renviron`. Put secrets that must not be committed into this file
+  (#518).
 
 ## Package installation
 
@@ -177,42 +69,14 @@
   Requests, or with a `Retry-After` header, rig pauses all downloads from
   that server for the time in `Retry-After` and then tries again.
 
-* `rig pkg install --no-install-self` now only skips the local packages
-  (paths) named on the command line. Before, it skipped every named
-  package.
-
-* `rig pkg install` and `rig proj sync` now show why a package failed to
-  install when the error happens outside of `R CMD INSTALL`, e.g. when the
-  library is not writeable. Before, this error was only in the debug
-  output (#504).
-
 * rig now reports R package installation failures better, in particular
   it shows the full output in non-interactive contexts (#535).
-
-* `rig pkg install` and `rig proj lock` now choose binary packages for
-  the architecture of the R version, not rig's own. Before, an x86_64
-  build of rig on aarch64 Windows installed x86_64 binaries into the
-  library of an aarch64 R. `rig pkg install` and `rig proj sync` now also
-  reinstall packages that were built for another architecture.
-
-* `rig pkg doctor` now reports packages built for another architecture
-  on Windows too, e.g. x86_64 packages in the library of an aarch64 R.
 
 ## R installations
 
 * rig now supports manylinux_2_28 R builds, which only need glibc 2.28,
   so rig now works on RHEL 8, Rocky Linux 8, Ubuntu 20.04, etc.
   (#402, #517).
-
-* In user mode on macOS, `rig add` now sets `FONTCONFIG_FILE` in R's
-  `etc/Renviron`, so cairo graphics devices, e.g. `svg()`, work correctly.
-  Reinstall R versions installed with an older rig to get the fix, e.g.
-  with `rig add --reinstall` (#439, #524).
-
-* rig's code in the system `Rprofile` now only creates the user library
-  if `R_LIBS_USER` is an absolute path. Before, it created a directory
-  called `'NULL'` on Windows during `R CMD check`, which sets
-  `R_LIBS_USER` to `'NULL'`, with the quotes.
 
 * rig now creates `.exe` shims differently, without modifying the signed
   `.exe` files, to avoid interference with security software. Run
@@ -237,6 +101,43 @@
 * `rig system update-certs` now also works in admin mode on Linux. It
   updates the portable R installations, and runs `sudo` if needed.
 
+## Posit Package Manager
+
+* rig now uses the `PACKAGEMANAGER_ADDRESS` environment variable to find a
+  PPM instance and uses this instance's repositories as the default R
+  package repositories for new R installations. Run `rig repos setup` to
+  switch installed R versions to this setup.
+
+* Blocked versions: rig now observes packages blocked by PPM. `rig proj lock`
+  and `rig pkg install` leave them out instead of failing to download them,
+  and `rig audit` reports them.
+
+* Full package history for every repository type. rig now knows all
+  versions of all packages, not only the latest ones, and `rproj.lock`
+  records each file at a fixed snapshot, so `rig proj sync` keeps working
+  after the repository changes. New repository types:
+  - `ppm-git` and `ppm-local`: Git and local (uploaded) sources. Older
+    versions come from the Package Manager API, and rig caches them.
+  - `ppm-curated-cran-external` and `ppm-curated-bioc-external`: curated
+    CRAN and Bioconductor repositories only offer the packages and versions
+    they have, at their last transaction.
+  - `ppm-mixed-cran-external`: one CRAN or curated CRAN source together
+    with Git or local sources, e.g. CRAN and GitHub.
+
+* New `rig ppm` subcommands: `repos`, `snapshots`, `sources`,
+  `transactions` and `whoami`, and a new `rig ppm pkg` group: `list`,
+  `info`, `history`, `vulns`, `downloads`, `builds`, `build-log` and
+  `publish` (uploads a package to a local source). The old
+  `rig ppm builds` and `rig ppm build-log` names still work. `rig ppm url`
+  can print snapshot and Linux binary URLs, and `rig ppm status` shows the
+  instance's statistics and feature flags.
+
+* rig now reads a Package Manager token from the `PACKAGEMANAGER_TOKEN`
+  environment variable, for the instance in `PACKAGEMANAGER_ADDRESS`.
+
+* rig now uses the shorter `https://p3m.dev` URL for the public Package
+  Manager, and still recognizes `https://packagemanager.posit.co`.
+
 ## rig itself
 
 * rig now has nightly builds, published as the `nightly` GitHub release.
@@ -259,6 +160,39 @@
     Package installs print one line per package instead of a progress bar.
   - On GitHub Actions warnings and errors are shown as annotations.
   - rig respects `NO_COLOR`, `CLICOLOR_FORCE` and `TERM=dumb`.
+
+## Bug fixes
+
+* In admin mode, when `rig proj sync` or `rig run` need to install R, they
+  now run `rig add` in a separate process, and only that process runs with
+  `sudo` (or as administrator on Windows). Before, the whole command ran
+  again with `sudo` after the R installation, so the project library and
+  the package cache were owned by root (#503).
+
+* `rig proj sync` no longer fails to install the project's own package.
+  It copied the project's `.rvenv` directory too, while it was installing
+  the dependencies there, and this sometimes failed.
+
+* `rig pkg install --no-install-self` now only skips the local packages
+  (paths) named on the command line. Before, it skipped every named
+  package.
+
+* `rig pkg install` and `rig proj sync` now show why a package failed to
+  install when the error happens outside of `R CMD INSTALL` (#504).
+
+* `rig pkg install` and `rig proj lock` now choose binary packages for
+  the architecture of the R version, not rig's own.
+
+* `rig pkg doctor` now reports packages built for another architecture
+  on Windows too, e.g. x86_64 packages in the library of an aarch64 R.
+
+* In user mode on macOS, `rig add` now sets `FONTCONFIG_FILE` in R's
+  `etc/Renviron`, so cairo graphics devices, e.g. `svg()`, work correctly.
+  Reinstall R versions installed with an older rig to get the fix, e.g.
+  with `rig add --reinstall` (#439, #524).
+
+* rig's code in the system `Rprofile` now avoid creating a directory
+  called `'NULL'` on Windows during `R CMD check`.
 
 # rig 0.11.1
 
