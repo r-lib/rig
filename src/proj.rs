@@ -6648,11 +6648,12 @@ pub(crate) fn proj_sync(
             RPROJ_LOCK_FILE
         ));
         proj_lock(root, &lock_opts, args)?;
-    } else if opts.exclude_newer.is_some() || opts.repos.is_some() {
+    } else if !opts.frozen && (opts.exclude_newer.is_some() || opts.repos.is_some()) {
         // Re-lock with the new cutoff or repositories. `proj_lock` keeps the
         // lock as it is if it was already solved with the same ones.
-        // (`--frozen` conflicts with `--exclude-newer` and the repository
-        // arguments.)
+        // (`--frozen` conflicts with `--exclude-newer`. With `--frozen` the
+        // repository arguments only change where packages are downloaded
+        // from, see below.)
         if opts.dry_run {
             OUTPUT.info("`rig proj sync` would run `rig proj lock` first");
         } else {
@@ -6663,6 +6664,13 @@ pub(crate) fn proj_sync(
     let lock_content = fs::read_to_string(&lock_path)?;
     let mut lock = RprojLock::parse(&lock_content)?;
     absolute_local_paths(&mut lock, root);
+    // `--with-repos <name>=<URL>` of a frozen sync downloads the packages of
+    // a repository of the lock file from another server. The lock file on
+    // disk does not change.
+    let unavailable = match (&opts.repos, opts.frozen) {
+        (Some(over), true) => crate::lock_repos::override_lock_repositories(&mut lock, over)?,
+        _ => vec![],
+    };
     // The lock file has canonical platform strings, so `--platform macos`
     // has to be brought into that form to match.
     let platform = opts
@@ -6732,6 +6740,7 @@ pub(crate) fn proj_sync(
         .map(|d| d.name.as_str())
         .collect();
     let (wanted, skipped) = sync_os_compatible(wanted, &roots, host_os);
+    crate::lock_repos::Unavailable::check(&unavailable, target, &wanted)?;
     let os_name = if host_os == OsType::Windows {
         "Windows"
     } else {

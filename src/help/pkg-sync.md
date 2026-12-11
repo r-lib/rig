@@ -19,3 +19,11 @@ It uses the default R version, or the one given with `--r-version`, if the
 lock file has a target for it, and otherwise the highest R version in the
 lock file. `--library` works as for [`rig pkg install`](#rig-pkg-install), the other options as for
 [`rig proj sync`](proj.qmd#rig-proj-sync).
+
+`--with-repos` (`--index`) downloads the packages of a repository of the lock
+file from another server, e.g. an internal Posit Package Manager, as
+`--frozen --with-repos` does for [`rig proj sync`](proj.qmd#rig-proj-sync):
+
+```
+rig pkg sync --with-repos cran=https://ppm.example.com/cran/latest
+```

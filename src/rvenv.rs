@@ -265,6 +265,13 @@ fn bioc_repo_urls(
         None => format!("{}/{}", base, snapshot),
         Some(linux) => format!("{}/__linux__/{}/{}", base, linux, snapshot),
     };
+    bioc_mirror_urls(&base, bioc_version)
+}
+
+/// The Bioconductor repositories of release `bioc_version` under `base`,
+/// e.g. a Bioconductor mirror, as `(name, URL)`, see [`bioc_repo_urls`].
+fn bioc_mirror_urls(base: &str, bioc_version: &str) -> Vec<(&'static str, String)> {
+    let base = base.trim_end_matches('/');
     [
         ("BioCsoft", "bioc"),
         ("BioCann", "data/annotation"),
@@ -1498,7 +1505,12 @@ fn repositories_contents(
         .iter()
         .filter(|r| !r.is_cran() && !r.is_bioc() && r.url.is_some())
         .collect();
+    // A `cran` entry with the URL of a server that is not Package Manager,
+    // e.g. an internal CRAN mirror, is the main repository as it is.
+    let cran_mirror =
+        cran.and_then(|c| c.url.as_deref().filter(|_| instance_repo_url(c).is_none()));
     match cran
+        .filter(|_| cran_mirror.is_none())
         .and_then(|c| ppm_snapshot_url(&ppm_repo_base(c, "cran"), platform, &ppm_lock_snapshot(c)))
     {
         // `rig proj sync` installs P3M binaries for the lock file's target,
@@ -1517,6 +1529,10 @@ fn repositories_contents(
         // A source-only lock file has no P3M target, so there is nothing to
         // prefer over what the project asks for. A private Package Manager's
         // CRAN repository is still the main one.
+        None if cran_mirror.is_some() => {
+            let url = cran_mirror.unwrap_or(RVENV_DEFAULT_REPO_URL);
+            data.push(entry(RVENV_CRAN_NAME, url, "CRAN"))
+        }
         None if url_repos.is_empty() && cran_enabled => {
             let url = cran
                 .and_then(|c| instance_repo_url(c).and(c.snapshot_url.as_deref()))
@@ -1532,15 +1548,24 @@ fn repositories_contents(
         // is.
         if r.is_bioc() {
             if let Some(v) = bioc_version {
-                let base = ppm_repo_base(r, "bioconductor");
-                let snapshot = ppm_lock_snapshot(r);
-                for (name, url) in bioc_repo_urls(platform, &base, &snapshot, v) {
+                // A Bioconductor mirror, not Package Manager, has the
+                // releases at its root, without snapshots.
+                let urls = match r.url.as_deref().filter(|_| instance_repo_url(r).is_none()) {
+                    Some(mirror) => bioc_mirror_urls(mirror, v),
+                    None => bioc_repo_urls(
+                        platform,
+                        &ppm_repo_base(r, "bioconductor"),
+                        &ppm_lock_snapshot(r),
+                        v,
+                    ),
+                };
+                for (name, url) in urls {
                     data.push(entry(name, &url, name));
                 }
             }
             continue;
         }
-        // CRAN is P3M, above, whatever URL the entry has.
+        // CRAN is above: P3M or the Package Manager or mirror of the entry.
         if r.is_cran() {
             continue;
         }
@@ -2837,6 +2862,47 @@ mod tests {
     }
 
     #[test]
+    fn a_cran_and_bioc_mirror_replace_ppm() {
+        use crate::repos::detect::RepoType;
+        let repos = vec![
+            LockRepository {
+                repo_type: Some(RepoType::Bioc),
+                ..repo_at("bioc", "https://bioc.example.com/")
+            },
+            LockRepository {
+                repo_type: Some(RepoType::Cran),
+                ..repo_at("cran", "https://cran.example.com")
+            },
+        ];
+        let c = repositories_contents("jammy-x86_64", &repos, Some("3.22"));
+        let rows: Vec<(&str, &str)> = c
+            .data
+            .iter()
+            .map(|e| (e.name.as_str(), e.url.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                ("CRAN", "https://cran.example.com"),
+                ("BioCsoft", "https://bioc.example.com/packages/3.22/bioc"),
+                (
+                    "BioCann",
+                    "https://bioc.example.com/packages/3.22/data/annotation"
+                ),
+                (
+                    "BioCexp",
+                    "https://bioc.example.com/packages/3.22/data/experiment"
+                ),
+                (
+                    "BioCworkflows",
+                    "https://bioc.example.com/packages/3.22/workflows"
+                ),
+                ("BioCbooks", "https://bioc.example.com/packages/3.22/books"),
+            ]
+        );
+    }
+
+    #[test]
     fn a_linux_target_gets_its_own_binary_url() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
@@ -3175,7 +3241,9 @@ mod tests {
     }
 
     #[test]
-    fn a_project_repository_called_cran_does_not_duplicate_the_name() {
+    fn a_cran_entry_with_a_url_does_not_duplicate_the_name() {
+        // The `cran` entry with the URL of a CRAN mirror is the main
+        // repository, instead of P3M, and it is there only once.
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         let repos = vec![
@@ -3187,8 +3255,8 @@ mod tests {
             written_repositories(root),
             vec![(
                 "CRAN".to_string(),
-                PPM_MENU_NAME.to_string(),
-                format!("{}/cran/latest", ppm_url())
+                "CRAN".to_string(),
+                "https://cran.r-project.org".to_string()
             )]
         );
     }

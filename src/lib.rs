@@ -30,6 +30,7 @@ mod hardcoded;
 mod import;
 mod install;
 mod library;
+mod lock_repos;
 mod logging;
 mod macos;
 mod output;

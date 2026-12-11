@@ -54,6 +54,7 @@ mod import;
 mod install;
 mod install_receipt;
 mod library;
+mod lock_repos;
 mod logging;
 mod output;
 mod pager;

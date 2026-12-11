@@ -2469,7 +2469,15 @@ pub fn rig_app() -> Command {
                         .conflicts_with("frozen"),
                 )
                 .arg(exclude_newer_arg().conflicts_with_all(["frozen", "locked"]))
-                .args(proj_repos_args().map(|a| a.conflicts_with_all(["frozen", "locked"])))
+                .args(proj_repos_args().map(|a| {
+                    // With `--frozen`, `--with-repos <name>=<URL>` only
+                    // changes where packages are downloaded from.
+                    if a.get_id() == "with-repos" {
+                        a.conflicts_with("locked")
+                    } else {
+                        a.conflicts_with_all(["frozen", "locked"])
+                    }
+                }))
                 .arg(
                     Arg::new("dry-run")
                         .help(
@@ -3133,6 +3141,21 @@ pub fn rig_app() -> Command {
                         .long("max-concurrent")
                         .num_args(1)
                         .value_parser(clap::value_parser!(usize))
+                        .required(false),
+                )
+                .arg(
+                    Arg::new("with-repos")
+                        .help(
+                            "Download the packages of a repository of the lock file\n\
+                            from another server, given as name=URL, e.g.\n\
+                            cran=https://ppm.example.com/cran/latest. A\n\
+                            comma-separated list. Can be repeated.",
+                        )
+                        .long("with-repos")
+                        .visible_alias("index")
+                        .value_name("NAME=URL")
+                        .num_args(1)
+                        .action(clap::ArgAction::Append)
                         .required(false),
                 )
                 .arg(
@@ -4631,9 +4654,31 @@ mod tests {
                 .try_get_matches_from(["rig", "proj", cmd, "--without-repos"])
                 .is_ok());
         }
+        // A frozen sync takes `--with-repos`, to download from other
+        // servers, but not `--without-repos`; `--locked` takes neither.
         assert!(rig_app()
-            .try_get_matches_from(["rig", "proj", "sync", "--frozen", "--with-repos", "cran"])
+            .try_get_matches_from([
+                "rig",
+                "proj",
+                "sync",
+                "--frozen",
+                "--with-repos",
+                "cran=https://x.org"
+            ])
+            .is_ok());
+        assert!(rig_app()
+            .try_get_matches_from(["rig", "proj", "sync", "--frozen", "--without-repos=cran"])
             .is_err());
+        assert!(rig_app()
+            .try_get_matches_from(["rig", "proj", "sync", "--locked", "--with-repos", "cran"])
+            .is_err());
+        let matches = rig_app()
+            .try_get_matches_from(["rig", "pkg", "sync", "--index", "cran=https://x.org"])
+            .unwrap();
+        let (_, pkg) = matches.subcommand().unwrap();
+        let (_, sync) = pkg.subcommand().unwrap();
+        let with: Vec<&String> = sync.get_many::<String>("with-repos").unwrap().collect();
+        assert_eq!(with, vec!["cran=https://x.org"]);
 
         // `rig proj add` only has `--with-repos`.
         let add = sub(&["rig", "proj", "add", "--index", "acme=https://x.org", "cli"]);

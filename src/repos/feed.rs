@@ -796,7 +796,7 @@ impl MetadataFeed {
 
 /// The host that serves the package files of the P3M feeds, unless the
 /// configured repository of the feed does, see [`p3m_download_url`].
-const P3M_DOWNLOAD_URL: &str = "https://p3m.dev";
+pub(crate) const P3M_DOWNLOAD_URL: &str = "https://p3m.dev";
 
 /// The full URL of `url`, a `DownloadURL` from the metadata file at
 /// `file_url`, e.g. ALLPACKAGES, or a `url` from a binary index. It is either
