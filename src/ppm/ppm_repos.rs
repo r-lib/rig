@@ -13,6 +13,7 @@ use crate::output::OUTPUT;
 use crate::ppm::api::{self, ApiError, Query};
 use crate::ppm::{print_table, want_json, yesno};
 use crate::repos::binaries::ppm_url;
+use crate::repos::detect::{CuratedMode, PPM_SOURCE_CURATED_CRAN};
 
 /// Repository types whose packages `rig ppm pkg info` and `history` search.
 const PACKAGE_REPO_TYPES: &[&str] = &["R", "Bioconductor"];
@@ -22,8 +23,8 @@ const PACKAGE_REPO_TYPES: &[&str] = &["R", "Bioconductor"];
 ///
 /// With `--repo`, that is the only repository tried. Otherwise the R and
 /// Bioconductor repositories that are not hidden are tried in the order
-/// `/repos` lists them, like Package Manager does, and the first one that
-/// has the package wins. A 404 means the package is not in that repository.
+/// `/repos` lists them (by name, on the Package Manager versions seen so
+/// far), and the first one that has the package wins. A 404 means the package is not in that repository.
 /// Other errors, e.g. a repository needing a token, also move on to the next
 /// one, but if no repository has the package, the first of these errors is
 /// returned, since it might be the reason.
@@ -52,7 +53,7 @@ pub(crate) fn first_repo_with<T>(
 }
 
 /// The names of the R and Bioconductor repositories that are not hidden, in
-/// the server's order. Package Manager searches repositories in this order.
+/// the server's order.
 pub(crate) fn load_package_repos() -> Result<Vec<String>, Box<dyn Error>> {
     let repos: Vec<Repo> = api::get(&["repos"], &vec![])?;
     Ok(package_repos(&repos))
@@ -222,8 +223,89 @@ pub(crate) struct Repo {
     /// this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<bool>,
+    /// The sources of the repository, filled in by `rig ppm repos`. `None`
+    /// if they could not be read.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub sources: Option<Vec<RepoSource>>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, Value>,
+}
+
+/// A source of a repository, in the output of `rig ppm repos`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct RepoSource {
+    pub id: i64,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub source_type: String,
+    /// Only for curated CRAN sources.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub curated_mode: Option<CuratedMode>,
+}
+
+impl RepoSource {
+    /// The source type for a table, with the kind of a curated CRAN
+    /// source, e.g. `curated-cran (strict)`.
+    fn label(&self) -> String {
+        source_label(&self.source_type, self.curated_mode)
+    }
+}
+
+/// A source type, with the kind of a curated CRAN source, unless it is the
+/// default kind.
+fn source_label(source_type: &str, mode: Option<CuratedMode>) -> String {
+    match mode {
+        None | Some(CuratedMode::Default) => source_type.to_string(),
+        Some(m) => format!("{} ({})", source_type, m),
+    }
+}
+
+/// The sources of a repository for `rig ppm repos`. A Bioconductor
+/// repository lists each source once per Bioconductor version, these are
+/// merged.
+fn repo_sources(sources: &[Source]) -> Vec<RepoSource> {
+    let mut seen = std::collections::HashSet::new();
+    sources
+        .iter()
+        .filter(|s| seen.insert(s.id))
+        .map(|s| RepoSource {
+            id: s.id,
+            name: s.name.clone(),
+            source_type: s.type_name(),
+            curated_mode: s.curated_mode(),
+        })
+        .collect()
+}
+
+/// The `sources` cell of `rig ppm repos`: the source types, each once.
+/// `?` if the sources could not be read.
+fn sources_cell(sources: Option<&[RepoSource]>) -> String {
+    let Some(sources) = sources else {
+        return "?".to_string();
+    };
+    let mut labels: Vec<String> = vec![];
+    for l in sources.iter().map(|s| s.label()) {
+        if !labels.contains(&l) {
+            labels.push(l);
+        }
+    }
+    labels.join(", ")
+}
+
+/// The sources of each of `repos`, from `base`, queried in parallel.
+/// `None` for a repository whose sources cannot be read, e.g. because it
+/// needs a token.
+async fn load_repo_sources_at(base: &str, repos: &[Repo]) -> Vec<Option<Vec<Source>>> {
+    futures::future::join_all(repos.iter().map(|r| async move {
+        match api::get_at::<SourceList>(base, &["repos", &r.name, "sources"], &vec![]).await {
+            Ok(list) => Some(list.into_vec()),
+            Err(e) => {
+                log::debug!("Cannot read the sources of repository {}: {}", r.name, e);
+                None
+            }
+        }
+    }))
+    .await
 }
 
 pub fn sc_ppm_repos(
@@ -239,15 +321,22 @@ pub fn sc_ppm_repos(
     if !args.get_flag("all") {
         repos.retain(|r| !r.hidden);
     }
-    // Keep the server's order: it is the order Package Manager searches
-    // repositories in.
+    // Keep the server's order, do not sort.
+
+    let base = ppm_url();
+    let sources = crate::utils::block_on(load_repo_sources_at(&base, &repos));
+    for (r, s) in repos.iter_mut().zip(sources) {
+        // Do not output a `sources` field of the server twice.
+        r.extra.remove("sources");
+        r.sources = s.map(|s| repo_sources(&s));
+    }
 
     if want_json(args, ppmargs, mainargs) {
         println!("{}", serde_json::to_string_pretty(&repos)?);
         return Ok(());
     }
     let with_hidden = args.get_flag("all");
-    let mut spec = "{:<}   {:<}   {:<}   {:<}   {:<}".to_string();
+    let mut spec = "{:<}   {:<}   {:<}   {:<}   {:<}   {:<}".to_string();
     if with_hidden {
         spec.push_str("   {:<}");
     }
@@ -257,18 +346,19 @@ pub fn sc_ppm_repos(
         .with_cell("id")
         .with_cell("type")
         .with_cell("auth")
+        .with_cell("sources")
         .with_cell("url");
     if with_hidden {
         header = header.with_cell("hidden");
     }
     tab.add_row(header);
-    let base = ppm_url();
     for r in &repos {
         let mut row = Row::new()
             .with_cell(&r.name)
             .with_cell(r.id)
             .with_cell(&r.repo_type)
             .with_cell(yesno(r.auth.unwrap_or(false)))
+            .with_cell(sources_cell(r.sources.as_deref()))
             .with_cell(format!("{}/{}/latest", base, r.name));
         if with_hidden {
             row = row.with_cell(yesno(r.hidden));
@@ -575,6 +665,23 @@ impl Source {
         self.extra.get("bioc_version").and_then(|v| v.as_str())
     }
 
+    /// The kind of a curated CRAN source, from its `strict` and
+    /// `no_archived` flags. `None` for other sources, these may have the
+    /// flags as well.
+    pub fn curated_mode(&self) -> Option<CuratedMode> {
+        if self.source_type.as_i64() != Some(PPM_SOURCE_CURATED_CRAN) {
+            return None;
+        }
+        let flag = |k: &str| self.extra.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+        Some(CuratedMode::from_flags(flag("strict"), flag("no_archived")))
+    }
+
+    /// The source type for a table, with the kind of a curated CRAN source,
+    /// e.g. `curated-cran (strict)`.
+    pub fn label(&self) -> String {
+        source_label(&self.type_name(), self.curated_mode())
+    }
+
     pub fn type_name(&self) -> String {
         match &self.source_type {
             Value::Number(n) => n
@@ -626,6 +733,15 @@ enum SourceList {
     Plain(Vec<Source>),
 }
 
+impl SourceList {
+    fn into_vec(self) -> Vec<Source> {
+        match self {
+            SourceList::Wrapped { sources } => sources,
+            SourceList::Plain(sources) => sources,
+        }
+    }
+}
+
 /// The sources of a repository, or with `None` all sources, which needs a
 /// token.
 pub(crate) fn load_sources(repo: Option<&str>) -> Result<Vec<Source>, Box<dyn Error>> {
@@ -633,10 +749,7 @@ pub(crate) fn load_sources(repo: Option<&str>) -> Result<Vec<Source>, Box<dyn Er
         Some(repo) => SourceList::Plain(api::get(&["repos", repo, "sources"], &vec![])?),
         None => api::get(&["sources"], &vec![])?,
     };
-    Ok(match list {
-        SourceList::Wrapped { sources } => sources,
-        SourceList::Plain(sources) => sources,
-    })
+    Ok(list.into_vec())
 }
 
 pub fn sc_ppm_sources(
@@ -660,7 +773,7 @@ pub fn sc_ppm_sources(
     let columns: Vec<Column> = vec![
         ("name", |s| s.name.clone()),
         ("id", |s| s.id.to_string()),
-        ("type", |s| s.type_name()),
+        ("type", |s| s.label()),
         ("order", |s| source_field(s, "order")),
         ("bioc_version", |s| source_field(s, "bioc_version")),
         ("snapshot", |s| source_field(s, "snapshot")),
@@ -1144,6 +1257,99 @@ mod tests {
         assert_eq!(sources[0].type_name(), "local");
         assert_eq!(source_type_name(15), "curated-bioc");
         assert_eq!(source_type_name(99), "unknown");
+    }
+
+    #[test]
+    fn test_source_curated_mode() {
+        let json = r#"[
+            {"id":16,"name":"c-strict","type":2,"strict":true},
+            {"id":17,"name":"c-noarch","type":2,"no_archived":true},
+            {"id":18,"name":"c-default","type":2},
+            {"id":1,"name":"cran","type":1,"strict":true}
+        ]"#;
+        let s: Vec<Source> = serde_json::from_str(json).unwrap();
+        assert_eq!(s[0].curated_mode(), Some(CuratedMode::Strict));
+        assert_eq!(s[0].label(), "curated-cran (strict)");
+        assert_eq!(s[1].curated_mode(), Some(CuratedMode::NoArchived));
+        assert_eq!(s[1].label(), "curated-cran (no-archived)");
+        assert_eq!(s[2].curated_mode(), Some(CuratedMode::Default));
+        assert_eq!(s[2].label(), "curated-cran");
+        assert_eq!(s[3].curated_mode(), None);
+        assert_eq!(s[3].label(), "cran");
+    }
+
+    #[test]
+    fn test_repo_sources_and_cell() {
+        let json = r#"[
+            {"id":5,"name":"bioc","type":7,"bioc_version":"3.22"},
+            {"id":5,"name":"bioc","type":7,"bioc_version":"3.21"},
+            {"id":3,"name":"internal","type":0},
+            {"id":4,"name":"gh","type":3},
+            {"id":6,"name":"gh2","type":3},
+            {"id":16,"name":"c","type":2,"strict":true}
+        ]"#;
+        let s: Vec<Source> = serde_json::from_str(json).unwrap();
+        let rs = repo_sources(&s);
+        assert_eq!(
+            rs.iter().map(|s| s.id).collect::<Vec<_>>(),
+            vec![5, 3, 4, 6, 16]
+        );
+        assert_eq!(
+            sources_cell(Some(&rs)),
+            "bioc, local, git, curated-cran (strict)"
+        );
+        assert_eq!(sources_cell(None), "?");
+        assert_eq!(sources_cell(Some(&[])), "");
+
+        let out = serde_json::to_value(&rs[4]).unwrap();
+        assert_eq!(
+            out,
+            serde_json::json!({"id":16,"name":"c","type":"curated-cran","curated_mode":"strict"})
+        );
+        let out = serde_json::to_value(&rs[0]).unwrap();
+        assert!(out.get("curated_mode").is_none());
+    }
+
+    #[test]
+    fn test_repo_sources_json() {
+        let json = r#"[{"id":2,"name":"cran","type":"R","sources":"server"}]"#;
+        let mut repos: Vec<Repo> = serde_json::from_str(json).unwrap();
+        assert!(repos[0].sources.is_none());
+        repos[0].extra.remove("sources");
+        let out = serde_json::to_value(&repos[0]).unwrap();
+        assert!(out.get("sources").is_none());
+        repos[0].sources = Some(vec![]);
+        let out = serde_json::to_value(&repos[0]).unwrap();
+        assert_eq!(out["sources"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn test_load_repo_sources() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let server = rt.block_on(MockServer::start());
+        rt.block_on(
+            Mock::given(method("GET"))
+                .and(path("/__api__/repos/cran/sources"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+                    {"id": 1, "name": "cran", "type": 1}
+                ])))
+                .mount(&server),
+        );
+        rt.block_on(
+            Mock::given(method("GET"))
+                .and(path("/__api__/repos/private/sources"))
+                .respond_with(ResponseTemplate::new(401).set_body_string("unauthorized"))
+                .mount(&server),
+        );
+        let json = r#"[{"id":2,"name":"cran","type":"R"},{"id":3,"name":"private","type":"R"}]"#;
+        let repos: Vec<Repo> = serde_json::from_str(json).unwrap();
+        let found = rt.block_on(load_repo_sources_at(&server.uri(), &repos));
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].as_ref().unwrap()[0].type_name(), "cran");
+        assert!(found[1].is_none());
     }
 
     #[test]

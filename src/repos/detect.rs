@@ -624,18 +624,25 @@ impl CuratedMode {
         }
     }
 
+    /// The mode of a curated CRAN source, from its `strict` and
+    /// `no_archived` flags in the PPM API. A strict source keeps every
+    /// version it served, so `strict` wins.
+    pub(crate) fn from_flags(strict: bool, no_archived: bool) -> CuratedMode {
+        if strict {
+            CuratedMode::Strict
+        } else if no_archived {
+            CuratedMode::NoArchived
+        } else {
+            CuratedMode::Default
+        }
+    }
+
     /// The mode of a curated CRAN source, from its flags in the PPM API.
     fn of(source: &PpmSource) -> Option<CuratedMode> {
         if source.source_type != PPM_SOURCE_CURATED_CRAN {
             return None;
         }
-        Some(if source.strict {
-            CuratedMode::Strict
-        } else if source.no_archived {
-            CuratedMode::NoArchived
-        } else {
-            CuratedMode::Default
-        })
+        Some(CuratedMode::from_flags(source.strict, source.no_archived))
     }
 }
 
@@ -650,7 +657,7 @@ const PPM_SOURCE_CRAN: i64 = 1;
 const PPM_SOURCE_BIOC: i64 = 7;
 const PPM_SOURCE_GIT: i64 = 3;
 const PPM_SOURCE_LOCAL: i64 = 0;
-const PPM_SOURCE_CURATED_CRAN: i64 = 2;
+pub(crate) const PPM_SOURCE_CURATED_CRAN: i64 = 2;
 const PPM_SOURCE_CURATED_BIOC: i64 = 15;
 
 /// `sources` is not empty and every source is of type `stype`.
@@ -1736,6 +1743,12 @@ mod tests {
             Some(CuratedMode::NoArchived)
         );
         assert_eq!(of(PPM_SOURCE_CRAN, false, true), None);
+        assert_eq!(CuratedMode::from_flags(true, true), CuratedMode::Strict);
+        assert_eq!(
+            CuratedMode::from_flags(false, true),
+            CuratedMode::NoArchived
+        );
+        assert_eq!(CuratedMode::from_flags(false, false), CuratedMode::Default);
         let json = r#"[{"id":16,"type":2,"strict":true},{"id":15,"type":2,"no_archived":true}]"#;
         let srcs: Vec<PpmSource> = serde_json::from_str(json).unwrap();
         assert_eq!(CuratedMode::of(&srcs[0]), Some(CuratedMode::Strict));
