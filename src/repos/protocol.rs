@@ -97,6 +97,8 @@ fn block_source(
         | RepoType::PpmCranExtendedOffline
         | RepoType::PpmCuratedCranExternal
         | RepoType::PpmCuratedCranExtendedOffline
+        | RepoType::PpmMixedCranExternal
+        | RepoType::PpmMixedCranExtendedOffline
         | RepoType::PpmOther
         | RepoType::PpmSnapshot
         | RepoType::PpmGit
@@ -153,6 +155,8 @@ fn vuln_source(
         | RepoType::PpmCranExtendedOffline
         | RepoType::PpmCuratedCranExternal
         | RepoType::PpmCuratedCranExtendedOffline
+        | RepoType::PpmMixedCranExternal
+        | RepoType::PpmMixedCranExtendedOffline
         | RepoType::PpmOther
         | RepoType::PpmSnapshot => {
             let (base, name) = (repo.ppm_base.as_ref()?, repo.ppm_repo.as_ref()?);
