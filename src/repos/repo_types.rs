@@ -70,8 +70,8 @@ pub fn resolve_repo(url: &str, declared: Option<RepoType>) -> DetectedRepo {
 /// Whether a declared type still needs detection, for the details that do
 /// not follow from the URL: the repositories of a PPM root, whether a PPM
 /// CRAN repository serves its own extended metadata, and whether the
-/// extended metadata of a PPM CRAN, Bioconductor or curated repository can
-/// be reached.
+/// extended metadata of a PPM CRAN, Bioconductor, curated or mixed repository
+/// can be reached.
 fn needs_detection(rtype: RepoType) -> bool {
     matches!(
         rtype,
@@ -80,6 +80,7 @@ fn needs_detection(rtype: RepoType) -> bool {
             | RepoType::PpmBioc
             | RepoType::PpmCuratedCranExternal
             | RepoType::PpmCuratedBiocExternal
+            | RepoType::PpmMixedCranExternal
     )
 }
 
@@ -143,12 +144,16 @@ where
                 describe(url, RepoType::PpmBioc)
             }
         }
-        // And for a curated repository, which needs one of them.
-        Some(declared @ (RepoType::PpmCuratedCranExternal | RepoType::PpmCuratedBiocExternal)) => {
-            let offline = if declared == RepoType::PpmCuratedCranExternal {
-                RepoType::PpmCuratedCranExtendedOffline
-            } else {
-                RepoType::PpmCuratedBiocExtendedOffline
+        // And for a curated or mixed repository, which needs one of them.
+        Some(
+            declared @ (RepoType::PpmCuratedCranExternal
+            | RepoType::PpmCuratedBiocExternal
+            | RepoType::PpmMixedCranExternal),
+        ) => {
+            let offline = match declared {
+                RepoType::PpmCuratedCranExternal => RepoType::PpmCuratedCranExtendedOffline,
+                RepoType::PpmMixedCranExternal => RepoType::PpmMixedCranExtendedOffline,
+                _ => RepoType::PpmCuratedBiocExtendedOffline,
             };
             let detected = cached_or_detect(url, cache, now, &detect, false);
             if detected.repo_type == offline {
@@ -225,6 +230,7 @@ fn cache_ttl(repo: &DetectedRepo) -> Duration {
                 | RepoType::PpmBiocExtendedOffline
                 | RepoType::PpmCuratedCranExtendedOffline
                 | RepoType::PpmCuratedBiocExtendedOffline
+                | RepoType::PpmMixedCranExtendedOffline
         )
     };
     let offline =
@@ -371,6 +377,11 @@ mod tests {
                 RepoType::PpmCuratedBiocExternal,
                 RepoType::PpmCuratedBiocExtendedOffline,
                 "https://ppm.acme.com/curated-bioc/latest",
+            ),
+            (
+                RepoType::PpmMixedCranExternal,
+                RepoType::PpmMixedCranExtendedOffline,
+                "https://ppm.acme.com/all/latest",
             ),
         ] {
             let det = move |url: &str| -> Result<DetectedRepo, Box<dyn Error>> {

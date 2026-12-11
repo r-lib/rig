@@ -23,6 +23,7 @@
 //! [`crate::repos::cranlike_metadata`]. It only asks about a package when
 //! its current version is new.
 
+use std::collections::HashSet;
 use std::error::Error;
 
 use futures::stream::{self, StreamExt};
@@ -47,11 +48,18 @@ pub(crate) struct ApiRecord {
     /// The transaction that added this version.
     #[serde(default)]
     pub tran_create: i64,
+    /// The transaction that archived this version, if it is archived.
+    #[serde(default)]
+    pub tran_archive: Option<i64>,
     /// The sha256 of the source package.
     #[serde(default)]
     pub checksum: String,
     /// The name of the source, e.g. `github`.
     pub source: Option<String>,
+    /// The id of the source, to look up its type in a mixed repository, see
+    /// [`fetch_sources`].
+    #[serde(default)]
+    pub source_id: i64,
     /// When the version was added, e.g. `2026-11-21T11:32:22.521005Z`.
     pub occurred: Option<String>,
     pub depends: Option<String>,
@@ -147,6 +155,67 @@ impl ApiRecord {
     }
 }
 
+/// A source of a Package Manager repository, from
+/// `__api__/repos/<repo>/sources`.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct RepoSource {
+    pub id: i64,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub source_type: i64,
+}
+
+impl RepoSource {
+    /// The kind of the source in a PPM source string, `<kind>::<name>`,
+    /// see [`crate::dcf::is_cran_source`]. `cran` for a CRAN or curated
+    /// CRAN source.
+    pub fn kind(&self) -> &'static str {
+        match self.source_type {
+            1 | 2 => "cran",
+            3 => "git",
+            0 => "local",
+            _ => "other",
+        }
+    }
+
+    pub fn is_cran(&self) -> bool {
+        self.kind() == "cran"
+    }
+}
+
+/// The sources of `ppm`'s repository.
+#[tokio::main]
+pub(crate) async fn fetch_sources(ppm: &PpmRepoRef) -> Result<Vec<RepoSource>, Box<dyn Error>> {
+    let client = http_client();
+    let url = api_url(&ppm.base, &["repos", &ppm.repo, "sources"], &vec![])?;
+    let req = crate::auth::api_request(&client, reqwest::Method::GET, url.as_str());
+    let (_, body) = crate::ppm::api::send(req).await?;
+    let sources: Vec<RepoSource> = serde_json::from_slice(&body)
+        .map_err(|e| format!("Cannot parse Package Manager response from {}: {}", url, e))?;
+    Ok(sources)
+}
+
+impl ApiRecord {
+    /// The URL of the source package of this version of a mixed repository,
+    /// in the snapshot of transaction `tran`, the last transaction of the
+    /// repository. Not the snapshot of `tran_create`: that is a transaction
+    /// of the source, and the repository may be younger than the source,
+    /// then its snapshot of that transaction is empty. An archived version
+    /// is in `src/contrib/Archive/<package>`.
+    pub(crate) fn mixed_download_url(&self, ppm: &PpmRepoRef, tran: i64) -> String {
+        let file = format!("{}_{}.tar.gz", self.name, self.version);
+        match self.tran_archive {
+            Some(t) if t > 0 => format!(
+                "{}/src/contrib/Archive/{}/{}",
+                snapshot_url(ppm, tran),
+                self.name,
+                file
+            ),
+            _ => format!("{}/src/contrib/{}", snapshot_url(ppm, tran), file),
+        }
+    }
+}
+
 /// What rig knows about a package already: the versions it has records of.
 #[derive(Debug, Clone)]
 pub(crate) struct Wanted {
@@ -175,15 +244,21 @@ async fn get_record(
 /// The records of the versions of `w.package` that are not in `w.known`,
 /// the current one last. An error if any request fails, then nothing is
 /// stored, and rig asks again next time. A version that the API does not
-/// know is left out.
+/// know is left out. If the current version comes from one of the sources
+/// `cran_sources`, only that one: a package comes from one source, and the
+/// CRAN packages of a mixed repository have no history.
 async fn fetch_package(
     client: &reqwest::Client,
     ppm: &PpmRepoRef,
     w: &Wanted,
+    cran_sources: &HashSet<i64>,
 ) -> Result<Vec<ApiRecord>, Box<dyn Error>> {
     let current = get_record(client, ppm, &w.package, None).await?;
     if current.version.is_empty() {
         return Err(format!("{} is not in repository {}", w.package, ppm.repo).into());
+    }
+    if cran_sources.contains(&current.source_id) {
+        return Ok(vec![current]);
     }
     let mut out = vec![];
     for a in &current.archived {
@@ -208,18 +283,19 @@ async fn fetch_package(
 
 /// The records of the versions in `wanted` that rig does not know yet, per
 /// package. A package whose requests failed is left out, with a debug
-/// message.
+/// message. For `cran_sources`, see [`fetch_package`].
 #[tokio::main]
 pub(crate) async fn fetch_new_versions(
     ppm: &PpmRepoRef,
     wanted: &[Wanted],
+    cran_sources: &HashSet<i64>,
 ) -> Vec<(String, Vec<ApiRecord>)> {
     let client = http_client();
     stream::iter(wanted.iter())
         .map(|w| {
             let client = &client;
             async move {
-                match fetch_package(client, ppm, w).await {
+                match fetch_package(client, ppm, w, cran_sources).await {
                     Ok(recs) => Some((w.package.clone(), recs)),
                     Err(e) => {
                         debug!(
@@ -478,7 +554,7 @@ mod tests {
             },
         ];
         // `fetch_new_versions` makes its own runtime.
-        let got = std::thread::spawn(move || fetch_new_versions(&ppm, &wanted))
+        let got = std::thread::spawn(move || fetch_new_versions(&ppm, &wanted, &HashSet::new()))
             .join()
             .unwrap();
         // `broken` failed, so it is left out, to be asked again next time.
@@ -493,5 +569,69 @@ mod tests {
             .collect();
         assert_eq!(versions, vec![("2.0", 20), ("3.0", 30)]);
         assert_eq!(recs[0].checksum, "sha-2.0");
+    }
+
+    #[test]
+    fn sources_of_a_mixed_repository() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let server = rt.block_on(MockServer::start());
+        rt.block_on(
+            Mock::given(method("GET"))
+                .and(path("/__api__/repos/all/sources"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([
+                    {"id": 5, "name": "github", "type": 3, "order": 1},
+                    {"id": 1, "name": "cran", "type": 1, "order": 2},
+                    {"id": 9, "name": "uploads", "type": 0, "order": 3},
+                    {"id": 6, "name": "curated", "type": 2, "order": 4}
+                ])))
+                .mount(&server),
+        );
+        let ppm = PpmRepoRef {
+            base: server.uri(),
+            repo: "all".to_string(),
+            kind: crate::repos::feed::PPM_MIXED_KIND,
+        };
+        assert!(ppm.is_mixed());
+        let sources = fetch_sources(&ppm).unwrap();
+        let kinds: Vec<(i64, &str, bool)> = sources
+            .iter()
+            .map(|s| (s.id, s.kind(), s.is_cran()))
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![
+                (5, "git", false),
+                (1, "cran", true),
+                (9, "local", false),
+                (6, "cran", true)
+            ]
+        );
+        // A record of the API has the id of its source.
+        let rec: ApiRecord = serde_json::from_value(serde_json::json!({
+            "name": "cli", "version": "3.6.6.9000", "source": "github", "source_id": 5,
+            "tran_create": 9, "tran_archive": null
+        }))
+        .unwrap();
+        assert_eq!(rec.source_id, 5);
+        // Its file is at the last transaction of the repository, which may
+        // be younger than transaction 9 of the source.
+        assert_eq!(
+            rec.mixed_download_url(&ppm, 42),
+            format!("{}/all/42/src/contrib/cli_3.6.6.9000.tar.gz", server.uri())
+        );
+        let archived = ApiRecord {
+            tran_archive: Some(23),
+            ..rec
+        };
+        assert_eq!(
+            archived.mixed_download_url(&ppm, 42),
+            format!(
+                "{}/all/42/src/contrib/Archive/cli/cli_3.6.6.9000.tar.gz",
+                server.uri()
+            )
+        );
     }
 }

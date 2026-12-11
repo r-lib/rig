@@ -29,6 +29,17 @@
 //!   Archived source packages are in `src/contrib/Archive/<pkg>/`, archived
 //!   CRAN Linux binaries in `bin/linux/<distro>-<arch>/<R version>/src/contrib/Archive/<pkg>/`.
 //!   There are no archived macOS, Windows or Bioconductor binaries.
+//!
+//! A mixed repository, `ppm-mixed-cran-external`, with a CRAN or curated
+//! CRAN source and Git or local sources, uses the same filter: Package
+//! Manager serves each package from one source only, so the CRAN versions
+//! of a package that comes from a Git source are not in the repository.
+//! But a transaction of a mixed repository only has the packages of its Git
+//! and local sources, and it has no plain dated snapshots, so the set is
+//! read at `latest`, see [`CuratedRepo::latest`], and its files are cached
+//! for [`TRANSACTION_TTL`]. A binary keeps the date of its build from the
+//! extended metadata, which [`crate::repos::mixed::pin_lock`] turns into a
+//! snapshot of the repository.
 
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
@@ -68,7 +79,8 @@ impl CuratedRepo {
 /// documentation.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CuratedSet {
-    /// The transaction the set is at, see [`transaction`].
+    /// The transaction the set is at, see [`transaction`], 0 for
+    /// `latest`, see [`CuratedRepo::latest`].
     pub tran: i64,
     /// The URL of the repository, `<base>/<repo>`.
     url: String,
@@ -177,7 +189,16 @@ impl CuratedSet {
         if segs.len() <= pos + 1 || !is_snapshot(segs[pos]) {
             return None;
         }
-        let tran = self.tran.to_string();
+        // At `latest`, i.e. a mixed repository: keep the date of the build,
+        // see `crate::repos::mixed::pin_lock`.
+        if self.tran == 0 {
+            if !self.allows(package, version) {
+                return None;
+            }
+            let query = query.map(|q| format!("?{}", q)).unwrap_or_default();
+            return Some(format!("{}/{}{}", self.url, segs.join("/"), query));
+        }
+        let tran = snapshot_name(self.tran);
         let query = query.map(|q| format!("?{}", q)).unwrap_or_default();
 
         let is_current = self
@@ -230,21 +251,29 @@ pub fn load(repo: &CuratedRepo) -> Result<Arc<CuratedSet>, Box<dyn Error>> {
     if let Some(set) = SETS.lock().unwrap().get(repo) {
         return Ok(set.clone());
     }
-    let tran = transaction(repo)?;
+    let tran = if repo.latest { 0 } else { transaction(repo)? };
     let set = Arc::new(load_at(repo, tran)?);
     SETS.lock().unwrap().insert(repo.clone(), set.clone());
     Ok(set)
 }
 
-/// The curated set of `repo` at transaction `tran`.
+/// The curated set of `repo` at transaction `tran`, or at `latest` if
+/// `tran` is 0.
 fn load_at(repo: &CuratedRepo, tran: i64) -> Result<CuratedSet, Box<dyn Error>> {
     let mut set = CuratedSet::new(&repo.url(), tran);
+    let fetch = |url: &str| {
+        if tran == 0 {
+            fetch_recent(url)
+        } else {
+            fetch_cached(url)
+        }
+    };
     for (i, contrib) in contrib_urls(repo, tran).iter().enumerate() {
         // Only the first repository must have a `PACKAGES` file: the
         // other repositories of a Bioconductor release are often missing.
-        let packages = match fetch_cached(&format!("{}/PACKAGES.gz", contrib))? {
+        let packages = match fetch(&format!("{}/PACKAGES.gz", contrib))? {
             Some(p) => Some(p),
-            None => fetch_cached(&format!("{}/PACKAGES", contrib))?,
+            None => fetch(&format!("{}/PACKAGES", contrib))?,
         };
         let packages = match packages {
             Some(p) => decompress_gzip_maybe(p)?,
@@ -255,7 +284,7 @@ fn load_at(repo: &CuratedRepo, tran: i64) -> Result<CuratedSet, Box<dyn Error>> 
             }
         };
         let archive_url = format!("{}/Meta/archive.rds", contrib);
-        let archive = match fetch_cached(&archive_url)? {
+        let archive = match fetch(&archive_url)? {
             Some(bytes) => parse_archive_rds(&bytes)?,
             None => {
                 debug!("No archived packages at {}", archive_url);
@@ -265,9 +294,9 @@ fn load_at(repo: &CuratedRepo, tran: i64) -> Result<CuratedSet, Box<dyn Error>> 
         set.add(contrib, &packages, &archive)?;
     }
     debug!(
-        "Curated repository {} at transaction {}: {} current and {} archived packages",
+        "Curated repository {} at {}: {} current and {} archived packages",
         repo.display_name(),
-        tran,
+        snapshot_name(tran),
         set.current.len(),
         set.archived.len()
     );
@@ -275,10 +304,10 @@ fn load_at(repo: &CuratedRepo, tran: i64) -> Result<CuratedSet, Box<dyn Error>> 
 }
 
 /// The URLs of the `src/contrib` directories of `repo` at transaction
-/// `tran`: one for CRAN, one per repository of the release for
-/// Bioconductor, `bioc` first.
+/// `tran`, or at `latest` if `tran` is 0: one for CRAN, one per repository
+/// of the release for Bioconductor, `bioc` first.
 fn contrib_urls(repo: &CuratedRepo, tran: i64) -> Vec<String> {
-    contrib_urls_at(repo, &format!("{}/{}", repo.url(), tran))
+    contrib_urls_at(repo, &format!("{}/{}", repo.url(), snapshot_name(tran)))
 }
 
 /// The same as [`contrib_urls`], below `root`, the URL of the repository
@@ -291,6 +320,50 @@ fn contrib_urls_at(repo: &CuratedRepo, root: &str) -> Vec<String> {
             .map(|(_, sub)| format!("{}/packages/{}/{}/src/contrib", root, v, sub))
             .collect(),
     }
+}
+
+/// The snapshot of transaction `tran` in a URL: `latest` for 0.
+fn snapshot_name(tran: i64) -> String {
+    if tran == 0 {
+        "latest".to_string()
+    } else {
+        tran.to_string()
+    }
+}
+
+/// `url`, a file at `latest`, from the cache if it is younger than
+/// [`TRANSACTION_TTL`], or downloaded and cached. If it cannot be
+/// downloaded, an older cached copy is used. `None` if it does not exist.
+fn fetch_recent(url: &str) -> Result<Option<Vec<u8>>, Box<dyn Error>> {
+    let path = cache_file(url)?;
+    let age = std::fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|m| SystemTime::now().duration_since(m).ok());
+    if age.is_some_and(|a| a < TRANSACTION_TTL) {
+        if let Ok(bytes) = std::fs::read(&path) {
+            debug!("{} from the cache", url);
+            return Ok(Some(bytes).filter(|b| !b.is_empty()));
+        }
+    }
+    let bytes = match fetch_optional(url) {
+        Ok(b) => b,
+        Err(e) => match std::fs::read(&path) {
+            Ok(bytes) => {
+                debug!("Using the cached copy of {}: {}", url, e);
+                return Ok(Some(bytes).filter(|b| !b.is_empty()));
+            }
+            Err(_) => return Err(e),
+        },
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, bytes.as_deref().unwrap_or(&[])).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+    Ok(bytes)
 }
 
 /// The cache file of `url`, a file at a fixed transaction.
@@ -387,7 +460,7 @@ pub fn bioc_lock_transaction(base: &str, repo: &str) -> Result<i64, Box<dyn Erro
             base: base.to_string(),
             repo: repo.to_string(),
             bioc_version: Some(version),
-            snapshot: None,
+            ..Default::default()
         };
         let t = latest_transaction(&curated)?;
         last = last.max(Some(t));
@@ -1039,6 +1112,7 @@ mod tests {
             repo: "cb".to_string(),
             bioc_version: Some(v.to_string()),
             snapshot: Some(snapshot.to_string()),
+            ..Default::default()
         };
         assert_eq!(transaction(&at("3.23", "40")).unwrap(), 40);
         assert_eq!(transaction(&at("3.22", "40")).unwrap(), 30);

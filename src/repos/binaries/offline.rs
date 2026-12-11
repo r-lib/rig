@@ -39,7 +39,7 @@
 //! of archived macOS, Windows or Bioconductor versions.
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::error::Error;
 use std::time::Duration;
 
@@ -108,6 +108,12 @@ pub struct Candidate {
     pub version: RPackageVersion,
     /// `latest` or a date.
     pub snapshot: String,
+    /// The first day of the build, `YYYY-MM-DD`: the day the version or a
+    /// version of its `LinkingTo` closure was published, the date of the
+    /// build in CRAN's binary index. A mixed repository locks a build at the
+    /// snapshot of this date, see [`crate::repos::mixed`]. For a curated
+    /// repository the same as `snapshot`.
+    pub start: String,
     /// The `LinkingTo` closure, with the versions and their `Id`s.
     pub linkingto: Vec<(String, RPackageVersion, String)>,
 }
@@ -238,9 +244,15 @@ pub fn candidates(feed: &dyn FeedVersions, package: &str) -> Vec<Candidate> {
             if builds.iter().any(|b| b.linkingto == linkingto) {
                 continue;
             }
+            let start = match part_start {
+                Some(s) if s.as_str() >= FIRST_SNAPSHOT => s.clone(),
+                Some(_) => FIRST_SNAPSHOT.to_string(),
+                None => snapshot.clone(),
+            };
             builds.push(Candidate {
                 version: v.version.clone(),
                 snapshot,
+                start,
                 linkingto,
             });
         }
@@ -276,6 +288,7 @@ pub fn curated_candidates(
             let c = Candidate {
                 version: v.version,
                 snapshot: tran.to_string(),
+                start: tran.to_string(),
                 linkingto,
             };
             (c, v.archived)
@@ -633,8 +646,16 @@ impl OfflineBinaryLoader {
         packages: &[String],
     ) -> Vec<(String, usize, Candidate, String)> {
         let mut out = vec![];
+        for (idx, (_, source, repo_id, _)) in self.feeds.iter().enumerate() {
+            if source.mixed {
+                out.extend(self.mixed_candidates_of(conn, packages, idx, source, *repo_id));
+            }
+        }
         for package in packages {
             for (idx, (_, source, repo_id, snapshot)) in self.feeds.iter().enumerate() {
+                if source.mixed {
+                    continue;
+                }
                 let fv = DbFeedVersions {
                     conn,
                     repo_id: *repo_id,
@@ -647,7 +668,7 @@ impl OfflineBinaryLoader {
                 {
                     continue;
                 }
-                if source.curated {
+                if source.own_versions_only() {
                     for (c, archived) in curated_candidates(&fv, package, snapshot) {
                         let Some(url) = curated_binary_url(
                             source,
@@ -678,6 +699,92 @@ impl OfflineBinaryLoader {
                     out.push((package.clone(), idx, c, url));
                 }
             }
+        }
+        out
+    }
+
+    /// The candidates of `packages` in the mixed feed `idx`, with their URLs,
+    /// see [`crate::repos::mixed`]. A CRAN version has the builds of
+    /// [`candidates`], each at the snapshot of the repository at its first
+    /// day, the same snapshot as with CRAN's binary index. Any other version
+    /// has one build, at its snapshot from the history API.
+    fn mixed_candidates_of(
+        &self,
+        conn: &Connection,
+        packages: &[String],
+        idx: usize,
+        source: &OfflineSource,
+        repo_id: i64,
+    ) -> Vec<(String, usize, Candidate, String)> {
+        let fv = DbFeedVersions {
+            conn,
+            repo_id,
+            cache: &self.versions,
+        };
+        let repo = crate::repos::mixed::MixedRepo::new(&source.ppm_base, &source.ppm_repo);
+        let wanted: BTreeMap<String, Vec<String>> = packages
+            .iter()
+            .map(|p| {
+                let versions: Vec<String> = fv
+                    .versions(p)
+                    .into_iter()
+                    .map(|v| v.version.to_string())
+                    .collect();
+                (p.clone(), versions)
+            })
+            .filter(|(_, vs)| !vs.is_empty())
+            .collect();
+        if wanted.is_empty() {
+            return vec![];
+        }
+        let pins = crate::repos::mixed::snapshots(&repo, &wanted);
+        let is_cran = |package: &str, version: &str| {
+            pins.get(&(package.to_string(), version.to_string()))
+                .is_none_or(|p| p.cran != Some(false))
+        };
+
+        let mut builds: Vec<(String, Candidate)> = vec![];
+        for package in wanted.keys() {
+            builds.extend(
+                candidates(&fv, package)
+                    .into_iter()
+                    .map(|c| (package.clone(), c)),
+            );
+        }
+        let dates: BTreeSet<String> = builds
+            .iter()
+            .filter(|(p, c)| is_cran(p, &c.version.to_string()))
+            .map(|(_, c)| c.start.clone())
+            .collect();
+        let dated = if dates.is_empty() {
+            HashMap::new()
+        } else {
+            crate::repos::mixed::dated_snapshots(&repo, &dates)
+        };
+
+        let mut out = vec![];
+        let mut seen: HashSet<(String, String)> = HashSet::new();
+        for (package, mut c) in builds {
+            let version = c.version.to_string();
+            let snapshot = if is_cran(&package, &version) {
+                dated.get(&c.start).cloned()
+            } else {
+                // One build, the one at the snapshot of the version.
+                if !seen.insert((package.clone(), version.clone())) {
+                    continue;
+                }
+                pins.get(&(package.clone(), version.clone()))
+                    .map(|p| p.snapshot.clone())
+            };
+            let Some(snapshot) = snapshot else {
+                continue;
+            };
+            let Some(url) = binary_url(source, &self.target, None, &package, &version, &snapshot)
+            else {
+                continue;
+            };
+            c.snapshot = snapshot;
+            out.push((package, idx, c, url));
         }
         out
     }
@@ -930,6 +1037,7 @@ mod tests {
             bioc_version: None,
             curated: false,
             snapshot: None,
+            mixed: false,
         };
         let t = |platform: &str, arch: &str| BinaryTarget {
             platform: platform.to_string(),
@@ -978,6 +1086,7 @@ mod tests {
             bioc_version: Some("3.23".to_string()),
             curated: false,
             snapshot: None,
+            mixed: false,
         };
         let t = |platform: &str, arch: &str| BinaryTarget {
             platform: platform.to_string(),
@@ -1047,6 +1156,7 @@ mod tests {
             bioc_version: None,
             curated: true,
             snapshot: None,
+            mixed: false,
         };
         let t = |platform: &str, arch: &str| BinaryTarget {
             platform: platform.to_string(),
@@ -1099,6 +1209,7 @@ mod tests {
             bioc_version: v.map(|v| v.to_string()),
             curated: false,
             snapshot: None,
+            mixed: false,
         };
         assert!(has_binaries(&src(None)));
         assert!(!has_binaries(&src(Some("3.22"))));

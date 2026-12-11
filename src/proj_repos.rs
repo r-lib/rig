@@ -162,6 +162,7 @@ fn recheck_offline(locked: RepoType) -> RepoType {
         RepoType::PpmBiocExtendedOffline => RepoType::PpmBioc,
         RepoType::PpmCuratedCranExtendedOffline => RepoType::PpmCuratedCranExternal,
         RepoType::PpmCuratedBiocExtendedOffline => RepoType::PpmCuratedBiocExternal,
+        RepoType::PpmMixedCranExtendedOffline => RepoType::PpmMixedCranExternal,
         t => t,
     }
 }
@@ -755,6 +756,10 @@ mod tests {
         assert_eq!(
             recheck_offline(RepoType::PpmCuratedBiocExtendedOffline),
             RepoType::PpmCuratedBiocExternal
+        );
+        assert_eq!(
+            recheck_offline(RepoType::PpmMixedCranExtendedOffline),
+            RepoType::PpmMixedCranExternal
         );
         assert_eq!(recheck_offline(RepoType::PpmOther), RepoType::PpmOther);
     }

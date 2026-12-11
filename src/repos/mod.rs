@@ -48,6 +48,7 @@ pub mod cranlike_metadata;
 pub mod curated;
 pub mod feed;
 pub mod format_version;
+pub mod mixed;
 pub mod offline;
 pub mod policy;
 pub mod vulns;

@@ -250,8 +250,9 @@ pub(crate) fn repo_settings() -> Result<HashMap<String, RepoSettings>, Box<dyn E
 /// type, see [`repos_for`]: the type in `settings`, or the one `resolve`
 /// detects. R's `@CRAN@` placeholder is the CRAN cloud mirror. Bioconductor
 /// entries are dropped if `bioc_enabled` is false. A Bioconductor feed needs
-/// `bioc_version`, without it the entry is a CRAN-like repository. Repeated
-/// feeds and URLs are dropped.
+/// `bioc_version`, without it the entry is a CRAN-like repository. A mixed
+/// Package Manager repository is more than its feed, so it is always used
+/// according to its type. Repeated feeds and URLs are dropped.
 fn repos_from_entries(
     entries: &[(String, String)],
     settings: &HashMap<String, RepoSettings>,
@@ -269,10 +270,11 @@ fn repos_from_entries(
             .cloned()
             .unwrap_or_default();
         let extend = setting.extend.unwrap_or(true);
+        let mixed = setting.repo_type == Some(RepoType::PpmMixedCranExternal);
         let feed = setting
             .metadata
             .as_deref()
-            .filter(|_| extend)
+            .filter(|_| extend && !mixed)
             .and_then(|m| MetadataFeed::from_metadata_url(m, bioc_version))
             .map(|feed| ppm_entry_files(feed, url, setting.repo_type));
         let repos = match feed {
@@ -321,6 +323,7 @@ fn ppm_entry_files(feed: MetadataFeed, url: &str, repo_type: Option<RepoType>) -
                 repo,
                 bioc_version,
                 snapshot,
+                latest: false,
             })
         }
         _ => feed,
