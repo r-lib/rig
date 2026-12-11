@@ -1,4 +1,4 @@
-# rig 0.12.0-alpha
+# rig 0.12.0
 
 ## New features
 

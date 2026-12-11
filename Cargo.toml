@@ -9,7 +9,7 @@ members = ["xtask", "rig-help"]
 
 [package]
 name = "rig"
-version = "0.12.0-alpha"
+version = "0.12.0"
 edition = "2021"
 authors = ["Gábor Csárdi <csardi.gabor@gmail.com>"]
 license = "MIT"
