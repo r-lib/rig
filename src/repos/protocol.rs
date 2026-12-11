@@ -97,6 +97,8 @@ fn block_source(
         | RepoType::PpmCranExtendedOffline
         | RepoType::PpmCuratedCranExternal
         | RepoType::PpmCuratedCranExtendedOffline
+        | RepoType::PpmMixedCranExternal
+        | RepoType::PpmMixedCranExtendedOffline
         | RepoType::PpmOther
         | RepoType::PpmSnapshot
         | RepoType::PpmGit
@@ -153,6 +155,8 @@ fn vuln_source(
         | RepoType::PpmCranExtendedOffline
         | RepoType::PpmCuratedCranExternal
         | RepoType::PpmCuratedCranExtendedOffline
+        | RepoType::PpmMixedCranExternal
+        | RepoType::PpmMixedCranExtendedOffline
         | RepoType::PpmOther
         | RepoType::PpmSnapshot => {
             let (base, name) = (repo.ppm_base.as_ref()?, repo.ppm_repo.as_ref()?);
@@ -228,20 +232,43 @@ fn repos_for_type(
             }
         }
 
+        // A mixed PPM CRAN repository, without access to CRAN's extended
+        // metadata: the feed is built from its own files, at `latest`, with
+        // only its own versions, like for a curated repository. The versions
+        // that are not embedded in rig, e.g. the Git ones, are looked up in
+        // its transactions.
+        RepoType::PpmMixedCranExtendedOffline if extend => match (&repo.ppm_base, &repo.ppm_repo) {
+            (Some(base), Some(ppm_repo)) => vec![PkgRepo::Extended(
+                MetadataFeed::offline_mixed(base, ppm_repo).with_name(name),
+            )],
+            _ => cranlike(),
+        },
+
         // A curated PPM CRAN repository: CRAN's feed, filtered to the
         // curated packages, with the files from the repository.
-        RepoType::PpmCuratedCranExternal if extend => match curated_repo(repo, None) {
-            Some(curated) => {
-                let feed = repo
-                    .metadata
-                    .as_deref()
-                    .and_then(|m| MetadataFeed::from_metadata_url(m, None))
-                    .unwrap_or_else(MetadataFeed::cran);
-                let feed = with_ppm_files(feed, repo).with_curated(curated);
-                vec![PkgRepo::Extended(feed.with_name(name))]
-            }
+        RepoType::PpmCuratedCranExternal if extend => match curated_cran_feed(name, repo) {
+            Some(feed) => vec![PkgRepo::Extended(feed)],
             None => cranlike(),
         },
+
+        // A mixed PPM CRAN repository: CRAN's feed, filtered to the versions
+        // of the repository, like a curated one. That drops the CRAN versions
+        // of the packages that come from another source. Those come from the
+        // repository's `PACKAGES` and the PPM API. The feed comes first, so
+        // it wins for the CRAN packages, which are in `PACKAGES` as well.
+        RepoType::PpmMixedCranExternal if extend => {
+            match (
+                curated_cran_feed(name, repo),
+                &repo.ppm_base,
+                &repo.ppm_repo,
+            ) {
+                (Some(feed), Some(base), Some(ppm_repo)) => vec![
+                    PkgRepo::Extended(feed),
+                    PkgRepo::Cranlike(CranlikeRepo::ppm_mixed(name, url, base, ppm_repo)),
+                ],
+                _ => cranlike(),
+            }
+        }
 
         RepoType::PpmBioc
         | RepoType::PpmBiocExtendedOffline
@@ -359,6 +386,8 @@ fn repos_for_type(
         | RepoType::PpmCuratedBiocExternal
         | RepoType::PpmCuratedCranExtendedOffline
         | RepoType::PpmCuratedBiocExtendedOffline
+        | RepoType::PpmMixedCranExternal
+        | RepoType::PpmMixedCranExtendedOffline
         | RepoType::Bioc
         | RepoType::PpmOther
         | RepoType::PpmGit
@@ -384,6 +413,25 @@ pub(crate) fn with_ppm_files(feed: MetadataFeed, repo: &DetectedRepo) -> Metadat
     feed.with_files(&format!("{}/{}", base.trim_end_matches('/'), name))
 }
 
+/// The feed of `repo`, a `ppm-curated-cran-external` or
+/// `ppm-mixed-cran-external` repository called `name`: CRAN's feed, filtered
+/// to the versions of the repository, with the files from the repository.
+/// `None` if the URL does not name the PPM instance and repository.
+fn curated_cran_feed(name: &str, repo: &DetectedRepo) -> Option<MetadataFeed> {
+    let mut curated = curated_repo(repo, None)?;
+    curated.latest = repo.repo_type == RepoType::PpmMixedCranExternal;
+    let feed = repo
+        .metadata
+        .as_deref()
+        .and_then(|m| MetadataFeed::from_metadata_url(m, None))
+        .unwrap_or_else(MetadataFeed::cran);
+    Some(
+        with_ppm_files(feed, repo)
+            .with_curated(curated)
+            .with_name(name),
+    )
+}
+
 /// The curated PPM repository of `repo`, a `ppm-curated-cran-external` or
 /// `ppm-curated-bioc-external` repository, for Bioconductor release
 /// `bioc_version`. `None` if the URL does not name the PPM instance and
@@ -394,6 +442,7 @@ fn curated_repo(repo: &DetectedRepo, bioc_version: Option<&str>) -> Option<Curat
             base: base.trim_end_matches('/').to_string(),
             repo: name.clone(),
             bioc_version: bioc_version.map(|v| v.to_string()),
+            latest: false,
         }),
         _ => None,
     }
@@ -715,7 +764,67 @@ mod tests {
             base: base.to_string(),
             repo: repo.to_string(),
             bioc_version: bioc.map(|v| v.to_string()),
+            latest: false,
         }
+    }
+
+    #[test]
+    fn test_ppm_mixed_cran() {
+        let url = "http://localhost:4242/all/__linux__/noble/latest";
+        let mut d = detected(url, RepoType::PpmMixedCranExternal);
+        d.ppm_base = Some("http://localhost:4242".to_string());
+        d.ppm_repo = Some("all".to_string());
+        let repos = repos_for("all", &d, true, None);
+        // CRAN's feed, filtered to the versions of the repository at
+        // `latest`, then the repository itself, through the PPM API.
+        let [PkgRepo::Extended(feed), PkgRepo::Cranlike(rest)] = repos.as_slice() else {
+            panic!("not a feed and a repository: {:?}", repos);
+        };
+        assert_eq!(feed.repo, RepoId::Cran);
+        assert_eq!(feed.allpackages_url, MetadataFeed::cran().allpackages_url);
+        let mut want = curated("http://localhost:4242", "all", None);
+        want.latest = true;
+        assert_eq!(feed.curated, Some(Box::new(want)));
+        assert_eq!(feed.name.as_deref(), Some("all"));
+        assert_eq!(rest.name, "all");
+        assert_eq!(rest.url, url);
+        assert_eq!(rest.protocol, CranlikeProtocol::PpmApi);
+        let ppm = rest.ppm.as_ref().unwrap();
+        assert!(ppm.is_mixed());
+        assert_eq!(ppm.base, "http://localhost:4242");
+        assert_eq!(ppm.repo, "all");
+
+        assert_eq!(
+            repos_for("all", &d, false, None),
+            vec![cranlike("all", url)]
+        );
+
+        // Without CRAN's extended metadata: the feed that rig builds itself,
+        // at `latest`, with only the versions of the repository.
+        d.repo_type = RepoType::PpmMixedCranExtendedOffline;
+        let repos = repos_for("all", &d, true, None);
+        let [PkgRepo::Extended(feed)] = repos.as_slice() else {
+            panic!("not one feed: {:?}", repos);
+        };
+        assert_eq!(feed.repo, RepoId::Cran);
+        assert_eq!(feed.curated, None);
+        assert_eq!(
+            feed.mirror.as_deref(),
+            Some("http://localhost:4242/all/latest")
+        );
+        let source = feed.offline.as_ref().unwrap();
+        assert!(source.mixed);
+        assert!(!source.curated);
+        assert!(source.own_versions_only());
+        assert!(source.curated_repo().latest);
+        assert_eq!(
+            *feed,
+            MetadataFeed::offline_mixed("http://localhost:4242", "all")
+        );
+        assert_eq!(
+            repos_for("all", &d, false, None),
+            vec![cranlike("all", url)]
+        );
     }
 
     #[test]

@@ -196,6 +196,8 @@ fn instance_repo_url(repo: &LockRepository) -> Option<&str> {
                 | RepoType::PpmCuratedBiocExternal
                 | RepoType::PpmCuratedCranExtendedOffline
                 | RepoType::PpmCuratedBiocExtendedOffline
+                | RepoType::PpmMixedCranExternal
+                | RepoType::PpmMixedCranExtendedOffline
                 | RepoType::PpmOther
                 | RepoType::PpmGit
                 | RepoType::PpmLocal

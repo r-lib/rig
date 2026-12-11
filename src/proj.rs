@@ -5309,6 +5309,10 @@ fn proj_lock(root: &Path, opts: &ProjLockOptions, args: &ArgMatches) -> Result<(
         targets,
     };
     relative_local_paths(&mut rproj_lock, root, &solve.relative_paths);
+    // The versions of a mixed Package Manager repository are at its
+    // `latest` snapshot or at a transaction, lock them at their own
+    // snapshots.
+    crate::repos::mixed::pin_lock(&mut rproj_lock);
     fs::write(root.join(RPROJ_LOCK_FILE), rproj_lock.to_toml()?)?;
     OUTPUT.success(&format!("Written project lockfile to {}", label));
 
