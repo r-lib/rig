@@ -163,6 +163,11 @@ pub struct ImportedGit {
 }
 
 impl ImportedGit {
+    /// Whether the record says where the remote is, so that it can be cloned.
+    pub fn has_location(&self) -> bool {
+        self.to_dep_table().is_some()
+    }
+
     /// The `git` dependency for the remote, at its branch or tag, `None` if the
     /// original record does not say where the remote is. `rproj.lock` gets the
     /// commit. The ref is a branch until [`apply_imported`] finds out
@@ -238,7 +243,7 @@ fn github_https_url(url: &str) -> Option<String> {
 }
 
 /// Whether a git ref looks like a commit sha rather than a branch or tag.
-fn is_commit_sha(s: &str) -> bool {
+pub fn is_commit_sha(s: &str) -> bool {
     (7..=40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -250,7 +255,7 @@ fn is_url(s: &str) -> bool {
 }
 
 /// Whether `s` is a URL of a scheme that rig can load a repository from.
-fn is_http_url(s: &str) -> bool {
+pub fn is_http_url(s: &str) -> bool {
     has_scheme(s, &["http://", "https://"])
 }
 
@@ -270,7 +275,7 @@ fn strip_binary_path(url: &str) -> Option<String> {
 }
 
 /// Normalize a repository URL to compare it with others.
-fn normalize_repo_url(url: &str) -> String {
+pub(crate) fn normalize_repo_url(url: &str) -> String {
     let url = url.trim();
     let url = strip_binary_path(url).unwrap_or_else(|| url.to_string());
     // Parsing lower-cases the scheme and the host, and drops a default port.
@@ -699,6 +704,10 @@ struct ApplyReport {
     /// does not say where, in order. They are imported as plain
     /// version requirements.
     incomplete_git: Vec<String>,
+    /// The packages from a repository that the manifest already takes from
+    /// git, a URL or a local path, in order. That source stays, as the
+    /// import only has a version for them.
+    kept_sources: Vec<String>,
     /// The packages from a `git://github.com/` URL, in order. They are
     /// imported from the `https://` URL instead.
     github_git_urls: Vec<String>,
@@ -782,6 +791,50 @@ impl ApplyReport {
         }
 
         warnings
+    }
+
+    /// The error of a strict import, see [`ProjectImporter::strict`], about
+    /// the packages of the input that would only be ordinary version
+    /// requirements: ones from a repository that rig cannot use, or that the
+    /// import does not describe, and ones from another source. `None` if
+    /// there are none.
+    pub fn strict_error(&self) -> Option<String> {
+        let mut problems = vec![];
+        if !self.unresolved.is_empty() {
+            problems.push(format!(
+                "from a repository that {} has no http:// or https:// URL for: {}",
+                self.input,
+                self.unresolved.join(", ")
+            ));
+        }
+        if !self.kept_sources.is_empty() {
+            problems.push(format!(
+                "from a repository, but the existing {} takes them from git, a URL or a \
+                 local path: {}",
+                RPROJ_MANIFEST_FILE,
+                self.kept_sources.join(", ")
+            ));
+        }
+        let other: Vec<&str> = self
+            .other_sources
+            .iter()
+            .chain(&self.incomplete_git)
+            .map(String::as_str)
+            .collect();
+        if !other.is_empty() {
+            problems.push(format!(
+                "not from a repository or a git remote that rig can use: {}",
+                other.join(", ")
+            ));
+        }
+        if problems.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "rig cannot install these packages of {} from where they were installed from:\n  {}",
+            self.input,
+            problems.join("\n  ")
+        ))
     }
 }
 
@@ -876,6 +929,16 @@ fn apply_imported(
             }
             set_git_source(manifest, name, &table);
             continue;
+        }
+        if matches!(
+            pkg.source,
+            ImportedSource::Repository(_) | ImportedSource::Bioconductor(_)
+        ) && manifest
+            .dependency_tables()
+            .iter()
+            .any(|(n, table)| *n == name && table.has_other_source())
+        {
+            report.kept_sources.push(name.clone());
         }
         manifest.add_dependency(name, &format!("^{}", pkg.version), false);
         let placement = repos.placement(pkg);
@@ -1166,6 +1229,12 @@ impl ImportArgs {
     pub fn input(&self) -> &str {
         &self.input
     }
+
+    /// `--r-version`: the R version of the project, instead of the imported
+    /// one.
+    pub fn r_version_override(&self) -> Option<&str> {
+        self.r_version_override.as_deref()
+    }
 }
 
 /// An import of another tool's record of a project's packages, e.g.
@@ -1173,6 +1242,11 @@ impl ImportArgs {
 pub struct ProjectImporter {
     root: PathBuf,
     options: ImportArgs,
+    /// Whether every package has to come from where it was installed from,
+    /// see [`ProjectImporter::strict`].
+    strict: bool,
+    /// The `platforms` of `[tool.rig]`, see [`ProjectImporter::platforms`].
+    platforms: Vec<String>,
 }
 
 impl ProjectImporter {
@@ -1202,7 +1276,25 @@ impl ProjectImporter {
         Ok(ProjectImporter {
             root,
             options: options.clone(),
+            strict: false,
+            platforms: vec![],
         })
+    }
+
+    /// Fail, before writing anything, if a package cannot be imported from
+    /// where it was installed from, instead of importing it as an ordinary
+    /// version requirement with a warning. See [`ApplyReport::strict_error`].
+    pub fn strict(self) -> ProjectImporter {
+        ProjectImporter {
+            strict: true,
+            ..self
+        }
+    }
+
+    /// Make `platforms` the `platforms` of `[tool.rig]`, if there are any, so
+    /// that `rproj.lock` is for these platforms only.
+    pub fn platforms(self, platforms: Vec<String>) -> ProjectImporter {
+        ProjectImporter { platforms, ..self }
     }
 
     /// Import `imported`, read from the input file, into the project.
@@ -1264,6 +1356,11 @@ impl ProjectImporter {
             .map(minor_r_version)
             .transpose()?;
 
+        if self.strict {
+            if let Some(msg) = report.strict_error() {
+                bail!("{}", msg);
+            }
+        }
         for msg in report.warnings() {
             OUTPUT.warn(&msg);
         }
@@ -1276,6 +1373,10 @@ impl ProjectImporter {
             (self.options.r_version_override.clone()).or_else(|| imported.r_version.clone());
         if let Some(r_version) = &r_version {
             manifest.set_r_versions(std::slice::from_ref(r_version));
+        }
+        if !self.platforms.is_empty() {
+            manifest.set_platforms(&self.platforms);
+            manifest.platforms()?;
         }
 
         fs::write(path, toml::to_string_pretty(&manifest)?)?;
@@ -1347,7 +1448,7 @@ impl ProjectImporter {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::repos::detect::describe;
 
@@ -1360,7 +1461,7 @@ mod tests {
     /// mirrors, Posit Package Manager, Bioconductor mirrors and r-universe by
     /// their URL, anything else is a CRAN-like repository. `ppm.example.com`
     /// is a private PPM.
-    fn test_detect(url: &str) -> DetectedRepo {
+    pub(crate) fn test_detect(url: &str) -> DetectedRepo {
         let lower = url.trim().to_ascii_lowercase();
         let rest = lower.split_once("://").map_or(lower.as_str(), |(_, r)| r);
         let host = rest.split('/').next().unwrap_or_default();
@@ -1418,6 +1519,31 @@ mod tests {
         keep_snapshots: true,
         ..OPTIONS
     };
+
+    /// A new manifest with an import applied to it, for the end-to-end tests
+    /// of an importer.
+    pub(crate) struct Applied {
+        pub manifest: Rproj,
+        /// The versions to lock, see [`ApplyReport::locked_versions`].
+        pub locked_versions: Vec<(String, String)>,
+        /// The commits to lock, see [`ApplyReport::locked_git_shas`].
+        pub locked_git_shas: Vec<(GitSourceKey, String)>,
+        /// See [`ApplyReport::strict_error`].
+        pub strict_error: Option<String>,
+    }
+
+    /// Apply `imported` to the new manifest `manifest`, which must stay valid,
+    /// with the repository and git lookups of these tests.
+    pub(crate) fn apply_new(mut manifest: Rproj, imported: &ImportedProject) -> Applied {
+        let report = apply_imported(&mut manifest, imported, ApplyTo::New, &OPTIONS).unwrap();
+        check_manifest(&manifest);
+        Applied {
+            manifest,
+            strict_error: report.strict_error(),
+            locked_versions: report.locked_versions,
+            locked_git_shas: report.locked_git_shas,
+        }
+    }
 
     /// A repository of the record.
     fn repo(name: &str, url: &str) -> ImportedRepo {
@@ -1529,12 +1655,14 @@ mod tests {
         crate::proj_repos::use_public_ppm();
         let mut manifest = Rproj::minimal("proj");
         let report = apply_imported(&mut manifest, imported, ApplyTo::New, options).unwrap();
-        manifest.check_repositories().unwrap();
-        ProjRepos::from_manifest(&manifest)
-            .unwrap()
-            .check()
-            .unwrap();
+        check_manifest(&manifest);
         (manifest, report)
+    }
+
+    /// Fail unless the repositories of `manifest` are usable.
+    fn check_manifest(manifest: &Rproj) {
+        manifest.check_repositories().unwrap();
+        ProjRepos::from_manifest(manifest).unwrap().check().unwrap();
     }
 
     fn import_report(imported: ImportedProject) -> (Rproj, ApplyReport) {
@@ -1924,6 +2052,49 @@ mod tests {
                     .to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn a_strict_import_fails_for_packages_it_cannot_take_from_their_source() {
+        let (_, report) = import_report(imported(
+            &[cran()],
+            &[
+                pkg("a", "1.0.0", "nowhere"),
+                other_pkg("b", "1.0.0"),
+                git_pkg("c", remote(ImportedGitKind::Url)),
+                pkg("cli", "3.6.3", "CRAN"),
+            ],
+        ));
+        let msg = report.strict_error().unwrap();
+        assert!(
+            msg.contains("project.lock has no http:// or https:// URL for: a"),
+            "{}",
+            msg
+        );
+        assert!(
+            msg.contains("not from a repository or a git remote that rig can use: b, c"),
+            "{}",
+            msg
+        );
+
+        // Packages from a repository the record lists, CRAN, Bioconductor or
+        // git need no URL of their own.
+        let (_, report) = import_report(imported(
+            &[cran(), repo("internal", INTERNAL_URL)],
+            &[
+                pkg("a", "1.0.0", "internal"),
+                pkg("cli", "3.6.3", "CRAN"),
+                bioc_pkg("Biobase", "2.64.0", Some("Bioconductor")),
+                git_pkg(
+                    "ts",
+                    ImportedGit {
+                        sha: Some("3f2a".to_string()),
+                        ..github("ts")
+                    },
+                ),
+            ],
+        ));
+        assert_eq!(report.strict_error(), None);
     }
 
     // ------------------------------------------------------------------------
@@ -2694,6 +2865,57 @@ mod tests {
         assert!(dep_table(&manifest, "ts").git.is_some());
     }
 
+    // A package that the manifest takes from git, a URL or a path keeps that
+    // source, but a strict import cannot take it from where it was installed
+    // from.
+    #[test]
+    fn merging_keeps_the_existing_source_of_a_repository_package() {
+        let mut manifest = Rproj::minimal("proj");
+        manifest.dependencies.insert(
+            "a".to_string(),
+            Dependency::Detailed(Box::new(DepTable {
+                git: Some("https://github.com/acme/a.git".to_string()),
+                ..Default::default()
+            })),
+        );
+        let record = imported(
+            &[cran()],
+            &[pkg("a", "1.0.0", "CRAN"), pkg("b", "1.0.0", "CRAN")],
+        );
+        let report = try_merge(&mut manifest, &record).unwrap();
+        assert_eq!(report.kept_sources, ["a"]);
+        assert!(dep_table(&manifest, "a").git.is_some());
+        let msg = report.strict_error().unwrap();
+        assert!(
+            msg.contains("takes them from git, a URL or a local path: a"),
+            "{}",
+            msg
+        );
+    }
+
+    // So does one that another table of the manifest takes from elsewhere,
+    // as the lock would take it from there, too.
+    #[test]
+    fn merging_finds_existing_sources_in_every_table() {
+        let git = || {
+            Dependency::Detailed(Box::new(DepTable {
+                git: Some("https://github.com/acme/a.git".to_string()),
+                ..Default::default()
+            }))
+        };
+        let mut manifest = Rproj::minimal("proj");
+        let mut group = crate::rproj::Group::default();
+        group.dependencies.insert("a".to_string(), git());
+        manifest.dependency_groups.insert("dev".to_string(), group);
+        manifest.linking_dependencies.insert("b".to_string(), git());
+        let record = imported(
+            &[cran()],
+            &[pkg("a", "1.0.0", "CRAN"), pkg("b", "1.0.0", "CRAN")],
+        );
+        let report = try_merge(&mut manifest, &record).unwrap();
+        assert_eq!(report.kept_sources, ["a", "b"]);
+    }
+
     // A pin does not replace a git or other source of the manifest, which
     // could not have a repository too.
     #[test]
@@ -3080,6 +3302,8 @@ mod tests {
 
     #[test]
     fn a_git_remote_needs_a_location() {
+        assert!(github("r").has_location());
+        assert!(!remote(ImportedGitKind::GitHub).has_location());
         assert_eq!(remote(ImportedGitKind::GitHub).to_dep_table(), None);
         let no_repo = ImportedGit {
             repo: None,
