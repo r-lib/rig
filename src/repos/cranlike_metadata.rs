@@ -2921,7 +2921,7 @@ pub(crate) fn insert_packages(
             &pkg.arch,
             &pkg.graphics_api_version,
             &pkg.internals_id,
-            pkg.filesize,
+            pkg.filesize.and_then(|s| i64::try_from(s).ok()),
             &pkg.sha256sum,
             repo_id,
             &pkg.system_requirements,
