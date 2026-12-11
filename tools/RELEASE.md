@@ -78,5 +78,4 @@
     --urls "https://github.com/r-lib/rig/releases/download/v${VERSION}/rig-windows-${VERSION}.exe" \
     --submit 'Posit.rig'
     ```
-- [ ] Update the `latest` tag and release on GH.
 - [ ] toot

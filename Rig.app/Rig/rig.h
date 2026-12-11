@@ -3,13 +3,24 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-/**
- * Bumped whenever the layout changes. It is part of the file *name*, so an
- * old blob is never read at all rather than being read and rejected.
- */
 #define FORMAT_VERSION 1
 
-#define RPROJ_LOCK_VERSION 7
+/**
+ * zstd level of the embedded files.
+ */
+#define ZSTD_LEVEL 19
+
+/**
+ * The major version rig reads.
+ */
+#define KNOWN_MAJOR 1
+
+/**
+ * The newest minor version of [`KNOWN_MAJOR`] rig knows about.
+ */
+#define KNOWN_MINOR 0
+
+#define RPROJ_LOCK_VERSION 8
 
 /**
  * How many of the newest versions of a package `--prefer-binary` (and
