@@ -191,6 +191,20 @@ name = "bioc"
 enabled = false
 ```
 
+Turning off the `bioc` entry keeps the Bioconductor release, if another
+repository needs one, e.g. a (curated) Bioconductor repository of Posit
+Package Manager in its place:
+
+```toml
+[[repository]]
+name = "curated-bioc"
+url = "https://ppm.example.com/curated-bioc/latest"
+
+[[repository]]
+name = "bioc"
+enabled = false
+```
+
 The `R_BIOC_VERSION` environment variable also pins the release, and
 `RIG_BIOCONDUCTOR=false` turns Bioconductor off for every project.
 
@@ -542,13 +556,43 @@ instead. The types are:
   transaction. All package files come from the curated repository. It has
   binaries of the current versions, and Linux binaries of older CRAN
   versions; rig installs other older versions from source.
+
+  Posit Package Manager has three kinds of curated CRAN sources: the
+  default, one without archived versions (`no_archived`), and the older
+  strict kind (`strict`). They differ in which older versions they keep, and
+  the curated repository's own `archive.rds` already says that, so rig
+  handles all three the same way. A default source keeps every older CRAN
+  version that fits its requirements, a source without archived versions
+  keeps none, and a strict source keeps the versions it served earlier,
+  even after a package was removed from it. `rproj.lock` records the kind in
+  `curated-mode`.
+
+  The URL may be at `latest`, at a transaction, e.g.
+  `https://ppm.example.com/curated/63`, or at a pinned snapshot from the
+  Setup page of Package Manager, e.g.
+  `https://ppm.example.com/curated/2026-12-11+MTY6Njk7NTQxQTdDNTk`. A
+  transaction id `N` means the last transaction of the repository up to `N`.
+  `rproj.lock` records the transaction it was solved at in `transaction`, and
+  the repository's URL at that transaction in `snapshot-url`. A repository at
+  `latest` stays at the transaction of the lock file, as long as its name and
+  URL do not change, and `rig proj lock` says when the repository has a newer
+  one. `rig proj lock --upgrade` moves it to the newest transaction.
+  `--upgrade-package` does not.
+
+  The same goes for a curated Bioconductor repository, which has a separate
+  source for each Bioconductor release, each with its own transactions.
+  Transaction ids are shared by all repositories of a Package Manager
+  instance, so `rproj.lock` records one `transaction` for all releases, the
+  newest of their transactions, and each release is at its own last
+  transaction up to it. A curated Bioconductor repository at a pinned
+  snapshot keeps the snapshot of its URL, it has no single transaction.
 * A curated CRAN or Bioconductor repository of Posit Package Manager, when
   rig cannot reach the external metadata
   (`ppm-curated-cran-extended-offline`, `ppm-curated-bioc-extended-offline`).
   rig finds this out when it detects the type, and checks again after a
   day. This works like `ppm-cran-extended-offline` and
   `ppm-bioc-extended-offline`, with the `PACKAGES` and
-  `src/contrib/Meta/archive.rds` files of the curated repository at its last
+  `src/contrib/Meta/archive.rds` files of the curated repository at its
   transaction, so rig only uses the curated package versions. The
   dependencies of the versions that are newer than the copy of the package
   history built into rig come from the `PACKAGES` files of the earlier
@@ -587,9 +631,10 @@ instead. The types are:
   binary builds.
 * The root of a Posit Package Manager server (`ppm`) is all of its R
   repositories, each according to its own type.
-* A Posit Package Manager snapshot (`ppm-snapshot`), or another Posit Package
-  Manager repository (`ppm-other`). rig only sees the package versions in the
-  `PACKAGES` files, usually the current version of each package.
+* A snapshot of a Posit Package Manager repository that is not curated
+  (`ppm-snapshot`), or another Posit Package Manager repository (`ppm-other`).
+  rig only sees the package versions in the `PACKAGES` files, usually the
+  current version of each package.
 
 A Posit Package Manager instance of your own may block package versions,
 e.g. by name, license, age or known vulnerability. Its `PACKAGES` files still

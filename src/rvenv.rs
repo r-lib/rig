@@ -153,15 +153,25 @@ fn ppm_binary_path(platform: &str) -> Option<Option<String>> {
 /// should see current versions.
 #[cfg(test)]
 fn ppm_repo_url(platform: &str) -> Option<String> {
-    ppm_snapshot_url(&format!("{}/cran", ppm_url()), platform)
+    ppm_snapshot_url(&format!("{}/cran", ppm_url()), platform, "latest")
 }
 
 /// [`ppm_repo_url`] for the Package Manager repository at `base`, e.g.
-/// `https://p3m.dev/cran`.
-fn ppm_snapshot_url(base: &str, platform: &str) -> Option<String> {
+/// `https://p3m.dev/cran`, at `snapshot`.
+fn ppm_snapshot_url(base: &str, platform: &str, snapshot: &str) -> Option<String> {
     match ppm_binary_path(platform)? {
-        None => Some(format!("{}/latest", base)),
-        Some(linux) => Some(format!("{}/__linux__/{}/latest", base, linux)),
+        None => Some(format!("{}/{}", base, snapshot)),
+        Some(linux) => Some(format!("{}/__linux__/{}/{}", base, linux, snapshot)),
+    }
+}
+
+/// The snapshot of the built-in `cran` or `bioc` entry of a lock file in
+/// the repositories file: [`lock_snapshot`] for a repository of a private
+/// Package Manager, otherwise `latest`.
+fn ppm_lock_snapshot(repo: &LockRepository) -> String {
+    match instance_repo_url(repo) {
+        Some(_) => lock_snapshot(repo),
+        None => "latest".to_string(),
     }
 }
 
@@ -172,11 +182,45 @@ fn ppm_snapshot_url(base: &str, platform: &str) -> Option<String> {
 /// [`crate::proj_repos::ProjRepos::with_instance`].
 fn ppm_repo_base(repo: &LockRepository, default: &str) -> String {
     match instance_repo_url(repo) {
-        Some(url) => {
-            let url = url.trim_end_matches('/');
-            url.strip_suffix("/latest").unwrap_or(url).to_string()
-        }
+        Some(url) => strip_ppm_snapshot(url),
         None => format!("{}/{}", ppm_url(), default),
+    }
+}
+
+/// The URL of a Package Manager repository without its snapshot (`latest`,
+/// a transaction or a pinned snapshot) and its `__linux__/<distro>` part.
+fn strip_ppm_snapshot(url: &str) -> String {
+    let url = url.trim_end_matches('/');
+    let url = match url.rsplit_once('/') {
+        Some((rest, last)) if last == "latest" || crate::repos::detect::is_fixed_snapshot(last) => {
+            rest
+        }
+        _ => url,
+    };
+    let mut segs: Vec<&str> = url.split('/').collect();
+    if segs.len() >= 2 && segs[segs.len() - 2] == "__linux__" {
+        segs.truncate(segs.len() - 2);
+    }
+    segs.join("/")
+}
+
+/// The snapshot of a Package Manager repository of a lock file in the
+/// repositories file: the transaction of a curated repository, which the
+/// lock file was solved at (see [`LockRepository::transaction`]), otherwise
+/// `latest`.
+fn lock_snapshot(repo: &LockRepository) -> String {
+    if let Some(t) = repo.transaction {
+        return t.to_string();
+    }
+    // A fixed snapshot in the URL itself, e.g. a pinned snapshot.
+    let url = repo
+        .url
+        .as_deref()
+        .unwrap_or_default()
+        .trim_end_matches('/');
+    match url.rsplit_once('/') {
+        Some((_, last)) if crate::repos::detect::is_fixed_snapshot(last) => last.to_string(),
+        _ => "latest".to_string(),
     }
 }
 
@@ -211,10 +255,15 @@ fn instance_repo_url(repo: &LockRepository) -> Option<&str> {
 /// under the names R and BiocManager use for them. Like [`ppm_repo_url`], the
 /// `latest` snapshot, and on Linux the binary URL of the lock file's
 /// platform.
-fn bioc_repo_urls(platform: &str, base: &str, bioc_version: &str) -> Vec<(&'static str, String)> {
+fn bioc_repo_urls(
+    platform: &str,
+    base: &str,
+    snapshot: &str,
+    bioc_version: &str,
+) -> Vec<(&'static str, String)> {
     let base = match ppm_binary_path(platform).flatten() {
-        None => format!("{}/latest", base),
-        Some(linux) => format!("{}/__linux__/{}/latest", base, linux),
+        None => format!("{}/{}", base, snapshot),
+        Some(linux) => format!("{}/__linux__/{}/{}", base, linux, snapshot),
     };
     [
         ("BioCsoft", "bioc"),
@@ -1449,7 +1498,9 @@ fn repositories_contents(
         .iter()
         .filter(|r| !r.is_cran() && !r.is_bioc() && r.url.is_some())
         .collect();
-    match cran.and_then(|c| ppm_snapshot_url(&ppm_repo_base(c, "cran"), platform)) {
+    match cran
+        .and_then(|c| ppm_snapshot_url(&ppm_repo_base(c, "cran"), platform, &ppm_lock_snapshot(c)))
+    {
         // `rig proj sync` installs P3M binaries for the lock file's target,
         // so an `install.packages()` in the environment should reach the
         // same packages. That means P3M first, at the target's own binary
@@ -1468,7 +1519,8 @@ fn repositories_contents(
         // CRAN repository is still the main one.
         None if url_repos.is_empty() && cran_enabled => {
             let url = cran
-                .and_then(instance_repo_url)
+                .and_then(|c| instance_repo_url(c).and(c.snapshot_url.as_deref()))
+                .or_else(|| cran.and_then(instance_repo_url))
                 .unwrap_or(RVENV_DEFAULT_REPO_URL);
             data.push(entry(RVENV_CRAN_NAME, url, "CRAN"))
         }
@@ -1480,7 +1532,9 @@ fn repositories_contents(
         // is.
         if r.is_bioc() {
             if let Some(v) = bioc_version {
-                for (name, url) in bioc_repo_urls(platform, &ppm_repo_base(r, "bioconductor"), v) {
+                let base = ppm_repo_base(r, "bioconductor");
+                let snapshot = ppm_lock_snapshot(r);
+                for (name, url) in bioc_repo_urls(platform, &base, &snapshot, v) {
                     data.push(entry(name, &url, name));
                 }
             }
@@ -1505,7 +1559,8 @@ fn repositories_contents(
             )
         ) {
             if let Some(v) = bioc_version {
-                for (sub, url) in bioc_repo_urls(platform, &ppm_repo_base(r, ""), v) {
+                let base = strip_ppm_snapshot(url);
+                for (sub, url) in bioc_repo_urls(platform, &base, &lock_snapshot(r), v) {
                     let name = format!("{}-{}", r.name, sub);
                     if !data.iter().any(|e: &RepoFileEntry| e.name == name) {
                         data.push(entry(&name, &url, &name));
@@ -1514,6 +1569,9 @@ fn repositories_contents(
             }
             continue;
         }
+        // A curated repository is at the transaction the lock file was
+        // solved at, so `install.packages()` sees the same packages.
+        let url = r.snapshot_url.as_ref().unwrap_or(url);
         let is_first = url_repos.first().is_some_and(|f| std::ptr::eq(*f, r));
         let name = if is_first && !first_is_ppm {
             RVENV_CRAN_NAME
@@ -2895,6 +2953,88 @@ mod tests {
             "https://ppm.acme.com/bioconductor/__linux__/jammy/latest/packages/3.23/bioc"
         );
         assert_eq!(written[0].1, INSTANCE_MENU_NAME);
+    }
+
+    #[test]
+    fn curated_repositories_are_at_the_locked_transaction() {
+        use crate::repos::detect::RepoType;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let curated = |name: &str, url: &str, t: i64| LockRepository {
+            repo_type: Some(RepoType::PpmCuratedCranExternal),
+            transaction: Some(t),
+            snapshot_url: Some(format!("{}/{}", url.strip_suffix("/latest").unwrap(), t)),
+            ..repo_at(name, url)
+        };
+        // The built-in `cran` entry of a private instance, at its binary
+        // URL, and a project repository.
+        let repos = vec![
+            curated("cran", "https://ppm.acme.com/curated/latest", 63),
+            curated("cc", "https://ppm.acme.com/cc/latest", 70),
+        ];
+        rvenv_sync(root, &test_cfg_for("jammy-x86_64"), &repos, None).unwrap();
+        let written = written_repositories(root);
+        assert_eq!(
+            written[0].2,
+            "https://ppm.acme.com/curated/__linux__/jammy/63"
+        );
+        assert_eq!(written[1].2, "https://ppm.acme.com/cc/70");
+    }
+
+    #[test]
+    fn ppm_urls_lose_their_snapshot() {
+        for url in [
+            "https://ppm.acme.com/cb",
+            "https://ppm.acme.com/cb/latest",
+            "https://ppm.acme.com/cb/25/",
+            "https://ppm.acme.com/cb/__linux__/jammy/latest",
+            "https://ppm.acme.com/cb/2026-12-11+NeSUXTUR",
+        ] {
+            assert_eq!(
+                strip_ppm_snapshot(url),
+                "https://ppm.acme.com/cb",
+                "{}",
+                url
+            );
+        }
+    }
+
+    #[test]
+    fn curated_bioc_repositories_are_at_the_locked_transaction() {
+        use crate::repos::detect::RepoType;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let repos = vec![
+            builtin("cran"),
+            LockRepository {
+                repo_type: Some(RepoType::PpmCuratedBiocExternal),
+                transaction: Some(25),
+                snapshot_url: Some("https://ppm.acme.com/cb/25".to_string()),
+                ..repo_at("cb", "https://ppm.acme.com/cb/latest")
+            },
+            // A pinned snapshot in the URL, without a transaction.
+            LockRepository {
+                repo_type: Some(RepoType::PpmCuratedBiocExternal),
+                ..repo_at("pinned", "https://ppm.acme.com/pinned/2026-12-11+NeSUXTUR")
+            },
+        ];
+        rvenv_sync(root, &test_cfg(), &repos, Some("3.23")).unwrap();
+        let written = written_repositories(root);
+        let url = |name: &str| {
+            written
+                .iter()
+                .find(|w| w.0 == name)
+                .map(|w| w.2.clone())
+                .unwrap()
+        };
+        assert_eq!(
+            url("cb-BioCsoft"),
+            "https://ppm.acme.com/cb/25/packages/3.23/bioc"
+        );
+        assert_eq!(
+            url("pinned-BioCsoft"),
+            "https://ppm.acme.com/pinned/2026-12-11+NeSUXTUR/packages/3.23/bioc"
+        );
     }
 
     #[test]

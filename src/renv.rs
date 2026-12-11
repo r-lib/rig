@@ -15,9 +15,11 @@ use crate::import::{
 };
 use crate::output::OUTPUT;
 use crate::proj::{
-    proj_binary_target, proj_lock_r_version, proj_read_manifest_deps, sc_proj_solve_project_deps,
-    BASE_PKGS,
+    proj_binary_target, proj_lock_r_version, proj_read_manifest, proj_read_manifest_deps,
+    read_existing_lock, sc_proj_solve_project_deps, BASE_PKGS,
 };
+use crate::proj_repos::ProjRepos;
+use crate::rproj::LockRepository;
 use crate::rversion::*;
 use crate::solver::*;
 use crate::utils::*;
@@ -58,10 +60,23 @@ fn sc_renv_export(
     let platform = args.get_one::<String>("platform").cloned();
     let target = proj_binary_target(platform.as_ref(), &rver)?;
 
-    let (registry, solution) = sc_proj_solve_project_deps(&rver, &pkg_deps, target, None, true)?;
+    // The project's repositories, with the types and the curated
+    // transactions of `rproj.lock`, if there is one, so the export has the
+    // same snapshots.
+    let mut repos = ProjRepos::from_manifest(&proj_read_manifest(root)?)?;
+    let existing = read_existing_lock(root);
+    repos.resolve_types(
+        existing
+            .as_ref()
+            .map(|l| l.tool.rig.repositories.as_slice())
+            .unwrap_or_default(),
+    );
+
+    let (registry, solution) =
+        sc_proj_solve_project_deps(&rver, &pkg_deps, target, None, true, &repos)?;
     OUTPUT.success("Solved dependencies");
 
-    let lockfile = REnvLockfile::from_solution(&registry, &solution);
+    let lockfile = REnvLockfile::from_solution(&registry, &solution, &repos.lock_repositories());
     fs::write(
         root.join("renv.lock"),
         serde_json::to_string_pretty(&lockfile)?,
@@ -433,7 +448,14 @@ impl REnvLockfile {
         }
     }
 
-    pub fn from_solution(registry: &RPackageRegistry, solution: &RegistrySolution) -> REnvLockfile {
+    /// The `renv.lock` of `solution`, with the repositories `repos` of the
+    /// solve, see [`renv_repositories`].
+    pub fn from_solution(
+        registry: &RPackageRegistry,
+        solution: &RegistrySolution,
+        repos: &[LockRepository],
+    ) -> REnvLockfile {
+        let renv_repos = renv_repositories(repos);
         let mut pkgs = REnvLockfilePackages::new();
         for (k, v) in solution.iter() {
             if k == "R" || registry.is_local(k) || BASE_PKGS.contains(&k.as_str()) {
@@ -450,7 +472,9 @@ impl REnvLockfile {
                 Some(git) => pkg.with_remote(&git),
                 None => REnvLockfilePackage {
                     Source: "Repository".to_string(),
-                    Repository: Some("CRAN".to_string()),
+                    Repository: Some(
+                        renv_repos.package_repository(registry.lock_repository(k, v).as_deref()),
+                    ),
                     ..pkg
                 },
             };
@@ -460,14 +484,82 @@ impl REnvLockfile {
             Bioconductor: None,
             R: REnvLockfileR {
                 Version: solution.get(&"R".to_string()).unwrap().version.to_string(),
-                Repositories: vec![REnvLockfileRepository {
-                    Name: "CRAN".to_string(),
-                    URL: "https://cloud.r-project.org".to_string(),
-                }],
+                Repositories: renv_repos.repositories,
             },
             Packages: pkgs,
         }
     }
+}
+
+/// The repositories of an exported `renv.lock`, see [`renv_repositories`].
+struct RenvRepositories {
+    repositories: Vec<REnvLockfileRepository>,
+    /// The `renv.lock` name of a repository, by lowercase name in
+    /// `rproj.lock`.
+    names: HashMap<String, String>,
+}
+
+impl RenvRepositories {
+    /// The `renv.lock` repository of a package from repository `repo` (see
+    /// [`RPackageRegistry::lock_repository`]): `None` is the main CRAN
+    /// repository. Others, e.g. Bioconductor, which this export does not
+    /// write, are CRAN as well.
+    fn package_repository(&self, repo: Option<&str>) -> String {
+        repo.and_then(|r| self.names.get(&r.to_lowercase()))
+            .cloned()
+            .unwrap_or_else(|| RENV_CRAN_NAME.to_string())
+    }
+}
+
+/// The name of the main repository in `renv.lock`. R needs a repository of
+/// this name, to replace the `@CRAN@` placeholder of its `repos` option.
+const RENV_CRAN_NAME: &str = "CRAN";
+
+/// The repositories of `rproj.lock`, `repos`, for `renv.lock`, in order.
+///
+/// * The built-in `cran` entry is `CRAN`, at `https://cloud.r-project.org`,
+///   or at the URL of the repository of a private Package Manager instance.
+/// * A repository with a URL keeps its name. Without the built-in `cran`
+///   entry the first one is `CRAN` instead.
+/// * A curated Package Manager repository is at the transaction of the
+///   solve, its `snapshot-url`, so that renv installs the same versions.
+/// * Bioconductor is left out.
+fn renv_repositories(repos: &[LockRepository]) -> RenvRepositories {
+    let mut out = RenvRepositories {
+        repositories: vec![],
+        names: HashMap::new(),
+    };
+    let has_cran = repos.iter().any(|r| r.is_cran());
+    for r in repos {
+        if r.is_bioc() {
+            continue;
+        }
+        let url = r.snapshot_url.as_deref().or(r.url.as_deref());
+        let (name, url) = match url {
+            None if r.is_cran() => (RENV_CRAN_NAME, "https://cloud.r-project.org"),
+            None => continue,
+            Some(url) if r.is_cran() || (!has_cran && out.repositories.is_empty()) => {
+                (RENV_CRAN_NAME, url)
+            }
+            Some(url) => (r.name.as_str(), url),
+        };
+        // Two repositories of the same name are a broken `repos` option.
+        if out.repositories.iter().any(|x| x.Name == name) {
+            continue;
+        }
+        out.names.insert(r.name.to_lowercase(), name.to_string());
+        out.repositories.push(REnvLockfileRepository {
+            Name: name.to_string(),
+            URL: url.to_string(),
+        });
+    }
+    if out.repositories.is_empty() {
+        out.repositories.push(REnvLockfileRepository {
+            Name: RENV_CRAN_NAME.to_string(),
+            URL: "https://cloud.r-project.org".to_string(),
+        });
+    }
+    out
 }
 
 /// The names renv gives to the repositories of Bioconductor.
@@ -955,5 +1047,83 @@ mod tests {
         assert_eq!(pkg.Source, "Local");
         assert_eq!(pkg.RemoteUrl.as_deref(), Some("/tmp/p"));
         assert_eq!(pkg.source(), ImportedSource::Other);
+    }
+
+    #[test]
+    fn exported_repositories() {
+        let builtin = |name: &str| LockRepository {
+            name: name.to_string(),
+            ..Default::default()
+        };
+        let at = |name: &str, url: &str, snapshot: Option<&str>| LockRepository {
+            name: name.to_string(),
+            url: Some(url.to_string()),
+            snapshot_url: snapshot.map(|s| s.to_string()),
+            ..Default::default()
+        };
+        let pairs = |r: &RenvRepositories| -> Vec<(String, String)> {
+            r.repositories
+                .iter()
+                .map(|x| (x.Name.clone(), x.URL.clone()))
+                .collect()
+        };
+
+        // A curated repository at its transaction, next to CRAN.
+        let r = renv_repositories(&[
+            at(
+                "cc",
+                "https://ppm.acme.com/cc/latest",
+                Some("https://ppm.acme.com/cc/63"),
+            ),
+            builtin("cran"),
+            builtin("bioc"),
+        ]);
+        assert_eq!(
+            pairs(&r),
+            vec![
+                ("cc".to_string(), "https://ppm.acme.com/cc/63".to_string()),
+                (
+                    "CRAN".to_string(),
+                    "https://cloud.r-project.org".to_string()
+                ),
+            ]
+        );
+        assert_eq!(r.package_repository(Some("cc")), "cc");
+        assert_eq!(r.package_repository(Some("CC")), "cc");
+        assert_eq!(r.package_repository(None), "CRAN");
+        assert_eq!(r.package_repository(Some("bioc/3.23")), "CRAN");
+
+        // Without `cran`, the first repository is `CRAN`.
+        let r = renv_repositories(&[
+            at(
+                "cc",
+                "https://ppm.acme.com/cc/latest",
+                Some("https://ppm.acme.com/cc/63"),
+            ),
+            at("extra", "https://example.com/extra", None),
+        ]);
+        assert_eq!(
+            pairs(&r),
+            vec![
+                ("CRAN".to_string(), "https://ppm.acme.com/cc/63".to_string()),
+                ("extra".to_string(), "https://example.com/extra".to_string()),
+            ]
+        );
+        assert_eq!(r.package_repository(Some("cc")), "CRAN");
+        assert_eq!(r.package_repository(None), "CRAN");
+
+        // The `cran` entry of a private instance, at its transaction.
+        let r = renv_repositories(&[at(
+            "cran",
+            "https://ppm.acme.com/curated/latest",
+            Some("https://ppm.acme.com/curated/70"),
+        )]);
+        assert_eq!(
+            pairs(&r),
+            vec![(
+                "CRAN".to_string(),
+                "https://ppm.acme.com/curated/70".to_string()
+            )]
+        );
     }
 }

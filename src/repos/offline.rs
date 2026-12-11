@@ -859,7 +859,7 @@ pub fn ensure_offline_fresh(
     let mut conn = crate::repos::cranlike_metadata::open_metadata_db()?;
     ensure_offline_schema(&conn)?;
     let snapshot = if source.curated {
-        crate::repos::curated::latest_transaction(&source.curated_repo())?.to_string()
+        crate::repos::curated::transaction(&source.curated_repo())?.to_string()
     } else {
         "latest".to_string()
     };
@@ -1341,6 +1341,7 @@ mod tests {
             ppm_repo: "cran".to_string(),
             bioc_version: None,
             curated: false,
+            snapshot: None,
             mixed: false,
         }
     }
@@ -1351,6 +1352,7 @@ mod tests {
             ppm_repo: "bioconductor".to_string(),
             bioc_version: Some("3.22".to_string()),
             curated: false,
+            snapshot: None,
             mixed: false,
         }
     }

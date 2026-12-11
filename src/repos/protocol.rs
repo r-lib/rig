@@ -226,7 +226,8 @@ fn repos_for_type(
         RepoType::PpmCuratedCranExtendedOffline if extend => {
             match (&repo.ppm_base, &repo.ppm_repo) {
                 (Some(base), Some(ppm_repo)) => vec![PkgRepo::Extended(
-                    MetadataFeed::offline_curated(base, ppm_repo, None).with_name(name),
+                    MetadataFeed::offline_curated(base, ppm_repo, None, fixed_snapshot(repo))
+                        .with_name(name),
                 )],
                 _ => cranlike(),
             }
@@ -295,8 +296,13 @@ fn repos_for_type(
             } else if extend && repo.repo_type == RepoType::PpmCuratedBiocExtendedOffline {
                 // The same for a curated PPM Bioconductor repository.
                 if let (Some(b), Some(ppm_repo)) = (&repo.ppm_base, &repo.ppm_repo) {
-                    let feed =
-                        MetadataFeed::offline_curated(b, ppm_repo, Some(version)).with_name(name);
+                    let feed = MetadataFeed::offline_curated(
+                        b,
+                        ppm_repo,
+                        Some(version),
+                        fixed_snapshot(repo),
+                    )
+                    .with_name(name);
                     return vec![PkgRepo::Extended(feed)];
                 }
             } else if extend && repo.repo_type == RepoType::PpmCuratedBiocExternal {
@@ -436,16 +442,22 @@ fn curated_cran_feed(name: &str, repo: &DetectedRepo) -> Option<MetadataFeed> {
 /// `ppm-curated-bioc-external` repository, for Bioconductor release
 /// `bioc_version`. `None` if the URL does not name the PPM instance and
 /// repository.
-fn curated_repo(repo: &DetectedRepo, bioc_version: Option<&str>) -> Option<CuratedRepo> {
+pub(crate) fn curated_repo(repo: &DetectedRepo, bioc_version: Option<&str>) -> Option<CuratedRepo> {
     match (&repo.ppm_base, &repo.ppm_repo) {
         (Some(base), Some(name)) => Some(CuratedRepo {
             base: base.trim_end_matches('/').to_string(),
             repo: name.clone(),
             bioc_version: bioc_version.map(|v| v.to_string()),
+            snapshot: fixed_snapshot(repo).map(|s| s.to_string()),
             latest: false,
         }),
         _ => None,
     }
+}
+
+/// The snapshot of a PPM repository, if it is not `latest`.
+fn fixed_snapshot(repo: &DetectedRepo) -> Option<&str> {
+    repo.snapshot.as_deref().filter(|s| *s != "latest")
 }
 
 /// The URL of the source packages of a PPM repository: without the
@@ -764,7 +776,7 @@ mod tests {
             base: base.to_string(),
             repo: repo.to_string(),
             bioc_version: bioc.map(|v| v.to_string()),
-            latest: false,
+            ..Default::default()
         }
     }
 
@@ -899,7 +911,7 @@ mod tests {
         assert_eq!(source.ppm_repo, "curated-cran");
         assert_eq!(
             *feed,
-            MetadataFeed::offline_curated("http://localhost:4242", "curated-cran", None)
+            MetadataFeed::offline_curated("http://localhost:4242", "curated-cran", None, None)
         );
         assert_eq!(
             repos_for("cur", &d, false, None),

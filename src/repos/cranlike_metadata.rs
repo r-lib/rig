@@ -441,6 +441,7 @@ fn ensure_ppm_git_history(
                 repo: ppm.repo.clone(),
                 bioc_version: None,
                 latest: true,
+                ..Default::default()
             },
         )?)
     } else {

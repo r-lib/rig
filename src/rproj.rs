@@ -3159,6 +3159,26 @@ pub struct LockRepository {
     pub extend: Option<bool>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub explicit: bool,
+    /// The kind of a curated PPM CRAN repository, if known.
+    #[serde(
+        rename = "curated-mode",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub curated_mode: Option<crate::repos::detect::CuratedMode>,
+    /// The transaction of a curated PPM CRAN repository that the lock was
+    /// solved at. If the `url` is at `latest`, locking again keeps this
+    /// transaction, as long as the name and URL are the same, until
+    /// `rig proj lock --upgrade`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transaction: Option<i64>,
+    /// The URL of a curated PPM CRAN repository at `transaction`.
+    #[serde(
+        rename = "snapshot-url",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub snapshot_url: Option<String>,
 }
 
 impl LockRepository {

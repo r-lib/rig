@@ -1036,6 +1036,7 @@ mod tests {
             ppm_repo: "cran".to_string(),
             bioc_version: None,
             curated: false,
+            snapshot: None,
             mixed: false,
         };
         let t = |platform: &str, arch: &str| BinaryTarget {
@@ -1084,6 +1085,7 @@ mod tests {
             ppm_repo: "bioconductor".to_string(),
             bioc_version: Some("3.23".to_string()),
             curated: false,
+            snapshot: None,
             mixed: false,
         };
         let t = |platform: &str, arch: &str| BinaryTarget {
@@ -1153,6 +1155,7 @@ mod tests {
             ppm_repo: "curated-cran".to_string(),
             bioc_version: None,
             curated: true,
+            snapshot: None,
             mixed: false,
         };
         let t = |platform: &str, arch: &str| BinaryTarget {
@@ -1205,6 +1208,7 @@ mod tests {
             ppm_repo: "bioconductor".to_string(),
             bioc_version: v.map(|v| v.to_string()),
             curated: false,
+            snapshot: None,
             mixed: false,
         };
         assert!(has_binaries(&src(None)));

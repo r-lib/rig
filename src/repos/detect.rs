@@ -34,7 +34,16 @@
 //!   rig, like for `ppm-curated-cran-extended-offline`.
 //! * `ppm-other`: any other R repository of a PPM instance: git, local, or a
 //!   mix of sources.
-//! * `ppm-snapshot`: a PPM repository at a fixed snapshot (date or id).
+//!
+//!   PPM has three kinds of curated CRAN sources, see [`CuratedMode`]. The
+//!   type is the same for all three: the repository's own `PACKAGES` and
+//!   `Meta/archive.rds` files, which rig filters with, already serve the
+//!   versions that the mode allows. A curated repository may be at `latest`
+//!   or at a fixed transaction: a transaction id, e.g. `<repo>/63`, or a
+//!   pinned snapshot URL from PPM's Setup page, e.g.
+//!   `<repo>/2026-12-11+MTY6Njk7NTQxQTdDNTk`.
+//! * `ppm-snapshot`: a non-curated PPM repository at a fixed snapshot (a
+//!   date, an id or a pinned snapshot).
 //! * `ppm`: the root of a PPM instance.
 //! * `bioc`: a Bioconductor mirror, either its root, or one of its
 //!   repositories (`packages/<version>/bioc`, etc.).
@@ -193,6 +202,10 @@ pub struct DetectedRepo {
     pub distro: Option<String>,
     /// The PPM snapshot: `latest`, a date or a snapshot id.
     pub snapshot: Option<String>,
+    /// The kind of curated source of a curated PPM CRAN repository, if the
+    /// PPM API said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curated_mode: Option<CuratedMode>,
     pub bioc_version: Option<String>,
     /// The Bioconductor repository, e.g. `bioc` or `data/annotation`, if the
     /// URL is one Bioconductor repository and not the root of a mirror.
@@ -241,6 +254,7 @@ impl DetectedRepo {
             ppm_repo: None,
             distro: None,
             snapshot: None,
+            curated_mode: None,
             bioc_version: None,
             bioc_subrepo: None,
             extended_flavor: None,
@@ -439,11 +453,13 @@ fn parse_bioc_version_path(url: &str) -> Option<String> {
     }
 }
 
-/// A PPM snapshot that does not move: a date or a snapshot id. `latest` is
-/// not one.
-fn is_fixed_snapshot(s: &str) -> bool {
+/// A PPM snapshot that does not move: a date, a snapshot (transaction) id,
+/// or a pinned snapshot from the Setup page of PPM, `<date>+<id>`. `latest`
+/// is not one.
+pub(crate) fn is_fixed_snapshot(s: &str) -> bool {
     lazy_static::lazy_static! {
-        static ref RE: Regex = Regex::new(r"^(\d{4}-\d{2}-\d{2}|\d+)$").unwrap();
+        static ref RE: Regex =
+            Regex::new(r"^(\d{4}-\d{2}-\d{2}(\+[A-Za-z0-9_-]+)?|\d+)$").unwrap();
     }
     RE.is_match(s)
 }
@@ -595,6 +611,66 @@ impl PpmRepo {
 struct PpmSource {
     #[serde(rename = "type")]
     source_type: i64,
+    /// Curated CRAN only: a strict source.
+    #[serde(default)]
+    strict: bool,
+    /// Curated CRAN only: a source without archived versions.
+    #[serde(default)]
+    no_archived: bool,
+}
+
+/// The kind of a curated CRAN source of PPM. It is set when the source is
+/// created and cannot be changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CuratedMode {
+    /// The default: the packages of the requirements and their
+    /// dependencies, at the CRAN snapshot of the source, at the newest
+    /// version that fits the requirements. Older versions that fit are in
+    /// the archive.
+    Default,
+    /// The same, without archived versions: only the current versions.
+    NoArchived,
+    /// The legacy kind: every version that the source ever served, and only
+    /// those, without the version requirements.
+    Strict,
+}
+
+impl CuratedMode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            CuratedMode::Default => "default",
+            CuratedMode::NoArchived => "no-archived",
+            CuratedMode::Strict => "strict",
+        }
+    }
+
+    /// The mode of a curated CRAN source, from its `strict` and
+    /// `no_archived` flags in the PPM API. A strict source keeps every
+    /// version it served, so `strict` wins.
+    pub(crate) fn from_flags(strict: bool, no_archived: bool) -> CuratedMode {
+        if strict {
+            CuratedMode::Strict
+        } else if no_archived {
+            CuratedMode::NoArchived
+        } else {
+            CuratedMode::Default
+        }
+    }
+
+    /// The mode of a curated CRAN source, from its flags in the PPM API.
+    fn of(source: &PpmSource) -> Option<CuratedMode> {
+        if source.source_type != PPM_SOURCE_CURATED_CRAN {
+            return None;
+        }
+        Some(CuratedMode::from_flags(source.strict, source.no_archived))
+    }
+}
+
+impl std::fmt::Display for CuratedMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 /// PPM source types.
@@ -602,7 +678,7 @@ const PPM_SOURCE_CRAN: i64 = 1;
 const PPM_SOURCE_BIOC: i64 = 7;
 const PPM_SOURCE_GIT: i64 = 3;
 const PPM_SOURCE_LOCAL: i64 = 0;
-const PPM_SOURCE_CURATED_CRAN: i64 = 2;
+pub(crate) const PPM_SOURCE_CURATED_CRAN: i64 = 2;
 const PPM_SOURCE_CURATED_BIOC: i64 = 15;
 
 /// `sources` is not empty and every source is of type `stype`.
@@ -641,6 +717,9 @@ pub struct PpmApi {
     /// The source types of repositories, by repository id. Only for the
     /// repository of the URL, or for all R repositories of a PPM root URL.
     pub sources: HashMap<i64, Vec<i64>>,
+    /// The mode of the curated CRAN source of a repository, by repository
+    /// id, for the same repositories as `sources`, if they have one.
+    pub curated_modes: HashMap<i64, CuratedMode>,
     /// The names of the repositories, of the same ones as `sources`, that
     /// serve their own extended metadata, `<base>/<name>/METADATA`.
     /// This metadata has the repository's policy: blocked versions and known
@@ -802,23 +881,33 @@ fn classify_ppm(url: &str, api: &PpmApi) -> Result<DetectedRepo, Box<dyn Error>>
         None => name == "bioconductor",
     };
 
+    let sources = repo.and_then(|r| api.sources.get(&r.id));
+    let own = api.own_metadata.contains(name);
+    let (rtype, guessed) = ppm_repo_type(name, is_bioc, sources, own);
+
+    // A fixed snapshot of a curated repository is still a curated
+    // repository, see `crate::repos::curated`: its `PACKAGES` and
+    // `archive.rds` at that transaction are the curated set. Any other
+    // repository at a fixed snapshot is a plain CRAN-like repository.
+    // No snapshot is the same as `latest`.
+    let curated = matches!(
+        rtype,
+        RepoType::PpmCuratedCranExternal | RepoType::PpmCuratedBiocExternal
+    );
     match path.snapshot.as_deref() {
-        Some(s) if s != "latest" => {
+        Some(s) if s != "latest" && !(curated && is_fixed_snapshot(s)) => {
             let mut d = mk(RepoType::PpmSnapshot);
             if !is_fixed_snapshot(s) {
                 d.notes.push(format!("Unknown PPM snapshot: '{}'", s));
             }
             return Ok(d);
         }
-        // No snapshot is the same as `latest`.
         _ => {}
     }
 
-    let sources = repo.and_then(|r| api.sources.get(&r.id));
-    let own = api.own_metadata.contains(name);
-    let (rtype, guessed) = ppm_repo_type(name, is_bioc, sources, own);
     let rtype = offline_if_needed(rtype, own, api);
     let mut d = mk(rtype);
+    d.curated_mode = repo.and_then(|r| api.curated_modes.get(&r.id).copied());
     if rtype == RepoType::PpmCran {
         (d.extensible, d.metadata) = ppm_extension_of(&base, name, rtype, api);
     }
@@ -958,11 +1047,17 @@ async fn ppm_api(client: &reqwest::Client, url: &str) -> PpmApi {
         async move { get_json::<Vec<PpmSource>>(client, &surl).await }
     }))
     .await;
-    let sources = wanted
-        .iter()
-        .zip(found)
-        .filter_map(|(r, s)| s.map(|s| (r.id, s.iter().map(|s| s.source_type).collect())))
-        .collect();
+    let mut curated_modes = HashMap::new();
+    let mut sources = HashMap::new();
+    for (r, s) in wanted.iter().zip(found) {
+        let Some(s) = s else {
+            continue;
+        };
+        if let Some(mode) = s.iter().find_map(CuratedMode::of) {
+            curated_modes.insert(r.id, mode);
+        }
+        sources.insert(r.id, s.iter().map(|s| s.source_type).collect());
+    }
 
     let found = future::join_all(wanted.iter().map(|r| {
         let murl = format!("{}/{}/METADATA", base, r.name);
@@ -980,6 +1075,7 @@ async fn ppm_api(client: &reqwest::Client, url: &str) -> PpmApi {
         base: Some(base),
         repos: Some(repos),
         sources,
+        curated_modes,
         own_metadata,
         cran_metadata_offline: false,
         bioc_metadata_offline: false,
@@ -1159,6 +1255,7 @@ mod tests {
                 repo(6, "snapshot", "R"),
             ]),
             sources,
+            curated_modes: HashMap::new(),
             own_metadata: HashSet::new(),
             cran_metadata_offline: false,
             bioc_metadata_offline: false,
@@ -1169,6 +1266,9 @@ mod tests {
     fn test_snapshot_segment() {
         assert!(is_fixed_snapshot("2026-04-27"));
         assert!(is_fixed_snapshot("123456"));
+        assert!(is_fixed_snapshot("2026-12-11+MTY6Njk7NTQxQTdDNTk"));
+        assert!(is_fixed_snapshot("2026-12-11+qpaS1KXL"));
+        assert!(!is_fixed_snapshot("2026-12-11+"));
         assert!(!is_fixed_snapshot("latest"));
         assert!(!is_fixed_snapshot("jammy"));
     }
@@ -1672,6 +1772,78 @@ mod tests {
             assert_eq!(d.repo_type, RepoType::PpmSnapshot, "{}", url);
             assert!(!d.extensible);
         }
+    }
+
+    #[test]
+    fn test_classify_ppm_curated_snapshot() {
+        // A curated repository at a fixed transaction is still curated.
+        let mut api = p3m_api(Some(vec![PPM_SOURCE_CURATED_CRAN]));
+        api.curated_modes = HashMap::from([(2, CuratedMode::Strict)]);
+        for (url, snapshot) in [
+            ("https://p3m.dev/cran/63", "63"),
+            ("https://p3m.dev/cran/__linux__/jammy/63", "63"),
+            (
+                "https://p3m.dev/cran/2026-12-11+MTY6Njk7NTQxQTdDNTk",
+                "2026-12-11+MTY6Njk7NTQxQTdDNTk",
+            ),
+        ] {
+            let d = classify_ppm(url, &api).unwrap();
+            assert_eq!(d.repo_type, RepoType::PpmCuratedCranExternal, "{}", url);
+            assert_eq!(d.snapshot.as_deref(), Some(snapshot), "{}", url);
+            assert_eq!(d.curated_mode, Some(CuratedMode::Strict), "{}", url);
+            assert!(d.extensible);
+        }
+        // At `latest`, too.
+        let d = classify_ppm("https://p3m.dev/cran/latest", &api).unwrap();
+        assert_eq!(d.curated_mode, Some(CuratedMode::Strict));
+        // Offline, too.
+        api.cran_metadata_offline = true;
+        let d = classify_ppm("https://p3m.dev/cran/63", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmCuratedCranExtendedOffline);
+
+        // Curated Bioconductor.
+        let api = p3m_api(Some(vec![PPM_SOURCE_CURATED_BIOC]));
+        let d = classify_ppm("https://p3m.dev/bioconductor/63", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmCuratedBiocExternal);
+        assert_eq!(d.curated_mode, None);
+
+        // An unknown snapshot is not.
+        let api = p3m_api(Some(vec![PPM_SOURCE_CURATED_CRAN]));
+        let d = classify_ppm("https://p3m.dev/cran/foo", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmSnapshot);
+    }
+
+    #[test]
+    fn test_curated_mode() {
+        let src = |t, strict, no_archived| PpmSource {
+            source_type: t,
+            strict,
+            no_archived,
+        };
+        let of = |t, strict, no_archived| CuratedMode::of(&src(t, strict, no_archived));
+        assert_eq!(
+            of(PPM_SOURCE_CURATED_CRAN, false, false),
+            Some(CuratedMode::Default)
+        );
+        assert_eq!(
+            of(PPM_SOURCE_CURATED_CRAN, true, false),
+            Some(CuratedMode::Strict)
+        );
+        assert_eq!(
+            of(PPM_SOURCE_CURATED_CRAN, false, true),
+            Some(CuratedMode::NoArchived)
+        );
+        assert_eq!(of(PPM_SOURCE_CRAN, false, true), None);
+        assert_eq!(CuratedMode::from_flags(true, true), CuratedMode::Strict);
+        assert_eq!(
+            CuratedMode::from_flags(false, true),
+            CuratedMode::NoArchived
+        );
+        assert_eq!(CuratedMode::from_flags(false, false), CuratedMode::Default);
+        let json = r#"[{"id":16,"type":2,"strict":true},{"id":15,"type":2,"no_archived":true}]"#;
+        let srcs: Vec<PpmSource> = serde_json::from_str(json).unwrap();
+        assert_eq!(CuratedMode::of(&srcs[0]), Some(CuratedMode::Strict));
+        assert_eq!(CuratedMode::of(&srcs[1]), Some(CuratedMode::NoArchived));
     }
 
     #[test]
