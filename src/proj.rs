@@ -47,7 +47,7 @@ use crate::repos::binaries::loader::{
 };
 use crate::repos::binaries::offline::OfflineBinaryLoader;
 use crate::repos::binaries::{PpmStatus, MANYLINUX};
-use crate::repos::cranlike_metadata::{ensure_repos_fresh, minor_r_version};
+use crate::repos::cranlike_metadata::{ensure_repos_fresh, minor_r_version, open_metadata_db};
 use crate::repos::feed::{
     BiocSetting, CranlikeProtocol, CranlikeRepo, PkgRepo, RepoFilter, RepoId,
 };
@@ -2398,8 +2398,140 @@ pub(crate) struct SolvePins {
 /// the per-solve lines here would only be N interleaved, unlabelled copies of
 /// them. Single-target callers pass `true` and get the progress reported as
 /// each phase starts. The log file gets the messages either way.
+///
+/// A private Package Manager instance may block package versions that its
+/// metadata still lists. So after a solve rig asks the instance about the
+/// picked packages, and solves again if one of the picked versions is
+/// blocked, see [`crate::repos::blocks`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sc_proj_solve_deps(
+    r_version: &str,
+    roots: &[SolveRoot],
+    self_alias: Option<&SolveRoot>,
+    git_sources: &[ResolvedGitSource],
+    target: Option<BinaryTarget>,
+    os_type: Option<OsType>,
+    prefer_binary: Option<usize>,
+    exclude_newer: Option<&str>,
+    repos: &[PkgRepo],
+    filter: &RepoFilter,
+    pins: &SolvePins,
+    report_status: bool,
+) -> Result<(RPackageRegistry, RegistrySolution), Box<dyn Error>> {
+    let check_blocks =
+        crate::repos::blocks::enabled()? && repos.iter().any(|r| r.blocks().is_some());
+    if check_blocks {
+        // The direct dependencies are picked for sure, so ask about them
+        // before the first solve.
+        let git_names: HashSet<&str> = git_sources.iter().map(|s| s.name.as_str()).collect();
+        let mut direct: Vec<String> = roots
+            .iter()
+            .flat_map(|root| root.deps.dependencies.iter().map(|d| d.name.clone()))
+            .filter(|n| {
+                n != "R" && !BASE_PKGS.contains(&n.as_str()) && !git_names.contains(n.as_str())
+            })
+            .collect();
+        direct.sort();
+        direct.dedup();
+        crate::repos::blocks::prefetch(repos, &direct);
+    }
+    let mut round = 1;
+    loop {
+        let (reg, sol) = solve_deps_once(
+            r_version,
+            roots,
+            self_alias,
+            git_sources,
+            target.clone(),
+            os_type,
+            prefer_binary,
+            exclude_newer,
+            repos,
+            filter,
+            pins,
+            report_status,
+        )?;
+        let blocked = if check_blocks {
+            newly_blocked(&reg, &sol, repos)?
+        } else {
+            vec![]
+        };
+        if blocked.is_empty() {
+            record_r_universe_remotes(&reg, &sol);
+            return Ok((reg, sol));
+        }
+        if round >= MAX_BLOCK_ROUNDS {
+            bail!(
+                "Cannot resolve dependencies for R {}: the repository blocks {}, \
+                 and rig gave up after {} attempts",
+                r_version,
+                blocked.join(", "),
+                round
+            );
+        }
+        debug!(
+            "Solving again, the repository blocks {}",
+            blocked.join(", ")
+        );
+        round += 1;
+    }
+}
+
+/// How many times [`sc_proj_solve_deps`] solves, at most, to avoid the
+/// versions that the repositories block.
+const MAX_BLOCK_ROUNDS: usize = 5;
+
+/// Ask the private Package Manager repositories of the packages picked in
+/// `solution` about their blocked versions, and return the picked versions
+/// that are blocked, as `<package> <version>`, see
+/// [`crate::repos::blocks`]. Empty if rig knew about all of them already:
+/// then the solver did not pick a blocked version.
+fn newly_blocked(
+    reg: &RPackageRegistry,
+    solution: &RegistrySolution,
+    repos: &[PkgRepo],
+) -> Result<Vec<String>, Box<dyn Error>> {
+    use crate::repos::blocks::{cached_blocks, ensure_blocks_fresh, BlockSource};
+    let mut picked: Vec<(BlockSource, String, RPackageVersion)> = vec![];
+    for (pkg, ver) in solution.iter() {
+        let Some(repo_id) = reg.artifact_repository(pkg, ver) else {
+            continue;
+        };
+        for src in repos
+            .iter()
+            .filter(|r| r.repo_id() == repo_id)
+            .filter_map(|r| r.blocks())
+        {
+            picked.push((src, pkg.clone(), ver.version.clone()));
+        }
+    }
+    if picked.is_empty() {
+        return Ok(vec![]);
+    }
+    let wanted: Vec<(BlockSource, String)> = picked
+        .iter()
+        .map(|(src, pkg, _)| (src.clone(), pkg.clone()))
+        .collect();
+    let mut conn = open_metadata_db()?;
+    if ensure_blocks_fresh(&mut conn, &wanted) == 0 {
+        return Ok(vec![]);
+    }
+    let mut blocked: Vec<String> = vec![];
+    for (src, pkg, ver) in &picked {
+        let is_blocked = cached_blocks(&conn, &src.key(), pkg)?
+            .iter()
+            .any(|(v, _)| RPackageVersion::from_str(v).is_ok_and(|v| &v == ver));
+        let name = format!("{} {}", pkg, ver);
+        if is_blocked && !blocked.contains(&name) {
+            blocked.push(name);
+        }
+    }
+    Ok(blocked)
+}
+
+/// One solve of [`sc_proj_solve_deps`].
+#[allow(clippy::too_many_arguments)]
+fn solve_deps_once(
     r_version: &str,
     roots: &[SolveRoot],
     self_alias: Option<&SolveRoot>,
@@ -2559,10 +2691,7 @@ pub(crate) fn sc_proj_solve_deps(
     let solution = resolve(&reg, root_pkg, root_version);
 
     match solution {
-        Ok(sol) => {
-            record_r_universe_remotes(&reg, &sol);
-            Ok((reg, sol))
-        }
+        Ok(sol) => Ok((reg, sol)),
         Err(e) => {
             // The target goes into the message here, where the platform is
             // known, so that a batch of parallel solves can report the failure

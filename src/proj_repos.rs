@@ -268,6 +268,8 @@ impl ProjRepos {
                 PkgRepo::Cranlike(c) if c.name != repo.name => PkgRepo::Cranlike(CranlikeRepo {
                     protocol: c.protocol,
                     ppm: c.ppm.clone(),
+                    vulns: c.vulns.clone(),
+                    blocks: c.blocks.clone(),
                     ..CranlikeRepo::new(&format!("{}-{}", repo.name, c.name), &c.url)
                 }),
                 r => r,

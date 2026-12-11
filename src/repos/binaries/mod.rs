@@ -1041,7 +1041,10 @@ impl BinaryIndex {
 }
 
 /// The public P3M instance, and the base of the default status URL.
-const DEFAULT_PPM_URL: &str = "https://p3m.dev";
+const DEFAULT_PPM_URL: &str = PUBLIC_PPM_URL;
+
+/// The public P3M instance.
+pub(crate) const PUBLIC_PPM_URL: &str = "https://p3m.dev";
 
 /// Host names of the public P3M instance. `packagemanager.posit.co` is its
 /// older, longer name; both serve the same repositories.
