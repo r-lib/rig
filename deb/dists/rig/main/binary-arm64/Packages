@@ -1,0 +1,16 @@
+Package: r-rig
+Version: 0.12.0-1
+Architecture: arm64
+Bugs: https://github.com/r-lib/rig/issues
+Maintainer: Gabor Csardi <csardi.gabor@gmail.com>
+Installed-Size: 31955
+Filename: pool/main/r-rig_0.12.0-1_arm64.deb
+Size: 15197562
+MD5sum: f63998e1bf47045c5cabce38fb1cd545
+SHA1: 207ffe3b82e7be59d332e3bfd4a39d928e14d29f
+SHA256: 2fd9b370d912e48e5103a941f0e39d95e537777fe807ca8c232a7a976657952c
+Section: universe/math
+Priority: normal
+Homepage: https://github.com/r-lib/rig
+Description: The R Installation Manager
+

@@ -1,0 +1,30 @@
+Origin: https://github.com/r-lib/rig
+Label: https://github.com/r-lib/rig
+Suite: rig
+Codename: rig
+Version: 1.0.0
+Architectures: amd64 arm64 i386
+Components: main
+Description: Packages from https://github.com/r-lib/rig.
+Date: Fri, 11 Dec 2026 21:15:08 +0000
+MD5Sum:
+ 848c9497debd42eebf5b33c963ffcd17 29 main/binary-i386/Packages.gz
+ d41d8cd98f00b204e9800998ecf8427e 0 main/binary-i386/Packages
+ e819046a0c96ab8038f13764d435df93 382 main/binary-amd64/Packages.gz
+ 38492093bf4edbf270bf0bdfa176a73d 508 main/binary-amd64/Packages
+ 06f8ad4b1321cd207f53fd6c06d30d62 381 main/binary-arm64/Packages.gz
+ 8f91a9ae6f1870fd0b8338e6811e326e 508 main/binary-arm64/Packages
+SHA1:
+ e0b06ba280fffce04b49af6d30a440e024efb86b 29 main/binary-i386/Packages.gz
+ da39a3ee5e6b4b0d3255bfef95601890afd80709 0 main/binary-i386/Packages
+ 7e3e3562a7fe394b30dcb2daea4a819efadbf4da 382 main/binary-amd64/Packages.gz
+ c7687e4ceaafd11e8b07403e9b400b202a5a74de 508 main/binary-amd64/Packages
+ 9185329450696d0d395cbc40f824dca7e44bf20f 381 main/binary-arm64/Packages.gz
+ 136d7ceb7a5a2fddd24be062a69e198ca37175ba 508 main/binary-arm64/Packages
+SHA256:
+ f1b91b3359cc12e2b6c024ba8c6c95c0ead7301cb3a0b382bc4f282036e868cf 29 main/binary-i386/Packages.gz
+ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 0 main/binary-i386/Packages
+ 02e52b63bf8c4c45cc0511e97a6e9db4254524e728b940e7e1218781aee0559f 382 main/binary-amd64/Packages.gz
+ fb0393bafaeba14e61d43c73ec78987356d7c9f4c6123954647b4bbd2cc4da2c 508 main/binary-amd64/Packages
+ a21def07d54a189a39ccfeae661367284fc7a7ce45630c63121c15bd5e056115 381 main/binary-arm64/Packages.gz
+ 568fe6bda0e9c27116a5f69e98b8e741c6ae86461312aaaf46b9d141f4acb4f0 508 main/binary-arm64/Packages
