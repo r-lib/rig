@@ -1638,7 +1638,7 @@ pub(crate) fn parse_description_paragraph<R: std::io::Read>(
 
 /// Read the project's `rproj.toml` manifest from `root`, the project
 /// directory.
-fn proj_read_manifest(root: &Path) -> Result<Rproj, Box<dyn Error>> {
+pub(crate) fn proj_read_manifest(root: &Path) -> Result<Rproj, Box<dyn Error>> {
     let path = root.join(RPROJ_MANIFEST_FILE);
     if !path.exists() {
         bail!(
@@ -2303,10 +2303,10 @@ pub(crate) fn sc_proj_solve_project_deps(
     target: Option<BinaryTarget>,
     prefer_binary: Option<usize>,
     report_status: bool,
+    repos: &ProjRepos,
 ) -> Result<(RPackageRegistry, RegistrySolution), Box<dyn Error>> {
     let roots = [SolveRoot::project(deps.clone())?];
-    let bioc_version = solve_bioc_version(&BiocSetting::default(), r_version, None);
-    let repos = ProjRepos::configured_default()?;
+    let bioc_version = solve_bioc_version(&repos.bioc_setting(), r_version, None);
     let os_type = target.as_ref().map(BinaryTarget::os_type);
     sc_proj_solve_deps(
         r_version,
@@ -2318,7 +2318,7 @@ pub(crate) fn sc_proj_solve_project_deps(
         prefer_binary,
         None,
         &repos.pkg_repos(bioc_version.as_deref()),
-        &RepoFilter::default(),
+        &repos.repo_filter(bioc_version.as_deref()),
         &SolvePins::default(),
         report_status,
     )
@@ -4960,6 +4960,13 @@ fn proj_lock(root: &Path, opts: &ProjLockOptions, args: &ArgMatches) -> Result<(
         &solve.merged,
         existing_lock.as_ref(),
     );
+    for (name, locked, latest) in repos.newer_curated_snapshots() {
+        OUTPUT.info(&format!(
+            "Curated repository `{}` stays at transaction {} of the lock file, \
+             it has a newer one, {}. Run `rig proj lock --upgrade` to update",
+            name, locked, latest
+        ));
+    }
 
     // `--exclude-newer` and `--prefer-binary` win over the manifest's
     // settings, `--prefer-binary=0` turns a manifest's `prefer-binary` off.

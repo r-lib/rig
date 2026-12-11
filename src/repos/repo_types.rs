@@ -35,8 +35,10 @@ pub const OFFLINE_CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 /// Version 6 knows about PPM Git repositories, version 7 about PPM local
 /// repositories. Version 8 has the `ppm-bioc-extended-offline` type.
 /// Version 9 has the curated types, `ppm-curated-cran-external`,
-/// `ppm-curated-bioc-external` and their offline versions.
-const CACHE_FILE: &str = "repo-types-9.json";
+/// `ppm-curated-bioc-external` and their offline versions. Version 10 keeps
+/// curated repositories at a fixed transaction curated, and has their
+/// `curated_mode`.
+const CACHE_FILE: &str = "repo-types-10.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CacheEntry {

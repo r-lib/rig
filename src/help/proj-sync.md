@@ -190,7 +190,9 @@ lives, by default or centralized), and the rest is rewritten on every sync:
   repositories `rproj.lock` was solved with, in the same order: Posit Package
   Manager's CRAN for the lock file's target first, unless `cran` was off,
   then the `[[repository]]` entries, and the Bioconductor release of the
-  target.
+  target. A curated Posit Package Manager repository is at the transaction
+  `rproj.lock` was solved at (its `snapshot-url`), so `install.packages()` in the
+  project sees the same curated packages.
 
 After a successful sync rig records the lock file it installed from in
 `.synced`, inside the project library (`.rvenv/lib` by default, or the

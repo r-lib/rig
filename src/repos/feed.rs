@@ -353,7 +353,7 @@ pub struct MetadataFeed {
 
 /// A curated CRAN or Bioconductor repository of a PPM instance, see
 /// [`MetadataFeed::curated`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct CuratedRepo {
     /// The root of the PPM instance, without a trailing `/`.
     pub base: String,
@@ -361,6 +361,10 @@ pub struct CuratedRepo {
     pub repo: String,
     /// The Bioconductor release, `None` for a curated CRAN repository.
     pub bioc_version: Option<String>,
+    /// The fixed snapshot of the repository from its URL: a transaction id
+    /// or a pinned snapshot, see [`crate::repos::curated::transaction`].
+    /// `None` for `latest`.
+    pub snapshot: Option<String>,
 }
 
 /// The PPM repository of a `ppm-cran-extended-offline`,
@@ -379,6 +383,9 @@ pub struct OfflineSource {
     /// dated snapshots, only transactions, and its feed is built at its last
     /// transaction, see [`crate::repos::curated`].
     pub curated: bool,
+    /// The fixed snapshot of a curated repository, see
+    /// [`CuratedRepo::snapshot`]. `None` for `latest`.
+    pub snapshot: Option<String>,
 }
 
 impl OfflineSource {
@@ -390,6 +397,7 @@ impl OfflineSource {
             base: self.ppm_base.clone(),
             repo: self.ppm_repo.clone(),
             bioc_version: self.bioc_version.clone(),
+            snapshot: self.snapshot.clone(),
         }
     }
 
@@ -495,6 +503,7 @@ impl MetadataFeed {
             ppm_repo: ppm_repo.to_string(),
             bioc_version: None,
             curated: false,
+            snapshot: None,
         })
     }
 
@@ -504,16 +513,20 @@ impl MetadataFeed {
     /// `bioc_version` of the curated PPM Bioconductor repository. The same
     /// as [`MetadataFeed::offline`] and [`MetadataFeed::offline_bioc`], but
     /// only with the curated packages and versions.
+    /// `snapshot` is the fixed snapshot of the repository, `None` for
+    /// `latest`, see [`CuratedRepo::snapshot`].
     pub fn offline_curated(
         ppm_base: &str,
         ppm_repo: &str,
         bioc_version: Option<&str>,
+        snapshot: Option<&str>,
     ) -> MetadataFeed {
         let source = OfflineSource {
             ppm_base: ppm_base.trim_end_matches('/').to_string(),
             ppm_repo: ppm_repo.to_string(),
             bioc_version: bioc_version.map(|v| v.to_string()),
             curated: true,
+            snapshot: snapshot.map(|s| s.to_string()),
         };
         match bioc_version {
             None => MetadataFeed::offline_cran_source(source),
@@ -555,6 +568,7 @@ impl MetadataFeed {
             ppm_repo: ppm_repo.to_string(),
             bioc_version: Some(version.to_string()),
             curated: false,
+            snapshot: None,
         })
     }
 
@@ -876,6 +890,7 @@ mod tests {
             base: "http://localhost:4242".to_string(),
             repo: "curated-cran".to_string(),
             bioc_version: None,
+            ..Default::default()
         }));
         let default = PkgRepo::Extended(MetadataFeed::cran());
         assert_ne!(curated, default);

@@ -315,10 +315,12 @@ fn ppm_entry_files(feed: MetadataFeed, url: &str, repo_type: Option<RepoType>) -
                 crate::repos::feed::RepoId::Bioc(v) => Some(v.clone()),
                 _ => None,
             };
+            let snapshot = d.snapshot.clone().filter(|s| s != "latest");
             with_ppm_files(feed, &d).with_curated(crate::repos::feed::CuratedRepo {
                 base,
                 repo,
                 bioc_version,
+                snapshot,
             })
         }
         _ => feed,
@@ -1157,6 +1159,7 @@ mod tests {
             base: "https://ppm.acme.com".to_string(),
             repo: repo.to_string(),
             bioc_version: bioc.map(|v| v.to_string()),
+            ..Default::default()
         };
         assert_eq!(
             repos,

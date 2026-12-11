@@ -153,15 +153,26 @@ fn ppm_binary_path(platform: &str) -> Option<Option<String>> {
 /// should see current versions.
 #[cfg(test)]
 fn ppm_repo_url(platform: &str) -> Option<String> {
-    ppm_snapshot_url(&format!("{}/cran", ppm_url()), platform)
+    ppm_snapshot_url(&format!("{}/cran", ppm_url()), platform, "latest")
 }
 
 /// [`ppm_repo_url`] for the Package Manager repository at `base`, e.g.
-/// `https://p3m.dev/cran`.
-fn ppm_snapshot_url(base: &str, platform: &str) -> Option<String> {
+/// `https://p3m.dev/cran`, at `snapshot`.
+fn ppm_snapshot_url(base: &str, platform: &str, snapshot: &str) -> Option<String> {
     match ppm_binary_path(platform)? {
-        None => Some(format!("{}/latest", base)),
-        Some(linux) => Some(format!("{}/__linux__/{}/latest", base, linux)),
+        None => Some(format!("{}/{}", base, snapshot)),
+        Some(linux) => Some(format!("{}/__linux__/{}/{}", base, linux, snapshot)),
+    }
+}
+
+/// The snapshot of the built-in `cran` entry of a lock file in the
+/// repositories file: the transaction of a curated repository of a private
+/// Package Manager, which the lock file was solved at (see
+/// [`LockRepository::transaction`]), otherwise `latest`.
+fn ppm_lock_snapshot(repo: &LockRepository) -> String {
+    match (instance_repo_url(repo), repo.transaction) {
+        (Some(_), Some(t)) => t.to_string(),
+        _ => "latest".to_string(),
     }
 }
 
@@ -1447,7 +1458,9 @@ fn repositories_contents(
         .iter()
         .filter(|r| !r.is_cran() && !r.is_bioc() && r.url.is_some())
         .collect();
-    match cran.and_then(|c| ppm_snapshot_url(&ppm_repo_base(c, "cran"), platform)) {
+    match cran
+        .and_then(|c| ppm_snapshot_url(&ppm_repo_base(c, "cran"), platform, &ppm_lock_snapshot(c)))
+    {
         // `rig proj sync` installs P3M binaries for the lock file's target,
         // so an `install.packages()` in the environment should reach the
         // same packages. That means P3M first, at the target's own binary
@@ -1466,7 +1479,8 @@ fn repositories_contents(
         // CRAN repository is still the main one.
         None if url_repos.is_empty() && cran_enabled => {
             let url = cran
-                .and_then(instance_repo_url)
+                .and_then(|c| instance_repo_url(c).and(c.snapshot_url.as_deref()))
+                .or_else(|| cran.and_then(instance_repo_url))
                 .unwrap_or(RVENV_DEFAULT_REPO_URL);
             data.push(entry(RVENV_CRAN_NAME, url, "CRAN"))
         }
@@ -1512,6 +1526,9 @@ fn repositories_contents(
             }
             continue;
         }
+        // A curated repository is at the transaction the lock file was
+        // solved at, so `install.packages()` sees the same packages.
+        let url = r.snapshot_url.as_ref().unwrap_or(url);
         let is_first = url_repos.first().is_some_and(|f| std::ptr::eq(*f, r));
         let name = if is_first && !first_is_ppm {
             RVENV_CRAN_NAME
@@ -2893,6 +2910,32 @@ mod tests {
             "https://ppm.acme.com/bioconductor/__linux__/jammy/latest/packages/3.23/bioc"
         );
         assert_eq!(written[0].1, INSTANCE_MENU_NAME);
+    }
+
+    #[test]
+    fn curated_repositories_are_at_the_locked_transaction() {
+        use crate::repos::detect::RepoType;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let curated = |name: &str, url: &str, t: i64| LockRepository {
+            repo_type: Some(RepoType::PpmCuratedCranExternal),
+            transaction: Some(t),
+            snapshot_url: Some(format!("{}/{}", url.strip_suffix("/latest").unwrap(), t)),
+            ..repo_at(name, url)
+        };
+        // The built-in `cran` entry of a private instance, at its binary
+        // URL, and a project repository.
+        let repos = vec![
+            curated("cran", "https://ppm.acme.com/curated/latest", 63),
+            curated("cc", "https://ppm.acme.com/cc/latest", 70),
+        ];
+        rvenv_sync(root, &test_cfg_for("jammy-x86_64"), &repos, None).unwrap();
+        let written = written_repositories(root);
+        assert_eq!(
+            written[0].2,
+            "https://ppm.acme.com/curated/__linux__/jammy/63"
+        );
+        assert_eq!(written[1].2, "https://ppm.acme.com/cc/70");
     }
 
     #[test]

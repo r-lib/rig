@@ -11,7 +11,13 @@
 //!
 //! * The current state of the repository is its last transaction, `T`, from
 //!   `<ppm>/__api__/repos/<repo>/transaction-dates`. A curated repository
-//!   has no dated snapshots, only `latest` and transaction ids.
+//!   has no dated snapshots, only `latest`, transaction ids and pinned
+//!   snapshots. A repository URL at a fixed transaction id `N` (a global
+//!   id of the PPM instance) is at the last transaction of the repository
+//!   up to `N`; this is what PPM serves for `N`. A pinned snapshot from the
+//!   Setup page of PPM, `<date>+<base64>`, names the transaction of the
+//!   source; a short alias of one, `<date>+<alias>`, is matched by its
+//!   `PACKAGES` file. See [`transaction`].
 //! * The current packages are in `<repo>/<T>/src/contrib/PACKAGES`, the
 //!   archived ones in `<repo>/<T>/src/contrib/Meta/archive.rds`. For
 //!   Bioconductor these are below `<repo>/<T>/packages/<version>/<subrepo>`,
@@ -62,7 +68,7 @@ impl CuratedRepo {
 /// documentation.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CuratedSet {
-    /// The last transaction of the repository.
+    /// The transaction the set is at, see [`transaction`].
     pub tran: i64,
     /// The URL of the repository, `<base>/<repo>`.
     url: String,
@@ -207,11 +213,7 @@ impl CuratedSet {
 /// Whether `s` is a PPM snapshot in a URL: `latest`, a date or a
 /// transaction id.
 fn is_snapshot(s: &str) -> bool {
-    lazy_static::lazy_static! {
-        static ref RE: regex::Regex =
-            regex::Regex::new(r"^(latest|\d{4}-\d{2}-\d{2}|\d+)$").unwrap();
-    }
-    RE.is_match(s)
+    s == "latest" || crate::repos::detect::is_fixed_snapshot(s)
 }
 
 // ------------------------------------------------------------------------
@@ -228,7 +230,7 @@ pub fn load(repo: &CuratedRepo) -> Result<Arc<CuratedSet>, Box<dyn Error>> {
     if let Some(set) = SETS.lock().unwrap().get(repo) {
         return Ok(set.clone());
     }
-    let tran = latest_transaction(repo)?;
+    let tran = transaction(repo)?;
     let set = Arc::new(load_at(repo, tran)?);
     SETS.lock().unwrap().insert(repo.clone(), set.clone());
     Ok(set)
@@ -276,7 +278,12 @@ fn load_at(repo: &CuratedRepo, tran: i64) -> Result<CuratedSet, Box<dyn Error>> 
 /// `tran`: one for CRAN, one per repository of the release for
 /// Bioconductor, `bioc` first.
 fn contrib_urls(repo: &CuratedRepo, tran: i64) -> Vec<String> {
-    let root = format!("{}/{}", repo.url(), tran);
+    contrib_urls_at(repo, &format!("{}/{}", repo.url(), tran))
+}
+
+/// The same as [`contrib_urls`], below `root`, the URL of the repository
+/// at a snapshot.
+fn contrib_urls_at(repo: &CuratedRepo, root: &str) -> Vec<String> {
     match &repo.bioc_version {
         None => vec![format!("{}/src/contrib", root)],
         Some(v) => BIOC_SUBREPOS
@@ -341,6 +348,121 @@ pub fn latest_transaction(repo: &CuratedRepo) -> Result<i64, Box<dyn Error>> {
     }
 }
 
+/// The transaction `repo` is at: its last transaction at `latest`,
+/// otherwise the transaction of its fixed snapshot, see the module
+/// documentation.
+pub fn transaction(repo: &CuratedRepo) -> Result<i64, Box<dyn Error>> {
+    let Some(snapshot) = repo.snapshot.as_deref().filter(|s| *s != "latest") else {
+        return latest_transaction(repo);
+    };
+    let trans = transactions(repo)?;
+    let n = match snapshot.parse::<i64>() {
+        Ok(n) => n,
+        Err(_) => match pinned_transaction(snapshot, &trans) {
+            Some(n) => n,
+            None => return alias_transaction(repo, snapshot, &trans),
+        },
+    };
+    match at_or_before(&trans, n) {
+        Some(t) => Ok(t),
+        None => bail!(
+            "Repository {} has no transaction at or before {}",
+            repo.display_name(),
+            n
+        ),
+    }
+}
+
+/// The last of `transactions` up to transaction id `n`.
+fn at_or_before(transactions: &[Transaction], n: i64) -> Option<i64> {
+    transactions
+        .iter()
+        .map(|t| t.transaction_id)
+        .filter(|&t| t > 0 && t <= n)
+        .max()
+}
+
+/// The transaction of a pinned snapshot, `<date>+<base64>`, where the
+/// base64 part (URL alphabet, no padding) is
+/// `<source>:<transaction>[,<source>:<transaction>...];<CRC>`. The pin of
+/// the source of `transactions`, or the only pin if the source ids are
+/// not known. `None` for a short alias, that is not base64 of this form.
+fn pinned_transaction(snapshot: &str, transactions: &[Transaction]) -> Option<i64> {
+    use base64::Engine;
+    let (_, encoded) = snapshot.split_once('+')?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(encoded.trim_end_matches('='))
+        .ok()?;
+    let decoded = String::from_utf8(bytes).ok()?;
+    let (pins, _crc) = decoded.split_once(';')?;
+    let pins: Vec<(i64, i64)> = pins
+        .split(',')
+        .map(|p| {
+            let (src, tran) = p.split_once(':')?;
+            Some((src.parse().ok()?, tran.parse().ok()?))
+        })
+        .collect::<Option<_>>()?;
+    let sources: HashSet<i64> = transactions
+        .iter()
+        .map(|t| t.source_id)
+        .filter(|&s| s > 0)
+        .collect();
+    let mine: Vec<i64> = pins
+        .iter()
+        .filter(|(src, _)| sources.contains(src))
+        .map(|(_, t)| *t)
+        .collect();
+    match (mine.as_slice(), pins.as_slice()) {
+        ([t], _) => Some(*t),
+        ([], [(_, t)]) => Some(*t),
+        _ => None,
+    }
+}
+
+/// How many transactions to compare the `PACKAGES` file of a snapshot
+/// alias with.
+const MAX_ALIAS_TRANSACTIONS: usize = 50;
+
+/// The transaction of a short alias of a pinned snapshot, `<date>+<alias>`.
+/// The alias cannot be decoded without admin access to PPM, so it is the
+/// newest transaction whose `PACKAGES` file is the same as the alias's.
+fn alias_transaction(
+    repo: &CuratedRepo,
+    snapshot: &str,
+    transactions: &[Transaction],
+) -> Result<i64, Box<dyn Error>> {
+    let first = |root: &str| {
+        let contrib = &contrib_urls_at(repo, root)[0];
+        format!("{}/PACKAGES", contrib)
+    };
+    let url = first(&format!("{}/{}", repo.url(), snapshot));
+    let Some(want) = fetch_cached(&url)? else {
+        bail!("Cannot download {}", url);
+    };
+    for t in transactions
+        .iter()
+        .rev()
+        .filter(|t| t.transaction_id > 0)
+        .take(MAX_ALIAS_TRANSACTIONS)
+    {
+        let url = first(&format!("{}/{}", repo.url(), t.transaction_id));
+        if fetch_cached(&url)?.as_deref() == Some(want.as_slice()) {
+            debug!(
+                "Snapshot {} of {} is transaction {}",
+                snapshot,
+                repo.display_name(),
+                t.transaction_id
+            );
+            return Ok(t.transaction_id);
+        }
+    }
+    bail!(
+        "Cannot find the transaction of snapshot {} of repository {}",
+        snapshot,
+        repo.display_name()
+    )
+}
+
 /// The transactions of `repo`, from the PPM API, oldest first, cached for
 /// [`TRANSACTION_TTL`]. If the API cannot be reached, an older cached value
 /// is used.
@@ -386,10 +508,13 @@ pub fn transactions(repo: &CuratedRepo) -> Result<Vec<Transaction>, Box<dyn Erro
 }
 
 /// One transaction of a repository, from the PPM API.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Transaction {
     #[serde(default)]
     pub transaction_id: i64,
+    /// The id of the source of the transaction.
+    #[serde(default)]
+    pub source_id: i64,
     /// The time of the transaction, e.g. `2026-04-27T00:00:00Z`.
     #[serde(default)]
     pub date: String,
@@ -614,6 +739,7 @@ mod tests {
             base: "http://localhost:4242".to_string(),
             repo: "curated-bioc".to_string(),
             bioc_version: Some("3.23".to_string()),
+            ..Default::default()
         };
         let contribs = contrib_urls(&repo, 25);
         assert_eq!(
@@ -695,6 +821,7 @@ mod tests {
             base: server.uri(),
             repo: "curated-bioc".to_string(),
             bioc_version: Some("3.23".to_string()),
+            ..Default::default()
         };
         let trans = fetch_transactions(&repo).unwrap();
         assert_eq!(
@@ -709,6 +836,7 @@ mod tests {
         let t = |id: i64, date: &str| Transaction {
             transaction_id: id,
             date: format!("{}T10:00:00Z", date),
+            ..Default::default()
         };
         let trans = vec![
             t(3, "2025-01-10"),
@@ -728,5 +856,58 @@ mod tests {
         );
         assert_eq!(transactions_after(&trans, "2025-01-01", 20, 2), vec![3, 5]);
         assert!(transactions_after(&trans, "2026-02-01", 20, 10).is_empty());
+    }
+
+    #[test]
+    fn transaction_at_or_before() {
+        let t = |id: i64| Transaction {
+            transaction_id: id,
+            source_id: 16,
+            ..Default::default()
+        };
+        let trans = vec![t(60), t(63), t(66), t(69)];
+        assert_eq!(at_or_before(&trans, 69), Some(69));
+        assert_eq!(at_or_before(&trans, 65), Some(63));
+        assert_eq!(at_or_before(&trans, 1000), Some(69));
+        assert_eq!(at_or_before(&trans, 59), None);
+    }
+
+    #[test]
+    fn pinned_snapshot_transaction() {
+        use base64::Engine;
+        let enc = |s: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(s);
+        let t = |id: i64, source_id: i64| Transaction {
+            transaction_id: id,
+            source_id,
+            ..Default::default()
+        };
+        let trans = vec![t(60, 16), t(69, 16)];
+        // From a real PPM: `16:69;541A7C59`.
+        assert_eq!(
+            pinned_transaction("2026-12-11+MTY6Njk7NTQxQTdDNTk", &trans),
+            Some(69)
+        );
+        // The pin of our source, among others.
+        let s = format!("2026-12-11+{}", enc("3:100,16:63;ABCD"));
+        assert_eq!(pinned_transaction(&s, &trans), Some(63));
+        // The only pin, if the sources are not known.
+        let unknown = vec![t(60, 0)];
+        let s = format!("2026-12-11+{}", enc("16:63;ABCD"));
+        assert_eq!(pinned_transaction(&s, &unknown), Some(63));
+        // Several pins, none of ours.
+        let s = format!("2026-12-11+{}", enc("3:100,4:63;ABCD"));
+        assert_eq!(pinned_transaction(&s, &trans), None);
+        // A short alias.
+        assert_eq!(pinned_transaction("2026-11-21+qpaS1KXL", &trans), None);
+        assert_eq!(pinned_transaction("63", &trans), None);
+    }
+
+    #[test]
+    fn snapshot_segments() {
+        assert!(is_snapshot("latest"));
+        assert!(is_snapshot("63"));
+        assert!(is_snapshot("2026-04-27"));
+        assert!(is_snapshot("2026-12-11+MTY6Njk7NTQxQTdDNTk"));
+        assert!(!is_snapshot("src"));
     }
 }

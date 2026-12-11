@@ -50,6 +50,76 @@ impl Default for ProjRepos {
     }
 }
 
+/// Whether `rtype` is a curated PPM CRAN repository.
+fn is_curated_cran(rtype: RepoType) -> bool {
+    matches!(
+        rtype,
+        RepoType::PpmCuratedCranExternal | RepoType::PpmCuratedCranExtendedOffline
+    )
+}
+
+/// Whether a PPM repository is at `latest`.
+fn at_latest(d: &DetectedRepo) -> bool {
+    d.snapshot.as_deref().is_none_or(|s| s == "latest")
+}
+
+/// The transaction of the curated PPM CRAN repository `repo`, detected as
+/// `d`, and its URL at that transaction, for the lock file. `None` for other
+/// repositories, and if the transaction cannot be found out.
+///
+/// A repository at `latest` in the manifest, at the transaction of the lock
+/// file (see [`ProjRepos::resolve_types`]), keeps that transaction. Other
+/// repositories ask PPM for the transaction of their snapshot, see
+/// [`crate::repos::curated::transaction`].
+fn curated_snapshot(repo: &Repository, d: &DetectedRepo) -> Option<(i64, String)> {
+    if !is_curated_cran(d.repo_type) {
+        return None;
+    }
+    let configured = describe(repo.url.as_deref()?, d.repo_type);
+    let locked = if at_latest(&configured) {
+        d.snapshot.as_deref().and_then(|s| s.parse::<i64>().ok())
+    } else {
+        None
+    };
+    let tran = match locked {
+        Some(t) => t,
+        None => {
+            let curated = crate::repos::protocol::curated_repo(d, None)?;
+            match crate::repos::curated::transaction(&curated) {
+                Ok(t) => t,
+                Err(e) => {
+                    log::debug!(
+                        "Cannot find the transaction of {}: {}",
+                        curated.display_name(),
+                        e
+                    );
+                    return None;
+                }
+            }
+        }
+    };
+    Some((tran, snapshot_url(d, tran)?))
+}
+
+/// The URL of the PPM repository `d` at transaction `tran`.
+fn snapshot_url(d: &DetectedRepo, tran: i64) -> Option<String> {
+    let (Some(base), Some(name)) = (&d.ppm_base, &d.ppm_repo) else {
+        return None;
+    };
+    let distro = d
+        .distro
+        .as_ref()
+        .map(|x| format!("/__linux__/{}", x))
+        .unwrap_or_default();
+    Some(format!(
+        "{}/{}{}/{}",
+        base.trim_end_matches('/'),
+        name,
+        distro,
+        tran
+    ))
+}
+
 /// The type to resolve a repository with, for its type `locked` in the lock
 /// file. An offline type in the lock file is the online type, so that rig
 /// checks again whether the extended metadata can be reached, after the
@@ -112,12 +182,6 @@ impl ProjRepos {
         ProjRepos::new(&entries, pins)
     }
 
-    /// The default repositories, without a manifest: the built-in ones, or
-    /// the ones of the configured private Package Manager instance.
-    pub fn configured_default() -> Result<ProjRepos, Box<dyn Error>> {
-        ProjRepos::configured(&[], BTreeMap::new())
-    }
-
     /// [`ProjRepos::with_instance`] with the configured private Package
     /// Manager instance, if any, [`ProjRepos::new`] otherwise.
     fn configured(
@@ -163,18 +227,62 @@ impl ProjRepos {
                 continue;
             };
             let url = url.trim_end_matches('/');
-            let from_lock = locked
-                .iter()
-                .find(|l| {
-                    l.name.eq_ignore_ascii_case(&repo.name)
-                        && l.url.as_deref().map(|u| u.trim_end_matches('/')) == Some(url)
-                })
-                .and_then(|l| l.repo_type)
-                .map(recheck_offline);
-            let detected = resolve_repo(url, repo.repo_type.or(from_lock));
+            let lock_entry = locked.iter().find(|l| {
+                l.name.eq_ignore_ascii_case(&repo.name)
+                    && l.url.as_deref().map(|u| u.trim_end_matches('/')) == Some(url)
+            });
+            let from_lock = lock_entry.and_then(|l| l.repo_type).map(recheck_offline);
+            let mut detected = resolve_repo(url, repo.repo_type.or(from_lock));
+            // A curated repository at `latest` stays at the transaction of
+            // the lock file.
+            if let Some(tran) = lock_entry.and_then(|l| l.transaction) {
+                if is_curated_cran(detected.repo_type) && at_latest(&detected) {
+                    detected.snapshot = Some(tran.to_string());
+                    if let Some(u) = snapshot_url(&detected, tran) {
+                        detected.url = u;
+                    }
+                }
+            }
+            if detected.curated_mode.is_none() {
+                detected.curated_mode = lock_entry.and_then(|l| l.curated_mode);
+            }
             types.insert(repo.name.to_lowercase(), detected);
         }
         self.types = types;
+    }
+
+    /// The curated PPM CRAN repositories at `latest` in the manifest that
+    /// [`ProjRepos::resolve_types`] kept at the transaction of the lock
+    /// file, while PPM has a newer one: `(name, locked, latest)`.
+    pub fn newer_curated_snapshots(&self) -> Vec<(String, i64, i64)> {
+        let mut newer = vec![];
+        for repo in self.enabled() {
+            let Some(d) = self.types.get(&repo.name.to_lowercase()) else {
+                continue;
+            };
+            let Some(url) = repo.url.as_deref() else {
+                continue;
+            };
+            if !is_curated_cran(d.repo_type) || at_latest(d) {
+                continue;
+            }
+            if !at_latest(&describe(url, d.repo_type)) {
+                continue;
+            }
+            let Some(locked) = d.snapshot.as_deref().and_then(|s| s.parse::<i64>().ok()) else {
+                continue;
+            };
+            let Some(mut curated) = crate::repos::protocol::curated_repo(d, None) else {
+                continue;
+            };
+            curated.snapshot = None;
+            if let Ok(latest) = crate::repos::curated::latest_transaction(&curated) {
+                if latest > locked {
+                    newer.push((repo.name.clone(), locked, latest));
+                }
+            }
+        }
+        newer
     }
 
     /// Set the type of repository `name`, instead of
@@ -508,6 +616,11 @@ impl ProjRepos {
                         .or(repo.repo_type);
                     (repo.name.clone(), None, repo_type)
                 };
+                let detected = repo
+                    .url
+                    .as_ref()
+                    .and_then(|_| self.types.get(&repo.name.to_lowercase()));
+                let curated = detected.and_then(|d| curated_snapshot(repo, d));
                 LockRepository {
                     name,
                     url: repo.url.clone(),
@@ -515,6 +628,9 @@ impl ProjRepos {
                     repo_type,
                     extend: repo.extend,
                     explicit: repo.is_explicit(),
+                    curated_mode: detected.and_then(|d| d.curated_mode),
+                    transaction: curated.as_ref().map(|c| c.0),
+                    snapshot_url: curated.map(|c| c.1),
                 }
             })
             .collect()
@@ -721,6 +837,73 @@ mod tests {
         assert_eq!(
             repos.lock_repositories()[0].repo_type,
             Some(RepoType::RUniverse)
+        );
+    }
+
+    #[test]
+    fn a_curated_repository_keeps_the_transaction_of_the_lock() {
+        use crate::repos::detect::CuratedMode;
+        // A declared offline type needs no detection.
+        let url = "http://127.0.0.1:1/cc/latest";
+        let entry = Repository {
+            repo_type: Some(RepoType::PpmCuratedCranExtendedOffline),
+            ..Repository::at_url("cc", url)
+        };
+        let mut repos = ProjRepos::new(std::slice::from_ref(&entry), BTreeMap::new());
+        let locked = vec![LockRepository {
+            name: "cc".to_string(),
+            url: Some(url.to_string()),
+            repo_type: Some(RepoType::PpmCuratedCranExtendedOffline),
+            curated_mode: Some(CuratedMode::Strict),
+            transaction: Some(63),
+            snapshot_url: Some("http://127.0.0.1:1/cc/63".to_string()),
+            ..Default::default()
+        }];
+        repos.resolve_types(&locked);
+        let d = repos.detected(&entry);
+        assert_eq!(d.snapshot.as_deref(), Some("63"));
+        assert_eq!(d.url, "http://127.0.0.1:1/cc/63");
+        assert_eq!(d.curated_mode, Some(CuratedMode::Strict));
+        let lock = &repos.lock_repositories()[0];
+        assert_eq!(lock.url.as_deref(), Some(url));
+        assert_eq!(lock.transaction, Some(63));
+        assert_eq!(
+            lock.snapshot_url.as_deref(),
+            Some("http://127.0.0.1:1/cc/63")
+        );
+        assert_eq!(lock.curated_mode, Some(CuratedMode::Strict));
+
+        // Another URL does not keep it.
+        let other = Repository {
+            url: Some("http://127.0.0.1:1/cc2/latest".to_string()),
+            ..entry.clone()
+        };
+        let mut repos = ProjRepos::new(std::slice::from_ref(&other), BTreeMap::new());
+        repos.resolve_types(&locked);
+        assert_eq!(repos.detected(&other).snapshot.as_deref(), Some("latest"));
+    }
+
+    #[test]
+    fn a_curated_repository_at_a_fixed_transaction_is_not_overridden() {
+        let url = "http://127.0.0.1:1/cc/__linux__/jammy/60";
+        let entry = Repository {
+            repo_type: Some(RepoType::PpmCuratedCranExtendedOffline),
+            ..Repository::at_url("cc", url)
+        };
+        let mut repos = ProjRepos::new(std::slice::from_ref(&entry), BTreeMap::new());
+        let locked = vec![LockRepository {
+            name: "cc".to_string(),
+            url: Some(url.to_string()),
+            transaction: Some(63),
+            ..Default::default()
+        }];
+        repos.resolve_types(&locked);
+        let d = repos.detected(&entry);
+        assert_eq!(d.snapshot.as_deref(), Some("60"));
+        assert_eq!(d.distro.as_deref(), Some("jammy"));
+        assert_eq!(
+            snapshot_url(&d, 60).as_deref(),
+            Some("http://127.0.0.1:1/cc/__linux__/jammy/60")
         );
     }
 
