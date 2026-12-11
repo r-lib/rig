@@ -84,9 +84,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-1336a064464b73d601a01e1b33559432.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -457,6 +457,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="./reference/audit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">rig audit</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="./reference/auth.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">rig auth</span></a>
   </div>
@@ -584,6 +590,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#usernames-in-repository-urls" id="toc-usernames-in-repository-urls" class="nav-link active" data-scroll-target="#usernames-in-repository-urls">Usernames in repository URLs</a></li>
   <li><a href="#where-rig-looks-for-credentials" id="toc-where-rig-looks-for-credentials" class="nav-link" data-scroll-target="#where-rig-looks-for-credentials">Where rig looks for credentials</a></li>
   <li><a href="#posit-package-manager-sso" id="toc-posit-package-manager-sso" class="nav-link" data-scroll-target="#posit-package-manager-sso">Posit Package Manager SSO</a></li>
+  <li><a href="#posit-package-manager-tokens" id="toc-posit-package-manager-tokens" class="nav-link" data-scroll-target="#posit-package-manager-tokens">Posit Package Manager tokens</a></li>
   <li><a href="#checking-your-setup" id="toc-checking-your-setup" class="nav-link" data-scroll-target="#checking-your-setup">Checking your setup</a></li>
   <li><a href="#see-also" id="toc-see-also" class="nav-link" data-scroll-target="#see-also">See also</a></li>
   </ul>
@@ -673,11 +680,18 @@ cran.acme.com</code></pre>
 <p>rig does not open a browser by itself during other commands. When the token expires, log in again with <code>rig auth login</code>.</p>
 <p>On a CI system that has an OIDC identity token, put the identity token into a file, and set <code>PACKAGEMANAGER_IDENTITY_TOKEN_FILE</code> to its path. rig then exchanges it for a PPM token itself, without a browser.</p>
 </section>
+<section id="posit-package-manager-tokens" class="level2">
+<h2 class="anchored" data-anchor-id="posit-package-manager-tokens">Posit Package Manager tokens</h2>
+<p>If your PPM admin gave you a token, e.g.&nbsp;one made with <code>rspm create token</code>, put it into the <code>PACKAGEMANAGER_TOKEN</code> environment variable. rig uses it for the instance in <code>PACKAGEMANAGER_ADDRESS</code>, before any SSO token:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">PACKAGEMANAGER_ADDRESS</span><span class="op">=</span>https://ppm.acme.com</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">PACKAGEMANAGER_TOKEN</span><span class="op">=</span>eyJ...</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>rig sends PPM tokens, from <code>PACKAGEMANAGER_TOKEN</code>, from SSO, or from an identity token, to the repositories as the password of the <code>__token__</code> user, and to the PPM API (the <a href="./reference/ppm.html"><code>rig ppm</code></a> commands) as a bearer token. Some API calls need a token with a specific scope, e.g. <a href="./reference/ppm.html#rig-ppm-pkg-publish"><code>rig ppm pkg publish</code></a> needs <code>sources:write</code>. <a href="./reference/ppm.html#rig-ppm-whoami"><code>rig ppm whoami</code></a> shows the token rig uses, its scopes, and whether the server accepts it.</p>
+</section>
 <section id="checking-your-setup" class="level2">
 <h2 class="anchored" data-anchor-id="checking-your-setup">Checking your setup</h2>
 <p><a href="./reference/auth.html#rig-auth-status"><code>rig auth status</code></a> shows which repositories of the default R installation (and which repositories added with <code>rig repos add</code>) have credentials, and where they come from. It also lists the saved PPM SSO tokens and when they expire. It never prints the passwords or tokens.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> auth status</span>
-<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> auth status https://alice@cran.acme.com/cran</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> auth status</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> auth status https://alice@cran.acme.com/cran</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>If a download fails with HTTP status 401 or 403, rig’s error message suggests running <code>rig auth status</code>.</p>
 <p>To use the same credentials outside of rig, e.g.&nbsp;with <code>curl</code>, <a href="./reference/auth.html#rig-auth-token"><code>rig auth token</code></a> prints the password or token rig would send to a URL.</p>
 <p>To remove saved credentials, use <a href="./reference/auth.html#rig-auth-logout"><code>rig auth logout</code></a>.</p>

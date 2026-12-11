@@ -84,9 +84,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-1336a064464b73d601a01e1b33559432.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="../site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -457,6 +457,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../reference/audit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">rig audit</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../reference/auth.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">rig auth</span></a>
   </div>
@@ -615,7 +621,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>Alias: <code>rig install</code></p>
 <p>Download and install an R version, from the official sources. It keeps the already installed R versions, except on macOS in <a href="../admin-vs-user-mode.html">admin mode</a>, where patch versions of the same minor overwrite each other.</p>
 <p>On macOS and Windows rig uses the R builds at <a href="https://cran.r-project.org" class="uri">https://cran.r-project.org</a>. On Linux rig uses the Posit R builds from <a href="https://github.com/rstudio/r-builds" class="uri">https://github.com/rstudio/r-builds</a>.</p>
-<p>On Linux, in user mode rig always installs a portable build, selected for your C library (glibc or musl). In admin mode rig installs a distro-specific build by default, but you can install a portable build instead with <code>--platform linux-portable</code> (or a specific portable platform, e.g.&nbsp;<code>--platform linux-manylinux-2.34</code>). If there is no distro-specific build for your platform, rig falls back to a portable build automatically. Admin-mode portable builds are installed into <code>/opt/R/&lt;version&gt;</code>, just like distro-specific builds. The portable builds are newer and less tested than the distro-specific ones, so please report problems at <a href="https://github.com/r-lib/rig/issues" class="uri">https://github.com/r-lib/rig/issues</a>.</p>
+<p>On Linux, in user mode rig always installs a portable build, selected for your C library (glibc or musl): <code>manylinux_2_34</code> for glibc 2.34 or newer, <code>manylinux_2_28</code> for glibc 2.28 to 2.33, and <code>musllinux_1_2</code> for musl. In admin mode rig installs a distro-specific build by default, but you can install a portable build instead with <code>--platform linux-portable</code> (or a specific portable platform, e.g.&nbsp;<code>--platform linux-manylinux-2.28</code> or <code>--platform linux-manylinux-2.34</code>; <code>manylinux_2_28</code> and <code>manylinux-2_28</code> work, too). If there is no distro-specific build for your platform, rig falls back to a portable build automatically. Admin-mode portable builds are installed into <code>/opt/R/&lt;version&gt;</code>, just like distro-specific builds. The portable builds are newer and less tested than the distro-specific ones, so please report problems at <a href="https://github.com/r-lib/rig/issues" class="uri">https://github.com/r-lib/rig/issues</a>.</p>
 <p>The portable builds bundle the fontconfig library, but no fontconfig configuration and no fonts, so on a minimal system R cannot render text at all. After installing a portable build rig therefore writes a <code>fonts.conf</code> and downloads a small set of fallback fonts, next to the R installations (see <code>rig system dirs --fonts</code>), and points R at them. The configuration also lists the standard system font directories, so your own fonts keep working. Use <code>--without-fonts</code> to skip the font download and use only the fonts that are already installed on the system. Setting <code>FONTCONFIG_FILE</code> yourself overrides all of this. Set <code>RIG_FONTS_URL</code> (and optionally <code>RIG_FONTS_SHA256</code>) to download the fonts from a mirror instead.</p>
 <p>The desired R version can be specified in various ways:</p>
 <ul>
@@ -624,7 +630,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><code>rig add release</code> adds the latest release.</li>
 <li><code>rig add x.y.z</code> adds a specific version.</li>
 <li><code>rig add x.y</code> adds the latest release within the <code>x.y</code> minor branch.</li>
-<li><code>rig add oldrel/n</code> adds the latest release within the <code>n</code>th previous minor branch (<code>oldrel</code> is the same as <code>oldrel/1</code>).</li>
+<li><code>rig add oldrel/n</code> adds the latest release within the <code>n</code>th previous minor branch (<code>oldrel</code> is the same as <code>oldrel/1</code>, and <code>oldrel-n</code> is the same as <code>oldrel/n</code>).</li>
 <li><code>rig add &lt;url&gt;</code> uses a build from <code>&lt;url&gt;</code>.</li>
 <li><code>rig add renv.lock</code> (or a path to one, e.g.&nbsp;<code>rig add path/to/renv.lock</code>) adds the R version recorded in an <a href="https://rstudio.github.io/renv/">renv</a> lock file.</li>
 </ul>

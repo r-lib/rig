@@ -84,9 +84,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-1336a064464b73d601a01e1b33559432.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="../site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -457,6 +457,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../reference/audit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">rig audit</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../reference/auth.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">rig auth</span></a>
   </div>
@@ -792,7 +798,7 @@ Set up automatic user package libraries (alias: <code>create-lib</code>)
 </dd>
 <dt><a href="#rig-system-update-certs"><code>update-certs</code></a> <span class="rig-platform">Linux only</span></dt>
 <dd>
-Download the CA certificate bundle and configure R to use it
+Find or download the CA certificate bundle and configure R to use it
 </dd>
 <dt><a href="#rig-system-update-rtools40"><code>update-rtools40</code></a> <span class="rig-platform">Windows only</span></dt>
 <dd>
@@ -1156,9 +1162,10 @@ Run in user mode (overrides RIG_MODE and config)
 <li><code>x86_64-unknown-linux-gnu</code> – any Linux with glibc.</li>
 <li><code>x86_64-unknown-linux-gnu-ubuntu-24.04</code> – a specific Linux distribution and version.</li>
 </ul>
-<p>This is the form <code>rproj.lock</code> uses, and that rig prints in messages. Commands that take a platform, e.g.&nbsp;<code>rig proj lock --platform</code> or the <code>RIG_PLATFORM</code> environment variable, also take shorter forms: <code>macos</code>, <code>windows</code>, <code>linux</code>, <code>macos-arm64</code>, <code>ubuntu-24.04</code>, <code>linux-ubuntu-24.04</code>, and P3M platform names like <code>jammy-x86_64</code>. <code>arm64</code> and <code>amd64</code> work as arch names, too.</p>
+<p>This is the form <code>rproj.lock</code> uses, and that rig prints in messages. Commands that take a platform, e.g.&nbsp;<code>rig proj lock --platform</code> or the <code>RIG_PLATFORM</code> environment variable, also take shorter forms: <code>macos</code>, <code>windows</code>, <code>linux</code>, <code>macos-arm64</code>, <code>ubuntu-24.04</code>, <code>linux-ubuntu-24.04</code>, and P3M platform names like <code>jammy-x86_64</code>. <code>arm64</code> and <code>amd64</code> work as arch names, too. The portable glibc R builds are <code>linux-manylinux-2.28</code> and <code>linux-manylinux-2.34</code>, also spelled as <code>manylinux_2_28</code>, <code>manylinux-2_28</code>, etc.</p>
 <p>Set <code>RIG_PLATFORM</code> to make rig act as if it ran on another platform, e.g.:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="va">RIG_PLATFORM</span><span class="op">=</span>ubuntu-22.04 <span class="ex">rig</span> system detect-platform</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="va">RIG_PLATFORM</span><span class="op">=</span>ubuntu-22.04 <span class="ex">rig</span> system detect-platform</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="va">RIG_PLATFORM</span><span class="op">=</span>manylinux_2_28 <span class="ex">rig</span> system detect-platform</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <section id="usage-7" class="level3">
 <h3 class="anchored" data-anchor-id="usage-7">Usage</h3>
 <pre class="text"><code>rig system detect-platform [OPTIONS]</code></pre>
@@ -1660,8 +1667,11 @@ Run in user mode (overrides RIG_MODE and config)
 </section>
 <section id="rig-system-update-certs" class="level2">
 <h2 class="anchored" data-anchor-id="rig-system-update-certs"><code>rig system update-certs</code> <span class="rig-platform">Linux only</span></h2>
-<p>Download the CA certificate bundle and configure R to use it (Linux only).</p>
-<p>This helps R make HTTPS connections on systems where the default certificate store is missing or out of date.</p>
+<p>Find or download the CA certificate bundle and configure R to use it (Linux only).</p>
+<p>In <a href="../admin-vs-user-mode.html">user mode</a> rig updates every installed R version. In admin mode it only updates the portable R builds, because the distro-specific builds already use the system certificates. In admin mode this command needs <code>sudo</code>.</p>
+<p>rig points these R versions at the system CA bundle, e.g. <code>/etc/ssl/certs/ca-certificates.crt</code>, so R trusts the same certificates as the rest of the system. If there is no system bundle, rig downloads the Mozilla bundle from curl.se instead.</p>
+<p>Run this after adding a certificate to the system store, e.g.&nbsp;with <code>update-ca-certificates</code>, if your R versions still use the downloaded bundle. It also helps on systems where the downloaded bundle is out of date.</p>
+<p><code>SSL_CERT_FILE</code> and <code>CURL_CA_BUNDLE</code>, if they are set when R starts, take precedence over the bundle that rig configures.</p>
 <section id="usage-18" class="level3">
 <h3 class="anchored" data-anchor-id="usage-18">Usage</h3>
 <pre class="text"><code>rig system update-certs [OPTIONS]</code></pre>

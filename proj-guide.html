@@ -84,9 +84,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-1336a064464b73d601a01e1b33559432.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -457,6 +457,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="./reference/audit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">rig audit</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="./reference/auth.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">rig auth</span></a>
   </div>
@@ -585,7 +591,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#the-manifest-and-the-lock-file" id="toc-the-manifest-and-the-lock-file" class="nav-link" data-scroll-target="#the-manifest-and-the-lock-file">The manifest and the lock file</a></li>
   <li><a href="#platforms-and-r-versions" id="toc-platforms-and-r-versions" class="nav-link" data-scroll-target="#platforms-and-r-versions">Platforms and R versions</a></li>
   <li><a href="#syncing-the-project-environment" id="toc-syncing-the-project-environment" class="nav-link" data-scroll-target="#syncing-the-project-environment">Syncing the project environment</a></li>
+  <li><a href="#r-packages" id="toc-r-packages" class="nav-link" data-scroll-target="#r-packages">R packages</a></li>
+  <li><a href="#project-secrets" id="toc-project-secrets" class="nav-link" data-scroll-target="#project-secrets">Project secrets</a></li>
   <li><a href="#inspecting-a-project" id="toc-inspecting-a-project" class="nav-link" data-scroll-target="#inspecting-a-project">Inspecting a project</a></li>
+  <li><a href="#finding-the-packages-a-project-uses" id="toc-finding-the-packages-a-project-uses" class="nav-link" data-scroll-target="#finding-the-packages-a-project-uses">Finding the packages a project uses</a></li>
   <li><a href="#interoperating-with-description-and-renv" id="toc-interoperating-with-description-and-renv" class="nav-link" data-scroll-target="#interoperating-with-description-and-renv">Interoperating with DESCRIPTION and renv</a></li>
   <li><a href="#named-scripts" id="toc-named-scripts" class="nav-link" data-scroll-target="#named-scripts">Named scripts</a></li>
   <li><a href="#workspaces" id="toc-workspaces" class="nav-link" data-scroll-target="#workspaces">Workspaces</a></li>
@@ -617,19 +626,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 
 <p><code>rig proj</code> manages an R project: a directory with an <code>rproj.toml</code> manifest that declares the R and package dependencies the project needs, resolved to an exact, reproducible set of versions in <code>rproj.lock</code>.</p>
-<div class="callout callout-style-default callout-note callout-titled">
-<div class="callout-header d-flex align-content-center">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Experimental
-</div>
-</div>
-<div class="callout-body-container callout-body">
-<p><code>rig proj</code> is experimental. Its commands, manifest format and lock file format may still change.</p>
-</div>
-</div>
 <p><code>rig proj</code> is a companion to <a href="./pkg-guide.html"><code>rig pkg</code></a>: use <code>rig pkg install</code> for one-off packages in a library, and <code>rig proj</code> when you want a project’s dependencies to be declared, locked and reproducible on every machine that syncs it.</p>
 <section id="quick-start" class="level2">
 <h2 class="anchored" data-anchor-id="quick-start">Quick start</h2>
@@ -638,7 +634,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj sync           <span class="co"># synchronize the project library (runs lock as needed)</span></span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj add dplyr cli  <span class="co"># add dependencies to rproj.toml (runs lock and sync)</span></span>
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> run                 <span class="co"># start R, configured for the project (runs lock and sync)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p><code>rig proj init</code> sets up a new project in the current directory. If you already have a <code>DESCRIPTION</code> file or an <code>renv.lock</code> file, use <a href="./reference/proj.html#rig-proj-import"><code>rig proj import</code></a> or <a href="./reference/proj.html#rig-proj-renv-import"><code>rig proj renv import</code></a> instead, to start from that.</p>
+<p><code>rig proj init</code> sets up a new project in the current directory. If the directory already has R code, <code>rig proj init --scan</code> adds the packages that the code uses to <code>rproj.toml</code>, see <a href="#finding-the-packages-a-project-uses">Finding the packages a project uses</a>. If you already have a <code>DESCRIPTION</code> file or an <code>renv.lock</code> file, use <a href="./reference/proj.html#rig-proj-import"><code>rig proj import</code></a> or <a href="./reference/proj.html#rig-proj-renv-import"><code>rig proj renv import</code></a> instead, to start from that.</p>
 <p><code>rig proj lock</code> resolves the dependencies declared in <code>rproj.toml</code> and writes them to <code>rproj.lock</code>.</p>
 <p><code>rig proj sync</code> synchronizes the project library with <code>rproj.lock</code> (runs lock as needed unless you specify <code>--frozen</code>).</p>
 <p><code>rig proj add</code> and <code>rig proj remove</code> edit <code>rproj.toml</code> and keep <code>rproj.lock</code> and the project library in sync with it.</p>
@@ -648,7 +644,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h2 class="anchored" data-anchor-id="the-manifest-and-the-lock-file">The manifest and the lock file</h2>
 <p><code>rproj.toml</code> is the manifest you and <code>rig proj add</code>/<code>remove</code> edit: project metadata plus dependency tables (<code>[dependencies]</code>, <code>[linking-dependencies]</code>, <code>[dependency-groups.*]</code>, <code>[optional-dependencies.*]</code>). A dependency can carry a version requirement (<code>^1.2.3</code>, <code>~1.2.3</code>, <code>&gt;= 1.0, &lt; 2.0</code>, or <code>*</code> for any version) or come straight from git, GitHub or GitLab. See <a href="./reference/proj.html#rig-proj-add"><code>rig proj add</code></a> for the full syntax.</p>
 <p>Every <code>[dependency-groups.*]</code> table and every <code>[optional-dependencies.*]</code> extra are optional dependencies: packages the project suggests or can take advantage of, but does not need to run. <code>rig proj lock</code> solves all of them together with the hard dependencies, in one solve, by default; <code>--no-dev</code> leaves them out. See <a href="./reference/proj.html#rig-proj-lock"><code>rig proj lock</code></a>.</p>
-<p><code>rproj.lock</code> is written by <code>rig proj lock</code>, which reads <code>rproj.toml</code> and resolves it with rig’s built-in solver into an exact, reproducible set of package versions, each with the URL it downloads from. It never runs R. Both files are meant to be committed, <code>rig proj add</code>/<code>remove</code> update both for you.</p>
+<p><code>rproj.lock</code> is written by <code>rig proj lock</code>, which reads <code>rproj.toml</code> and resolves it with rig’s built-in solver into an exact, reproducible set of package versions, each with the URL it downloads from. It never runs R. Both files are meant to be committed, <code>rig proj add</code>/<code>remove</code> update both for you. The exception is R packages set up with <code>rig proj import</code>, which do not commit <code>rproj.lock</code>, see <a href="#r-packages">below</a>.</p>
 </section>
 <section id="platforms-and-r-versions" class="level2">
 <h2 class="anchored" data-anchor-id="platforms-and-r-versions">Platforms and R versions</h2>
@@ -669,8 +665,18 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="syncing-the-project-environment" class="level2">
 <h2 class="anchored" data-anchor-id="syncing-the-project-environment">Syncing the project environment</h2>
 <p><code>rig proj sync</code> installs the versions <code>rproj.lock</code> resolved into the project library, and writes the rest of the project’s virtual environment under <code>.rvenv</code>: <code>.rvenv/bin/R</code> and <code>.rvenv/bin/Rscript</code> wrapper scripts, shell activation scripts, and <code>.rvenv/rvenv.cfg</code>. It installs the R version the lock file names first, if it is not already installed.</p>
-<p><code>.rvenv</code> is entirely machine-specific and generated. <code>rig proj init</code> adds it to <code>.gitignore</code> for you, and it can be deleted and rebuilt at any time. <code>rproj.toml</code> and <code>rproj.lock</code> need to be committed for a fresh clone of the project to work, together with the boilerplate files <code>.Renviron</code> and <code>.rvenvlib</code>.</p>
+<p><code>.rvenv</code> is entirely machine-specific and generated. <code>rig proj init</code> adds it to <code>.gitignore</code> for you, and it can be deleted and rebuilt at any time. <code>rproj.toml</code> and <code>rproj.lock</code> need to be committed for a fresh clone of the project to work, together with the boilerplate files <code>.Renviron</code> and <code>.rvenvlib</code>. R packages do not commit <code>rproj.lock</code>, see the next section.</p>
+</section>
+<section id="r-packages" class="level2">
+<h2 class="anchored" data-anchor-id="r-packages">R packages</h2>
+<p><code>rig proj import</code> sets up a project from an R package’s <code>DESCRIPTION</code> file, and adds <code>rproj.lock</code> to <code>.gitignore</code>. A package is checked against many versions of its dependencies, so it should not commit a lock file.</p>
+<p>After cloning a package, run <code>rig proj sync</code>. It runs <code>rig proj lock</code> first, because there is no <code>rproj.lock</code>. <code>rig run</code> syncs the project itself if needed, so it works in a fresh clone right away.</p>
 <p>Projects also get a <code>tools</code> package library automatically added to every R session in the project. Install development tools you use but the project itself does not depend on, e.g.&nbsp;<code>devtools</code>, <code>usethis</code>, <code>roxygen2</code>, there with <code>rig pkg install -l tools &lt;pkgs&gt;</code>, so they don’t end up in <code>rproj.toml</code>.</p>
+</section>
+<section id="project-secrets" class="level2">
+<h2 class="anchored" data-anchor-id="project-secrets">Project secrets</h2>
+<p>In rig’s usual workflow the project <code>.Renviron</code> is committed, so put secrets, e.g.&nbsp;API keys, in <code>.Renviron.rig</code> instead. It has the same format, <code>rig proj init</code> adds it to <code>.gitignore</code>, and R reads it after <code>~/.Renviron</code> in a synced project.</p>
+<p>Alternatively, add <code>.Renviron</code> itself to <code>.gitignore</code>; <code>rig proj sync</code> recreates rig’s part of it. But then R in a fresh clone uses your own library until the first sync, without a warning.</p>
 </section>
 <section id="inspecting-a-project" class="level2">
 <h2 class="anchored" data-anchor-id="inspecting-a-project">Inspecting a project</h2>
@@ -679,12 +685,27 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj tree     <span class="co"># dependency tree, with --why &lt;pkg&gt; to invert it</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>rig proj status</code>, <code>rig proj deps</code> and <code>rig proj tree</code> are all read-only: they never resolve, download or change anything. <code>rig proj status</code> is the one to reach for after pulling changes to <code>rproj.toml</code>/<code>rproj.lock</code>, to see whether <code>rig proj sync</code> needs to run again.</p>
 </section>
+<section id="finding-the-packages-a-project-uses" class="level2">
+<h2 class="anchored" data-anchor-id="finding-the-packages-a-project-uses">Finding the packages a project uses</h2>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj scan              <span class="co"># list the packages the code uses</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj scan <span class="at">--files</span>      <span class="co"># ... with every file and line that uses them</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj scan <span class="at">--check</span>      <span class="co"># compare them with rproj.toml, exit 1 if one is missing</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj scan <span class="at">--fix</span>        <span class="co"># add the missing ones to rproj.toml</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj init <span class="at">--scan</span>       <span class="co"># create a project with the packages of existing code</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><a href="./reference/proj.html#rig-proj-scan"><code>rig proj scan</code></a> reads the project’s R scripts and the R code in its R Markdown, Quarto and Sweave documents, and finds the packages the code loads, with <code>library()</code>, <code>pkg::fn()</code> and similar calls. It works like renv’s implicit snapshots, which call <code>renv::dependencies()</code>, but rig never changes <code>rproj.toml</code> on its own: you decide when to run the scan, and <code>--fix</code> only adds packages. To also remove the packages the code does not use, add <code>--prune</code>.</p>
+<p>The scan does not run the code, so it cannot see a package that is loaded dynamically, e.g.&nbsp;with <code>library(name, character.only = TRUE)</code>; it warns about these. Packages used only in <code>tests/</code> and <code>vignettes/</code> are dev dependencies and go to the <code>dev</code> dependency group.</p>
+<p><code>rig proj scan</code> skips the files that <code>.gitignore</code> and <code>.renvignore</code> files ignore. Use the <code>[tool.rig.scan]</code> table of <code>rproj.toml</code> to skip more files, or to leave out packages:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[tool.rig.scan]</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="dt">exclude</span> <span class="op">=</span> <span class="op">[</span><span class="st">"data-raw/**"</span><span class="op">]</span>          <span class="co"># files to skip</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="dt">ignore-packages</span> <span class="op">=</span> <span class="op">[</span><span class="st">"mytestpkg"</span><span class="op">]</span>    <span class="co"># packages to leave out</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>rig proj scan --check</code> exits with status 1 if a package that the code uses is not in <code>rproj.toml</code>, so you can run it in CI to catch a forgotten <code>rig proj add</code>.</p>
+</section>
 <section id="interoperating-with-description-and-renv" class="level2">
 <h2 class="anchored" data-anchor-id="interoperating-with-description-and-renv">Interoperating with DESCRIPTION and renv</h2>
 <p>A project’s dependencies can move back and forth between <code>rproj.toml</code> and the two formats most R packages and projects already use:</p>
 <ul>
 <li><a href="./reference/proj.html#rig-proj-import"><code>rig proj import</code></a> creates <code>rproj.toml</code> from a <code>DESCRIPTION</code> file. <a href="./reference/proj.html#rig-proj-export"><code>rig proj export</code></a> writes one back.</li>
-<li><a href="./reference/proj.html#rig-proj-renv-import"><code>rig proj renv import</code></a> creates <code>rproj.toml</code> from an <a href="https://rstudio.github.io/renv/">renv</a> <code>renv.lock</code> file. <a href="./reference/proj.html#rig-proj-renv-export"><code>rig proj renv export</code></a> writes one back, resolved for a single R version and platform.</li>
+<li><a href="./reference/proj.html#rig-proj-renv-import"><code>rig proj renv import</code></a> creates <code>rproj.toml</code> from an <a href="https://rstudio.github.io/renv/">renv</a> <code>renv.lock</code> file, and <code>rproj.lock</code> with the same package versions. <a href="./reference/proj.html#rig-proj-renv-export"><code>rig proj renv export</code></a> writes one back, resolved for a single R version and platform.</li>
 </ul>
 <div class="callout callout-style-default callout-note callout-titled">
 <div class="callout-header d-flex align-content-center">
@@ -703,10 +724,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="named-scripts" class="level2">
 <h2 class="anchored" data-anchor-id="named-scripts">Named scripts</h2>
 <p>A project can give its own scripts a name, in <code>[[bin]]</code> tables of <code>rproj.toml</code>:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[bin]]</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"report"</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="dt">path</span> <span class="op">=</span> <span class="st">"scripts/report.R"</span></span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="dt">description</span> <span class="op">=</span> <span class="st">"Build the report"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[bin]]</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"report"</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="dt">path</span> <span class="op">=</span> <span class="st">"scripts/report.R"</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="dt">description</span> <span class="op">=</span> <span class="st">"Build the report"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>rig run report</code> then runs <code>scripts/report.R</code> in the project’s environment (the R version and package library <code>rproj.lock</code> resolved), from anywhere inside the project. Extra arguments, e.g.&nbsp;<code>rig run report --format pdf</code>, are passed on to the script for <code>commandArgs(TRUE)</code> to pick up.</p>
 <p><code>rig run --list</code> lists a project’s declared scripts.</p>
 <p>A declared name wins over a directory of the same name. Use <code>./name</code> to run an app in a directory whose name a script has taken instead. See <a href="./reference/run.html"><code>rig run</code></a> for the full rules on telling a script name apart from a path.</p>

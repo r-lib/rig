@@ -84,9 +84,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-1336a064464b73d601a01e1b33559432.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="../site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -457,6 +457,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../reference/audit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">rig audit</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../reference/auth.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">rig auth</span></a>
   </div>
@@ -617,6 +623,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   </ul></li>
   <li><a href="#rig-proj-init" id="toc-rig-proj-init" class="nav-link" data-scroll-target="#rig-proj-init"><code>rig proj init</code></a>
   <ul class="collapse">
+  <li><a href="#existing-code" id="toc-existing-code" class="nav-link" data-scroll-target="#existing-code">Existing code</a></li>
   <li><a href="#files-2" id="toc-files-2" class="nav-link" data-scroll-target="#files-2">Files</a></li>
   <li><a href="#scripts-1" id="toc-scripts-1" class="nav-link" data-scroll-target="#scripts-1">Scripts</a></li>
   <li><a href="#options-5" id="toc-options-5" class="nav-link" data-scroll-target="#options-5">Options</a></li>
@@ -636,6 +643,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#git-github-and-url-dependencies" id="toc-git-github-and-url-dependencies" class="nav-link" data-scroll-target="#git-github-and-url-dependencies">Git, GitHub and URL dependencies</a></li>
   <li><a href="#scripts-2" id="toc-scripts-2" class="nav-link" data-scroll-target="#scripts-2">Scripts</a></li>
   <li><a href="#workspaces" id="toc-workspaces" class="nav-link" data-scroll-target="#workspaces">Workspaces</a></li>
+  <li><a href="#posit-package-manager-repositories" id="toc-posit-package-manager-repositories" class="nav-link" data-scroll-target="#posit-package-manager-repositories">Posit Package Manager repositories</a></li>
   <li><a href="#usage-5" id="toc-usage-5" class="nav-link" data-scroll-target="#usage-5">Usage</a></li>
   <li><a href="#options-7" id="toc-options-7" class="nav-link" data-scroll-target="#options-7">Options</a></li>
   </ul></li>
@@ -654,10 +662,23 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#rig-proj-renv-export" id="toc-rig-proj-renv-export" class="nav-link" data-scroll-target="#rig-proj-renv-export"><code>rig proj renv export</code></a></li>
   <li><a href="#rig-proj-renv-import" id="toc-rig-proj-renv-import" class="nav-link" data-scroll-target="#rig-proj-renv-import"><code>rig proj renv import</code></a></li>
   </ul></li>
+  <li><a href="#rig-proj-scan" id="toc-rig-proj-scan" class="nav-link" data-scroll-target="#rig-proj-scan"><code>rig proj scan</code></a>
+  <ul class="collapse">
+  <li><a href="#what-is-scanned" id="toc-what-is-scanned" class="nav-link" data-scroll-target="#what-is-scanned">What is scanned</a></li>
+  <li><a href="#skipped-files" id="toc-skipped-files" class="nav-link" data-scroll-target="#skipped-files">Skipped files</a></li>
+  <li><a href="#dev-dependencies" id="toc-dev-dependencies" class="nav-link" data-scroll-target="#dev-dependencies">Dev dependencies</a></li>
+  <li><a href="#checking-the-dependencies" id="toc-checking-the-dependencies" class="nav-link" data-scroll-target="#checking-the-dependencies">Checking the dependencies</a></li>
+  <li><a href="#updating-the-dependencies" id="toc-updating-the-dependencies" class="nav-link" data-scroll-target="#updating-the-dependencies">Updating the dependencies</a></li>
+  <li><a href="#settings" id="toc-settings" class="nav-link" data-scroll-target="#settings">Settings</a></li>
+  <li><a href="#compared-to-renv" id="toc-compared-to-renv" class="nav-link" data-scroll-target="#compared-to-renv">Compared to renv</a></li>
+  <li><a href="#usage-9" id="toc-usage-9" class="nav-link" data-scroll-target="#usage-9">Usage</a></li>
+  <li><a href="#arguments-2" id="toc-arguments-2" class="nav-link" data-scroll-target="#arguments-2">Arguments</a></li>
+  <li><a href="#options-12" id="toc-options-12" class="nav-link" data-scroll-target="#options-12">Options</a></li>
+  </ul></li>
   <li><a href="#rig-proj-status" id="toc-rig-proj-status" class="nav-link" data-scroll-target="#rig-proj-status"><code>rig proj status</code></a>
   <ul class="collapse">
-  <li><a href="#usage-9" id="toc-usage-9" class="nav-link" data-scroll-target="#usage-9">Usage</a></li>
-  <li><a href="#options-12" id="toc-options-12" class="nav-link" data-scroll-target="#options-12">Options</a></li>
+  <li><a href="#usage-10" id="toc-usage-10" class="nav-link" data-scroll-target="#usage-10">Usage</a></li>
+  <li><a href="#options-13" id="toc-options-13" class="nav-link" data-scroll-target="#options-13">Options</a></li>
   </ul></li>
   <li><a href="#rig-proj-sync" id="toc-rig-proj-sync" class="nav-link" data-scroll-target="#rig-proj-sync"><code>rig proj sync</code></a>
   <ul class="collapse">
@@ -668,14 +689,14 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#several-targets-in-one-lock-file" id="toc-several-targets-in-one-lock-file" class="nav-link" data-scroll-target="#several-targets-in-one-lock-file">Several targets in one lock file</a></li>
   <li><a href="#what-sync-writes" id="toc-what-sync-writes" class="nav-link" data-scroll-target="#what-sync-writes">What sync writes</a></li>
   <li><a href="#workspaces-1" id="toc-workspaces-1" class="nav-link" data-scroll-target="#workspaces-1">Workspaces</a></li>
-  <li><a href="#usage-10" id="toc-usage-10" class="nav-link" data-scroll-target="#usage-10">Usage</a></li>
-  <li><a href="#options-13" id="toc-options-13" class="nav-link" data-scroll-target="#options-13">Options</a></li>
+  <li><a href="#usage-11" id="toc-usage-11" class="nav-link" data-scroll-target="#usage-11">Usage</a></li>
+  <li><a href="#options-14" id="toc-options-14" class="nav-link" data-scroll-target="#options-14">Options</a></li>
   </ul></li>
   <li><a href="#rig-proj-tree" id="toc-rig-proj-tree" class="nav-link" data-scroll-target="#rig-proj-tree"><code>rig proj tree</code></a>
   <ul class="collapse">
   <li><a href="#reading-the-tree" id="toc-reading-the-tree" class="nav-link" data-scroll-target="#reading-the-tree">Reading the tree</a></li>
-  <li><a href="#usage-11" id="toc-usage-11" class="nav-link" data-scroll-target="#usage-11">Usage</a></li>
-  <li><a href="#options-14" id="toc-options-14" class="nav-link" data-scroll-target="#options-14">Options</a></li>
+  <li><a href="#usage-12" id="toc-usage-12" class="nav-link" data-scroll-target="#usage-12">Usage</a></li>
+  <li><a href="#options-15" id="toc-options-15" class="nav-link" data-scroll-target="#options-15">Options</a></li>
   </ul></li>
   </ul>
 </nav>
@@ -704,7 +725,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 
 <!-- Generated by website/gen-cli-reference.sh. Do not edit by hand. -->
-<p>Manage R projects. <code>rig proj</code> is currently experimental, and might change in future versions. Feedback is appreciated.</p>
 <p>A project is a directory with an <code>rproj.toml</code> manifest file, that declares the R packages the project depends on.</p>
 <section id="workflow" class="level2">
 <h2 class="anchored" data-anchor-id="workflow">Workflow</h2>
@@ -714,12 +734,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><p><code>rig proj sync</code> installs the dependencies of the project.</p></li>
 <li><p><code>rig run</code> starts R, configured for the project. It calls <code>rig proj lock</code> and <code>rig proj sync</code> as needed.</p></li>
 <li><p><code>rig proj add</code> and <code>rig proj remove</code> adds and removes dependencies to/from the project.</p></li>
+<li><p><code>rig proj scan</code> finds the packages that the project’s code uses, and checks or updates the dependencies in <code>rproj.toml</code>. <code>rig proj init --scan</code> creates a project with the packages that the existing code uses.</p></li>
 </ul>
 </section>
 <section id="the-tools-package-library" class="level2">
 <h2 class="anchored" data-anchor-id="the-tools-package-library">The ‘tools’ package library</h2>
 <p>Projects treat the package library named <code>tools</code> specially. This library is automatically added to the library path for every project.</p>
-<p>Use this for <code>devtools</code>, <code>usethis</code>, <code>roxygen2</code>, and other R packages that you use for R development. You can use <code>rig pkg install -l tool &lt;pkgs&gt;</code> to install packages into this library.</p>
+<p>Use this for <code>devtools</code>, <code>usethis</code>, <code>roxygen2</code>, and other R packages that you use for R development. You can use <code>rig pkg install -l tools &lt;pkgs&gt;</code> to install packages into this library.</p>
 </section>
 <section id="subcommands" class="level2">
 <h2 class="anchored" data-anchor-id="subcommands">Subcommands</h2>
@@ -755,6 +776,10 @@ Remove dependencies from rproj.toml (alias: <code>rm</code>)
 <dt><a href="#rig-proj-renv"><code>renv</code></a></dt>
 <dd>
 Interoperate with renv, R’s package management tool
+</dd>
+<dt><a href="#rig-proj-scan"><code>scan</code></a></dt>
+<dd>
+Find the packages that the project’s code uses
 </dd>
 <dt><a href="#rig-proj-status"><code>status</code></a></dt>
 <dd>
@@ -906,7 +931,7 @@ Run in user mode (overrides RIG_MODE and config)
 <dt><code>--with-repos &lt;REPOS&gt;</code></dt>
 <dd>
 Add the packages from this repository: a repository name, URL or name=URL pair. A new repository is added to rproj.toml, and the packages are pinned to the first one. Comma-separated, and can be repeated.
-<em>[aliases: index]</em>
+<em>[alias: <code>--index</code>]</em>
 </dd>
 </dl>
 </section>
@@ -966,12 +991,12 @@ Run in user mode (overrides RIG_MODE and config)
 <dt><code>--with-repos &lt;REPOS&gt;</code></dt>
 <dd>
 Also use these repositories, a comma-separated list of repository names, URLs or name=URL pairs. Can be repeated.
-<em>[aliases: index]</em>
+<em>[alias: <code>--index</code>]</em>
 </dd>
 <dt><code>--without-repos[=&lt;REPOS&gt;]</code></dt>
 <dd>
 Do not use these repositories, a comma-separated list, given with ‘=’, e.g.&nbsp;<code>--without-repos=cran</code>,bioc. Without a value, do not use any of the project’s repositories, only the ones in <code>--with-repos</code>. Can be repeated.
-<em>[aliases: no-index]</em>
+<em>[alias: <code>--no-index</code>]</em>
 </dd>
 </dl>
 </section>
@@ -1078,6 +1103,7 @@ Do not use these repositories, a comma-separated list, given with ‘=’, e.g.&
 </tbody>
 </table>
 <p>DESCRIPTION’s dependency syntax only supports a single version comparison per package (<code>pkg (&gt;= 1.2.3)</code>), unlike <code>rproj.toml</code>, which can express a two-sided range (e.g.&nbsp;<code>^1.2.3</code> means <code>&gt;= 1.2.3, &lt; 2.0.0</code>). When a dependency has both a lower and an upper bound, only the lower bound is written; rig prints a warning listing which packages were affected.</p>
+<p>If <code>[tool.rig]</code> has a <code>description-field-order</code> list, set by <a href="#rig-proj-import"><code>rig proj import</code></a>, the fields named in it are written in this order. Other fields, e.g.&nbsp;ones added to <code>rproj.toml</code> after the import, keep their usual position.</p>
 <p>By default rig writes <code>DESCRIPTION</code> in the current directory; use <code>--output</code> to write to a different file.</p>
 <p>rig refuses to overwrite an existing <code>DESCRIPTION</code> file that was not created by rig. Pass <code>--force</code> is given to overwrite an existing <code>DESCRIPTION</code> file.</p>
 <section id="usage-2" class="level3">
@@ -1223,12 +1249,16 @@ Run in user mode (overrides RIG_MODE and config)
 </tr>
 </tbody>
 </table>
-<p><code>Authors@R</code> is parsed into <code>[project].authors</code>, one entry per <code>person()</code> call, in order; this is a best-effort parser for common <code>person()</code> usage (name, <code>email</code>, <code>role</code>, and an <code>ORCID</code>/<code>ROR</code> <code>comment</code>), not a full R parser, so unusual calls are skipped with a warning. If <code>Authors@R</code> is absent, the simpler <code>Maintainer: Name &lt;email&gt;</code> field is used instead, as a single author with role <code>cre</code>.</p>
+<p><code>Authors@R</code> is parsed into <code>[project].authors</code>, one entry per <code>person()</code> call, in order; this is a best-effort parser for common <code>person()</code> usage (<code>given</code>, <code>family</code>, <code>middle</code>, <code>email</code>, <code>role</code>, and an <code>ORCID</code>/<code>ROR</code> <code>comment</code>), not a full R parser, so unusual calls are skipped with a warning. Arguments are matched to <code>person()</code>’s signature, by name or by position, like R does, and <code>first</code> and <code>last</code> are stored as <code>given</code> and <code>family</code>. If <code>Authors@R</code> is absent, the simpler <code>Maintainer: Name &lt;email&gt;</code> field is used instead, as a single author with role <code>cre</code>; the last word of the name is the family name.</p>
 <p><code>Config/Needs/&lt;name&gt;</code> depepdencies are parsed specially, an entry that is not a plain package name (with an optional version requirement) is kept verbatim as <code>ref = "..."</code>. E.g. <code>tidyverse/tidytemplate</code> becomes <code>tidytemplate = { ref = "tidyverse/tidytemplate" }</code>. <code>rig proj export</code> writes these back unchanged. Note that only the <code>dev</code> and <code>enhances</code> groups are installed by rig, so a <code>Config/Needs/*</code> group is carried in the manifest, but not solved or installed by <code>rig proj lock</code> and <code>rig proj sync</code>. This behavior will be improved in the future.</p>
 <p><code>Config/Needs/Optional/&lt;name&gt;</code> fields are parsed the same way, into <code>[optional-dependencies.&lt;name&gt;]</code> instead of <code>[dependency-groups.&lt;name&gt;]</code>. A package listed there is also <code>Suggests</code>-listed in the same <code>DESCRIPTION</code> file (<code>rig proj export</code> writes it to both places, since <code>R CMD check</code> only allows using a package conditionally if it’s <code>Suggests</code>-listed), so it also ends up in <code>[dependency-groups.dev]</code>, same as any other <code>Suggests</code> entry.</p>
+<p>A full import records the order of the <code>DESCRIPTION</code> fields in <code>description-field-order</code> in the <code>[tool.rig]</code> table, and <a href="#rig-proj-export"><code>rig proj export</code></a> writes the fields in this order.</p>
 <section id="files-1" class="level3">
 <h3 class="anchored" data-anchor-id="files-1">Files</h3>
 <p>A full import sets up a whole project, not just its manifest, so it creates the same files as <a href="#rig-proj-init"><code>rig proj init</code></a> .</p>
+<p>A full import also adds rig’s project files (<code>rproj.toml</code>, <code>rproj.lock</code>, <code>.rvenv</code>, <code>.rvenvlib</code>, <code>.Renviron</code> and <code>.Renviron.rig</code>) to <code>.Rbuildignore</code>, so they are left out of the package tarball. It creates <code>.Rbuildignore</code> if needed, and only adds the patterns that are not in it yet.</p>
+<p>Unlike <a href="#rig-proj-init"><code>rig proj init</code></a>, a full import also adds <code>rproj.lock</code> to rig’s block in <code>.gitignore</code>, so it is not committed. A package is checked against many versions of its dependencies, so it should not commit a lock file. After cloning the package, run <a href="#rig-proj-sync"><code>rig proj sync</code></a>, which creates <code>rproj.lock</code> first if there is none. <a href="../reference/run.html"><code>rig run</code></a> syncs the project itself if needed, so it works in a fresh clone right away.</p>
+<p>A full import also rewrites <code>DESCRIPTION</code> from the new <code>rproj.toml</code>, like <code>rig proj export --force</code> would, so the two files start out in sync. Use <code>--keep-description</code> to leave <code>DESCRIPTION</code> unchanged. <code>--dependencies</code> never rewrites <code>DESCRIPTION</code>.</p>
 <p><code>--r-version</code> sets the R version the project is set up for. It does not have to be installed, and it does not change what is written: the manifest’s R requirement always comes from the <code>DESCRIPTION</code> file, and the <code>.rvenvlib/rvenv</code> shim package works with every R. The default is the current default R version, or the current R release if there is no default.</p>
 <p><code>--prefer-binary</code> writes <code>prefer-binary = true</code> (<code>--prefer-binary=5</code>: <code>prefer-binary = 5</code>) into the manifest’s <code>[tool.rig]</code> table, like for <a href="#rig-proj-init"><code>rig proj init</code></a>. With <code>--dependencies</code> it is set in the existing manifest, too, and <code>--prefer-binary=0</code> writes <code>prefer-binary = false</code>, to turn it off.</p>
 </section>
@@ -1263,6 +1293,10 @@ Print help (see a summary with ‘-h’)
 <dd>
 DESCRIPTION file to import (e.g.&nbsp;DESCRIPTION)
 </dd>
+<dt><code>--keep-description</code></dt>
+<dd>
+Do not rewrite DESCRIPTION from the new rproj.toml
+</dd>
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
@@ -1288,17 +1322,24 @@ Run in user mode (overrides RIG_MODE and config)
 <p><code>rproj.toml</code> is rig’s project manifest. It describes the project’s metadata and its R and package dependencies.</p>
 <p><code>rig proj init</code> writes a minimal skeleton: a <code>[project]</code> table with the name (taken from the current directory) and version, and a <code>[dependencies]</code> table with a single R requirement, that you then fill in.</p>
 <p>Use <a href="#rig-proj-import"><code>rig proj import</code></a> instead to set up the same project from an existing <code>DESCRIPTION</code> file.</p>
+<section id="existing-code" class="level3">
+<h3 class="anchored" data-anchor-id="existing-code">Existing code</h3>
+<p><code>--scan</code> sets up a project for a directory that already has R code: it scans the files for the packages they use, and adds them to the new <code>rproj.toml</code>, see <a href="#rig-proj-scan"><code>rig proj scan</code></a>. Packages used only in tests and vignettes go to the <code>dev</code> dependency group, the others to <code>[dependencies]</code>.</p>
+<p><code>--scan-exclude</code> skips the files that match a glob pattern, e.g. <code>--scan-exclude 'data-raw/**'</code>. It can be repeated. The patterns are saved in the <code>[tool.rig.scan]</code> table of <code>rproj.toml</code>, so later scans skip the same files.</p>
+<p>Without <code>--scan</code>, if the directory has R files, <code>rig proj init</code> reminds you that you can add their packages with <code>rig proj scan --fix</code>.</p>
+</section>
 <section id="files-2" class="level3">
 <h3 class="anchored" data-anchor-id="files-2">Files</h3>
 <p><code>rig proj init</code> creates these, and nothing else. All of them are meant to be committed, so that a fresh clone of the project works right away:</p>
 <ul>
 <li><code>rproj.toml</code> - the manifest.</li>
 <li><code>.Renviron</code>, <code>.rvenvlib/rvenv</code> - boilerplate to set up R’s libraries for the project when started from the project directory, in a terminal, or from an editor (RStudio, Positron, VS Code).</li>
-<li><code>.gitignore</code> - to ignore <code>.rvenv</code> which contains the project library and configuration files, created by <code>rig proj sync</code>.</li>
+<li><code>.gitignore</code> - to ignore <code>.Renviron.rig</code>, and <code>.rvenv</code> which contains the project library and configuration files, created by <code>rig proj sync</code>.</li>
 <li><code>.rvenvlib/.gitignore</code> - to make sure that git keeps all of <code>.rvenvlib</code>, even if other ignore rules match some of its files, e.g.&nbsp;<code>*.rds</code>.</li>
 </ul>
 <p>The R virtual environment in <code>.rvenv</code>, including the project library <code>.rvenv/lib</code>, is machine-specific and is created by <a href="#rig-proj-sync"><code>rig proj sync</code></a> . It can be deleted and rebuilt at any time.</p>
 <p>Note that <code>R --vanilla</code> ignores <code>.Renviron</code>, and so does not use the project library.</p>
+<p>Put secrets in <code>.Renviron.rig</code>, not in the committed <code>.Renviron</code>. R reads it after <code>~/.Renviron</code> in a synced project.</p>
 </section>
 <section id="scripts-1" class="level3">
 <h3 class="anchored" data-anchor-id="scripts-1">Scripts</h3>
@@ -1350,6 +1391,14 @@ Write <code>prefer-binary</code> into the [tool.rig] table of the manifest, see 
 <dd>
 R version of the project (default: the default R version, or the current R release)
 </dd>
+<dt><code>--scan</code></dt>
+<dd>
+Add the packages that the files in the directory use as dependencies
+</dd>
+<dt><code>--scan-exclude &lt;GLOB&gt;</code></dt>
+<dd>
+With <code>--scan</code>, skip files matching this glob pattern, e.g. ’data-raw/**’. It is saved in rproj.toml. Can be repeated.
+</dd>
 <dt><code>--script &lt;SCRIPT&gt;</code></dt>
 <dd>
 Create the inline metadata block of this R script, instead of a project
@@ -1382,39 +1431,62 @@ Run in user mode (overrides RIG_MODE and config)
 </section>
 <section id="repositories" class="level3">
 <h3 class="anchored" data-anchor-id="repositories">Repositories</h3>
-<p>By default a project solves from two built-in repositories: CRAN, with the metadata of Posit Package Manager, which has every version ever published, and Bioconductor, see below. rig does not use the repositories of your R installations, or the ones you set up with <code>rig repos</code>: a project only uses the repositories in its <code>rproj.toml</code>, so it locks the same way on every machine.</p>
-<p>Add a CRAN-like repository with a <code>[[repository]]</code> entry:</p>
+<p>By default a project solves from two built-in repositories: CRAN, with the metadata of Posit Package Manager, which has every version ever published, and Bioconductor, see below. rig does not use the repositories of your R installations, or the ones you set up with <code>rig repos</code>: a project only uses the repositories in its <code>rproj.toml</code>, so it locks the same way on every machine. If your organization runs its own Posit Package Manager, see “Posit Package Manager repositories” below.</p>
+<p>Add a repository with a <code>[[repository]]</code> entry:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[repository]]</span></span>
 <span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"rlib"</span></span>
 <span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a><span class="dt">url</span> <span class="op">=</span> <span class="st">"https://r-lib.r-universe.dev"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>rig only sees the package versions in the <code>PACKAGES</code> files of a CRAN-like repository, usually the current version of each package.</p>
-<p>The order of the entries is the order of precedence: if two repositories have the same version of a package, the first one wins. The built-in repositories come after the entries of <code>rproj.toml</code>, Bioconductor first, unless they have an entry of their own. A <code>cran</code> or <code>bioc</code> entry has no <code>url</code>. It puts the repository at its place in the order, and <code>enabled = false</code> turns it off:</p>
+<p>How rig reads a repository depends on its type. rig finds out the type from the server the first time it locks, and records it in <code>rproj.lock</code>, so it does not ask again while the URL stays the same. <code>type</code> sets the type instead:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[repository]]</span></span>
-<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"cran"</span></span>
-<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a><span class="dt">enabled</span> <span class="op">=</span> <span class="cn">false</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"internal"</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a><span class="dt">url</span> <span class="op">=</span> <span class="st">"https://cran.example.com"</span></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a><span class="dt">type</span> <span class="op">=</span> <span class="st">"cran"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<ul>
+<li>A CRAN mirror (<code>cran</code>) and the root of a Bioconductor mirror (<code>bioc</code>) have the same packages as the built-in CRAN and Bioconductor repositories. rig reads the full package history of these from <a href="https://ppm.r-pkg.org/v1" class="uri">https://ppm.r-pkg.org/v1</a> and <a href="https://ppm-bioc.r-pkg.org/v1" class="uri">https://ppm-bioc.r-pkg.org/v1</a>, so older versions are available, too. The CRAN history also has the known vulnerabilities of each version. A source package of CRAN is downloaded from the mirror first, and from Posit Package Manager (<code>p3m.dev</code>) if the mirror does not have it. A binary package is always downloaded from <code>p3m.dev</code>. <code>extend = false</code> turns this off, and rig only reads the <code>PACKAGES</code> files of the repository.</li>
+<li>An r-universe (<code>r-universe</code>). rig reads its <code>PACKAGES</code> files, and records the git commit of each package in <code>rproj.lock</code>, from the r-universe API. r-universe replaces the files of a package when its git repository changes. If the locked file is gone, <a href="#rig-proj-sync"><code>rig proj sync</code></a> builds the package from git, at the locked commit.</li>
+<li>Anything else: a single Bioconductor repository, e.g. <code>https://bioconductor.org/packages/3.22/bioc</code> (<code>bioc</code>), or another CRAN-like repository (<code>cran-like</code>). rig only sees the package versions in the <code>PACKAGES</code> files, usually the current version of each package.</li>
+</ul>
+<p>Repositories of Posit Package Manager have their own types, see “Posit Package Manager repositories” below.</p>
+<p><code>extend = false</code> works for the built-in <code>cran</code> and <code>bioc</code> entries, too. CRAN is then the <code>PACKAGES</code> files of <a href="https://cloud.r-project.org" class="uri">https://cloud.r-project.org</a>, and Bioconductor the repositories of the Bioconductor mirror: <code>BioCsoft</code>, <code>BioCann</code>, <code>BioCexp</code>, <code>BioCworkflows</code> and <code>BioCbooks</code>. The order of the entries is the order of precedence: if two repositories have the same version of a package, the first one wins. The built-in repositories come after the entries of <code>rproj.toml</code>, Bioconductor first, unless they have an entry of their own. A <code>cran</code> or <code>bioc</code> entry puts the repository at its place in the order, and <code>enabled = false</code> turns it off:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb16"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[repository]]</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"cran"</span></span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a><span class="dt">enabled</span> <span class="op">=</span> <span class="cn">false</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A <code>cran</code> or <code>bioc</code> entry can also have a <code>url</code>, and a <code>type</code>, to use another server instead of the public one, e.g.&nbsp;an internal Posit Package Manager or a CRAN mirror. The repository keeps its name, so pins to it, <code>--without-repos=cran</code> and the <code>cran</code> entry of <code>rproj.lock</code> still refer to it, and <code>rproj.lock</code> records its URL:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb17"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[repository]]</span></span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"cran"</span></span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a><span class="dt">url</span> <span class="op">=</span> <span class="st">"https://ppm.example.com/cran/latest"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Pin a dependency to a repository with <code>repository</code>, and rig only takes the package from there:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb16"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[dependencies]</span></span>
-<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a><span class="dt">cli</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">version</span><span class="op"> =</span> <span class="st">"&gt;= 3.6"</span><span class="op">, </span><span class="dt">repository</span><span class="op"> =</span> <span class="st">"rlib"</span><span class="op"> }</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb18"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[dependencies]</span></span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a><span class="dt">cli</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">version</span><span class="op"> =</span> <span class="st">"&gt;= 3.6"</span><span class="op">, </span><span class="dt">repository</span><span class="op"> =</span> <span class="st">"rlib"</span><span class="op"> }</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>A pin can name any repository of the project, <code>cran</code> and <code>bioc</code> included. It applies to the package itself, not to its dependencies. <a href="#rig-proj-add"><code>rig proj add --with-repos</code></a> adds the repository and the pin in one step.</p>
 <p><code>explicit = true</code> makes a repository serve only the packages pinned to it, e.g.&nbsp;a private repository that must not replace CRAN packages of the same name:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb17"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[repository]]</span></span>
-<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"internal"</span></span>
-<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a><span class="dt">url</span> <span class="op">=</span> <span class="st">"https://cran.example.com"</span></span>
-<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a><span class="dt">explicit</span> <span class="op">=</span> <span class="cn">true</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p><code>--with-repos</code> (<code>--index</code>) and <code>--without-repos</code> (<code>--no-index</code>) change the repositories for one <code>rig proj lock</code> run, without editing <code>rproj.toml</code>. Both take a comma-separated list, and can be repeated. An item of <code>--with-repos</code> is the name of a repository, which turns it on if <code>rproj.toml</code> turns it off, or a URL or <code>name=URL</code>: an extra repository that comes before all the others. <code>--without-repos=cran,bioc</code> turns those two off, and a bare <code>--without-repos</code> turns off all repositories of the project, so only the ones in <code>--with-repos</code> are used. E.g. to solve from one repository instead of CRAN and Bioconductor, and keep the project’s own repositories:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb18"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">--without-repos</span><span class="op">=</span>cran,bioc <span class="at">--with-repos</span> https://cran.example.com</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p><code>rproj.lock</code> records the repositories that are on in its <code>[tool.rig]</code> table, in order of precedence, with the URL of the extended metadata for CRAN and Bioconductor, and <code>repository = "&lt;name&gt;"</code> for each package of a CRAN-like repository. A lock solved with other repositories is solved again, and so is a lock with a package from another repository than its pin says. Both keep the pinned versions where they fit, see “Sticky lock files” below.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb19"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[repository]]</span></span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"internal"</span></span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a><span class="dt">url</span> <span class="op">=</span> <span class="st">"https://cran.example.com"</span></span>
+<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a><span class="dt">explicit</span> <span class="op">=</span> <span class="cn">true</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>--with-repos</code> (<code>--index</code>) and <code>--without-repos</code> (<code>--no-index</code>) change the repositories for one <code>rig proj lock</code> run, without editing <code>rproj.toml</code>. Both take a comma-separated list, and can be repeated. An item of <code>--with-repos</code> is the name of a repository, which turns it on if <code>rproj.toml</code> turns it off, or a URL or <code>name=URL</code>: an extra repository that comes before all the others. If the project already has a repository of that name, <code>cran</code> and <code>bioc</code> included, <code>name=URL</code> gives it the new URL instead, and keeps its place and settings. The new URL must serve the same kind of packages: <code>cran</code> can be a CRAN mirror, or a CRAN or curated CRAN repository of Package Manager, <code>bioc</code> a Bioconductor mirror, or a Bioconductor or curated Bioconductor repository of Package Manager. Any other repository can only be replaced by one of the same type, e.g.&nbsp;an r-universe repository by another r-universe repository. <code>--without-repos=cran,bioc</code> turns those two off, and a bare <code>--without-repos</code> turns off all repositories of the project, so only the ones in <code>--with-repos</code> are used. E.g. to solve from one repository instead of CRAN and Bioconductor, and keep the project’s own repositories:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb20"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">--without-repos</span><span class="op">=</span>cran,bioc <span class="at">--with-repos</span> https://cran.example.com</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Or to solve from an internal Package Manager instead of the public CRAN:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb21"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">--with-repos</span> cran=https://ppm.example.com/cran/latest</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>rproj.lock</code> records the repositories that are on in its <code>[tool.rig]</code> table, in order of precedence, with the URL of the extended metadata for CRAN and Bioconductor, the type of the others, and <code>repository = "&lt;name&gt;"</code> for each package of a repository that is read from its <code>PACKAGES</code> files. A package from the full history of CRAN has no <code>repository</code>, also if it came from a CRAN mirror of the project. A lock solved with other repositories is solved again, and so is a lock with a package from another repository than its pin says. Both keep the pinned versions where they fit, see “Sticky lock files” below.</p>
 </section>
 <section id="bioconductor-packages-1" class="level3">
 <h3 class="anchored" data-anchor-id="bioconductor-packages-1">Bioconductor packages</h3>
 <p>rig solves from CRAN and from the Bioconductor release that belongs to the target’s R version, e.g.&nbsp;Bioconductor 3.23 for R 4.6. You do not need to set up anything: <code>rig proj add limma</code> works like <code>rig proj add dplyr</code>. Some R versions have two Bioconductor releases, e.g.&nbsp;3.21 and 3.22 for R 4.5, and rig uses the newer one. With <code>--exclude-newer</code> it uses the release that was current on the cutoff day, see below.</p>
 <p>A <code>bioc</code> entry in <code>[[repository]]</code> pins the Bioconductor release, e.g.&nbsp;to use the development version, or turns Bioconductor off:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb19"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[repository]]</span></span>
-<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"bioc"</span></span>
-<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a><span class="dt">version</span> <span class="op">=</span> <span class="st">"3.24"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb20"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[repository]]</span></span>
-<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"bioc"</span></span>
-<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a><span class="dt">enabled</span> <span class="op">=</span> <span class="cn">false</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb22"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[repository]]</span></span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"bioc"</span></span>
+<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a><span class="dt">version</span> <span class="op">=</span> <span class="st">"3.24"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb23"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[repository]]</span></span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"bioc"</span></span>
+<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a><span class="dt">enabled</span> <span class="op">=</span> <span class="cn">false</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Turning off the <code>bioc</code> entry keeps the Bioconductor release, if another repository needs one, e.g.&nbsp;a (curated) Bioconductor repository of Posit Package Manager in its place:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb24"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[repository]]</span></span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"curated-bioc"</span></span>
+<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a><span class="dt">url</span> <span class="op">=</span> <span class="st">"https://ppm.example.com/curated-bioc/latest"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb25"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[[repository]]</span></span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">"bioc"</span></span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a><span class="dt">enabled</span> <span class="op">=</span> <span class="cn">false</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The <code>R_BIOC_VERSION</code> environment variable also pins the release, and <code>RIG_BIOCONDUCTOR=false</code> turns Bioconductor off for every project.</p>
 <p><code>rproj.lock</code> records the Bioconductor release of each target as <code>bioc-version</code>, and <code>repository = "bioc/&lt;version&gt;"</code> for each Bioconductor package. A target solved with another release is solved again. <a href="#rig-proj-sync"><code>rig proj sync</code></a> also adds the Bioconductor repositories of that release to the project environment, so <code>install.packages()</code> finds Bioconductor packages, too.</p>
 </section>
@@ -1422,22 +1494,22 @@ Run in user mode (overrides RIG_MODE and config)
 <h3 class="anchored" data-anchor-id="source-and-binary-packages">Source and binary packages</h3>
 <p>The solver considers binary packages as well as source packages, and prefers a binary build when one is available for the same version. By default a binary build never changes <em>which version</em> rig picks: the newest suitable version wins, and a binary of it is used if there is one. Use <code>--prefer-binary</code> to let an older version win instead, when the newest one has no binary but an older one does, typically because a version was released so recently that it has not been built yet. Only the three newest versions of a package are considered; <code>--prefer-binary=5</code> considers five. Versions held back this way are marked in the output.</p>
 <p>To make it part of the project, set it in <code>rproj.toml</code>. <code>true</code> means the default of three versions, a number gives the number of versions:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb21"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[tool.rig]</span></span>
-<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a><span class="dt">prefer-binary</span> <span class="op">=</span> <span class="cn">true</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb26"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[tool.rig]</span></span>
+<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a><span class="dt">prefer-binary</span> <span class="op">=</span> <span class="cn">true</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>--prefer-binary</code> overrides it, and <code>--prefer-binary=0</code> turns it off. If <code>rproj.toml</code> does not set it, rig uses the <code>prefer-binary</code> <a href="../reference/config.html">config</a> entry, if any. <code>rproj.lock</code> records the setting in its <code>[tool.rig]</code> table, and a lock solved with a different one is solved again, keeping the pinned versions where they fit, see “Sticky lock files” below.</p>
 <p>By default rig solves for this machine plus the three other common platforms (<code>aarch64-apple-darwin</code>, <code>x86_64-w64-mingw32</code> and <code>x86_64-unknown-linux-gnu</code>, which is any glibc Linux), and for source packages only (<code>source</code>), so the lock file also works on platforms without binary packages. <code>rig proj sync</code> only uses the source target if no other target matches the machine.</p>
 <p>To use a different set of platforms for a project, list them in <code>rproj.toml</code>. This replaces the default set, so include this machine’s platform if you want it:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb22"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[tool.rig]</span></span>
-<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a><span class="dt">platforms</span> <span class="op">=</span> <span class="op">[</span></span>
-<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a>  <span class="st">"aarch64-apple-darwin"</span><span class="op">,</span></span>
-<span id="cb22-4"><a href="#cb22-4" aria-hidden="true" tabindex="-1"></a>  <span class="st">"x86_64-w64-mingw32"</span><span class="op">,</span></span>
-<span id="cb22-5"><a href="#cb22-5" aria-hidden="true" tabindex="-1"></a>  <span class="st">"x86_64-unknown-linux-gnu-ubuntu-24.04"</span><span class="op">,</span></span>
-<span id="cb22-6"><a href="#cb22-6" aria-hidden="true" tabindex="-1"></a>  <span class="st">"source"</span><span class="op">,</span></span>
-<span id="cb22-7"><a href="#cb22-7" aria-hidden="true" tabindex="-1"></a><span class="op">]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb27"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[tool.rig]</span></span>
+<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a><span class="dt">platforms</span> <span class="op">=</span> <span class="op">[</span></span>
+<span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a>  <span class="st">"aarch64-apple-darwin"</span><span class="op">,</span></span>
+<span id="cb27-4"><a href="#cb27-4" aria-hidden="true" tabindex="-1"></a>  <span class="st">"x86_64-w64-mingw32"</span><span class="op">,</span></span>
+<span id="cb27-5"><a href="#cb27-5" aria-hidden="true" tabindex="-1"></a>  <span class="st">"x86_64-unknown-linux-gnu-ubuntu-24.04"</span><span class="op">,</span></span>
+<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a>  <span class="st">"source"</span><span class="op">,</span></span>
+<span id="cb27-7"><a href="#cb27-7" aria-hidden="true" tabindex="-1"></a><span class="op">]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Use <code>--platform</code> to solve for a different set instead of the manifest’s list or the default set, e.g.&nbsp;a single specific distro:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb23"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">--platform</span> ubuntu-24.04</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb28"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">--platform</span> ubuntu-24.04</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Use <code>--add-platform</code> to add a platform to the manifest’s list or the default set rather than replacing it. <code>--add-platform</code> can be repeated:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb24"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">--add-platform</span> ubuntu-24.04 <span class="at">--add-platform</span> linux-fedora-42</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb29"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">--add-platform</span> ubuntu-24.04 <span class="at">--add-platform</span> linux-fedora-42</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>rproj.lock</code> writes each platform as a target triple, e.g. <code>aarch64-apple-darwin</code>, <code>x86_64-w64-mingw32</code>, <code>x86_64-unknown-linux-gnu</code> or <code>x86_64-unknown-linux-gnu-ubuntu-24.04</code>, or <code>source</code>. <code>platforms</code>, <code>--platform</code> and <code>--add-platform</code> take the same strings, and shorter forms too:</p>
 <ul>
 <li><code>macos</code>, <code>windows</code>, <code>linux</code>, or with an arch: <code>macos-arm64</code>, <code>windows-x86_64</code>, <code>linux-aarch64</code>.</li>
@@ -1456,29 +1528,29 @@ Run in user mode (overrides RIG_MODE and config)
 <p>If <code>rproj.toml</code> changed, e.g.&nbsp;after <code>rig proj add</code>, rig solves the dependencies again, but it still keeps the versions <code>rproj.lock</code> pins, as long as they fit. So adding a package only changes the versions it needs changed, and does not upgrade the rest of the project. A platform or R version that is new to the lock file gets the same versions as the other platforms of the same R version, where possible.</p>
 <p>Use <code>rig proj lock --upgrade</code> to ignore the existing lock file and re-resolve every dependency instead, picking the latest version that still satisfies <code>rproj.toml</code>.</p>
 <p>Use <code>--upgrade-package</code> to upgrade only some packages, and keep the rest:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb25"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">--upgrade-package</span> cli</span>
-<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">-P</span> cli,glue</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb30"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">--upgrade-package</span> cli</span>
+<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">-P</span> cli,glue</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The packages they depend on are only upgraded if they need to be. You can also give a version requirement, with the same <code>&lt;package&gt;@&lt;version&gt;</code> syntax as <code>rig proj add</code>, e.g.&nbsp;to upgrade or downgrade to a specific version:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb26"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">-P</span> <span class="st">'cli@&gt;= 3.6.4'</span></span>
-<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">-P</span> <span class="st">'cli@=3.6.2'</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb31"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">-P</span> <span class="st">'cli@&gt;= 3.6.4'</span></span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">-P</span> <span class="st">'cli@=3.6.2'</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The requirement only applies to this run, it is not written to <code>rproj.toml</code>. Later <code>rig proj lock</code> runs keep the version it picked, as long as it fits <code>rproj.toml</code>. A git/GitHub dependency named in <code>--upgrade-package</code> is checked against its remote again, like with <code>--upgrade</code>.</p>
 </section>
 <section id="checking-the-lock-file" class="level3">
 <h3 class="anchored" data-anchor-id="checking-the-lock-file">Checking the lock file</h3>
 <p><code>rig proj lock --check</code> checks that <code>rproj.lock</code> is up to date, i.e.&nbsp;that <code>rig proj lock</code> would keep it as it is, without writing anything. It exits with status 1 if there is no <code>rproj.lock</code>, or if it does not fit <code>rproj.toml</code> any more, e.g.&nbsp;because someone edited <code>rproj.toml</code> and forgot to lock again. It exits with status 0 if <code>rproj.lock</code> is up to date, and with status 2 on any other error, e.g.&nbsp;if there is no <code>rproj.toml</code>. This is useful in CI:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb27"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">--check</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb32"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">--check</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>It does not check for newer package versions, a lock that pins older versions that still satisfy <code>rproj.toml</code> is up to date. Likewise, if <code>rproj.toml</code> does not set <code>prefer-binary</code> or <code>exclude-newer</code>, then the lock is up to date whatever these were when it was made, e.g.&nbsp;from the <code>--prefer-binary</code> flag, or the <a href="../reference/config.html">config</a> of whoever locked it. <code>--check</code> works with <code>--script</code>, to check <code>script.R.lock</code>, but not with the options that change the solve, e.g. <code>--r-version</code> or <code>--upgrade</code>.</p>
 <p><a href="#rig-proj-sync"><code>rig proj sync --locked</code></a> does the same check, before it installs anything.</p>
 </section>
 <section id="excluding-newer-package-versions" class="level3">
 <h3 class="anchored" data-anchor-id="excluding-newer-package-versions">Excluding newer package versions</h3>
 <p><code>--exclude-newer</code> makes the solver ignore CRAN and Bioconductor package versions published after a date, so you can lock the project as the repositories were on that day, or skip versions released in the last few days:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb28"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">--exclude-newer</span> 2025-06-01</span>
-<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">--exclude-newer</span> <span class="st">"7 days"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb33"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">--exclude-newer</span> 2025-06-01</span>
+<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj lock <span class="at">--exclude-newer</span> <span class="st">"7 days"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>It takes a date (<code>2025-06-01</code>), an RFC 3339 timestamp (only its UTC date is used), or a span back from today, e.g.&nbsp;<code>7 days</code>, <code>2 weeks</code> or <code>P1M</code>. A version’s publication date is the day it first appeared in a Posit Package Manager snapshot, so the cutoff is a day, and it cannot be earlier than 2017-10-10, the first snapshot. It only applies to CRAN and Bioconductor packages, not to git, GitHub, URL or local dependencies, and binary builds of a version are used no matter when they were built. If the target’s R version has two Bioconductor releases, the cutoff also chooses between them: the newer one if it was released by the cutoff day, otherwise the older one.</p>
 <p>To make it part of the project, set it in <code>rproj.toml</code>; <code>--exclude-newer</code> overrides it. If <code>rproj.toml</code> does not set it, rig uses the <code>exclude-newer</code> <a href="../reference/config.html">config</a> entry, if any:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb29"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[tool.rig]</span></span>
-<span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a><span class="dt">exclude-newer</span> <span class="op">=</span> <span class="st">"2025-06-01"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb34"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[tool.rig]</span></span>
+<span id="cb34-2"><a href="#cb34-2" aria-hidden="true" tabindex="-1"></a><span class="dt">exclude-newer</span> <span class="op">=</span> <span class="st">"2025-06-01"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>rproj.lock</code> records the cutoff in its own <code>[tool.rig]</code> table, and a lock solved with a different one is solved again. This keeps the pinned versions that are not newer than the new cutoff, see “Sticky lock files” above. For a span, the lock records the span as well, and the lock is reused as long as the span stays the same, so the cutoff does not move every day. Use <code>--upgrade</code> to solve again with a fresh cutoff.</p>
 </section>
 <section id="git-github-and-url-dependencies" class="level3">
@@ -1497,15 +1569,37 @@ Run in user mode (overrides RIG_MODE and config)
 <p><code>rig proj lock</code> in a workspace (from the root or from any member directory) reads every member and resolves them all in one solve, so that every member ends up with the same version of every shared dependency, and writes one <code>rproj.lock</code> at the workspace root. A member that depends on a sibling member is resolved against that sibling’s own dependencies. The members themselves are directories rather than packages to download, so they are not recorded in the lock file.</p>
 <p>The R version rig solves for has to satisfy every member’s <code>R</code> requirement, not just the root’s.</p>
 <p><code>[workspace.dependencies]</code> declares shared version requirements. A member inherits one by name, instead of spelling out its own requirement:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb30"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="co"># rproj.toml, the workspace root</span></span>
-<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a><span class="kw">[workspace]</span></span>
-<span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a><span class="dt">members</span> <span class="op">=</span> <span class="op">[</span><span class="st">"packages/*"</span><span class="op">]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb31"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[workspace.dependencies]</span></span>
-<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a><span class="dt">cli</span> <span class="op">=</span> <span class="st">"&gt;= 3.6.0"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb32"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="co"># packages/mypkg/rproj.toml, a member</span></span>
-<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a><span class="kw">[dependencies]</span></span>
-<span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a><span class="dt">cli</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">workspace</span><span class="op"> =</span> <span class="cn">true</span><span class="op"> }</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb35"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a><span class="co"># rproj.toml, the workspace root</span></span>
+<span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a><span class="kw">[workspace]</span></span>
+<span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a><span class="dt">members</span> <span class="op">=</span> <span class="op">[</span><span class="st">"packages/*"</span><span class="op">]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb36"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[workspace.dependencies]</span></span>
+<span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a><span class="dt">cli</span> <span class="op">=</span> <span class="st">"&gt;= 3.6.0"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb37"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a><span class="co"># packages/mypkg/rproj.toml, a member</span></span>
+<span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a><span class="kw">[dependencies]</span></span>
+<span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a><span class="dt">cli</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">workspace</span><span class="op"> =</span> <span class="cn">true</span><span class="op"> }</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>An entry no member inherits has no effect on the solve; it is a declaration, not a request. Whether a member attaches a package (<code>attach</code>) is still the member’s own business, and is kept when the rest of the entry is inherited.</p>
+</section>
+<section id="posit-package-manager-repositories" class="level3">
+<h3 class="anchored" data-anchor-id="posit-package-manager-repositories">Posit Package Manager repositories</h3>
+<p>This section is only relevant if your organization runs its own Posit Package Manager instance, or you add repositories of Posit Package Manager to <code>rproj.toml</code> by hand.</p>
+<p>If you use your own Posit Package Manager instance, set with the <code>PACKAGEMANAGER_ADDRESS</code> environment variable or the <code>ppm-address</code> config key, then a project uses all R and Bioconductor repositories of that instance by default, instead of the public ones. The first repository with a CRAN or curated CRAN source is the built-in <code>cran</code> entry, the first Bioconductor repository is the built-in <code>bioc</code> entry, and the other repositories are added under their own names. A repository called <code>cran</code> or <code>bioc</code> that is not the main one is called <code>ppm-cran</code> or <code>ppm-bioc</code>. <code>rproj.lock</code> records the URLs of these repositories, so <code>rig proj sync</code> installs from the same instance on a machine that does not have it configured. <code>--without-repos</code> turns off repositories for one command, e.g.&nbsp;<code>rig proj lock --without-repos=curated-cran</code>.</p>
+<p>rig finds out the type of a Posit Package Manager repository from the server, like for other repositories, and <code>type</code> in <code>[[repository]]</code> sets it instead. The types are:</p>
+<ul>
+<li><p>The CRAN and Bioconductor repositories of Posit Package Manager (<code>ppm-cran</code>, <code>ppm-bioc</code>) work like a CRAN or Bioconductor mirror, see “Repositories” above. For a repository of your own Package Manager instance, older versions and binary packages come from that repository, for the public Package Manager they come from <code>p3m.dev</code>. A CRAN repository of Posit Package Manager may serve its own full package history, and then rig reads that instead of <a href="https://ppm.r-pkg.org/v1" class="uri">https://ppm.r-pkg.org/v1</a>. It also says which versions the repository blocks, and their known vulnerabilities. rig never locks a blocked version, and it warns about a version with known vulnerabilities, see <a href="../reference/audit.html"><code>rig audit</code></a>. A Posit Package Manager repository with CRAN and other sources, e.g.&nbsp;GitHub, is a CRAN repository (<code>ppm-cran</code>) if it serves its own package history, otherwise it is a mixed repository, see below. <code>rproj.lock</code> records the name of the repository for its packages that do not come from CRAN.</p></li>
+<li><p>A Posit Package Manager repository whose sources are all Git repositories (<code>ppm-git</code>), or whose sources are local, possibly with Git sources (<code>ppm-local</code>). rig uses the PPM API to learn about all package versions and binaries in these repositories, and <code>rproj.lock</code> records the files of each version in the snapshot that added it.</p></li>
+<li><p>A CRAN repository of Posit Package Manager, when rig cannot reach <a href="https://ppm.r-pkg.org/v1" class="uri">https://ppm.r-pkg.org/v1</a> (<code>ppm-cran-extended-offline</code>). rig finds this out when it detects the type, and checks again after a day. Older versions are still available: rig takes the versions from the repository’s <code>src/contrib/Meta/archive.rds</code> and <code>PACKAGES</code> files, the dependencies of the older versions from a copy of the CRAN package history that is built into rig, and the dependencies of versions that are newer than that copy from the snapshots of the repository. For binary packages rig works out which builds Posit Package Manager has for each version, and the <code>LinkingTo</code> versions each build was compiled with, and asks the repository whether it has them. It keeps the answers, so this is slower only the first time.</p></li>
+<li><p>A Bioconductor repository of Posit Package Manager, when rig cannot reach <a href="https://ppm-bioc.r-pkg.org/v1" class="uri">https://ppm-bioc.r-pkg.org/v1</a> (<code>ppm-bioc-extended-offline</code>). This works the same way, for the Bioconductor release of the R version: rig takes the versions from the <code>PACKAGES</code> and <code>src/contrib/Meta/archive.rds</code> files of the release’s repositories (<code>bioc</code>, <code>data/annotation</code>, etc.), the versions from before the release and the dependencies of the older versions from a copy of the Bioconductor package history that is built into rig, and the dependencies of versions that are newer than that copy from the snapshots of the repository. Binary packages work as for CRAN, for the packages of the <code>bioc</code> repository from Bioconductor 3.23. Posit Package Manager has no binaries of the data packages and of older releases.</p></li>
+<li><p>A curated CRAN repository of Posit Package Manager (<code>ppm-curated-cran-external</code>), or a curated Bioconductor repository (<code>ppm-curated-bioc-external</code>). The package metadata comes from an external source, <a href="https://ppm.r-pkg.org/v1" class="uri">https://ppm.r-pkg.org/v1</a> or <a href="https://ppm-bioc.r-pkg.org/v1" class="uri">https://ppm-bioc.r-pkg.org/v1</a>, so rig needs to reach it. rig only uses the package versions that the curated repository has: the current ones in its <code>PACKAGES</code> file, and the older ones in its <code>src/contrib/Meta/archive.rds</code>, at the repository’s last transaction. All package files come from the curated repository. It has binaries of the current versions, and Linux binaries of older CRAN versions; rig installs other older versions from source.</p>
+<p>Posit Package Manager has three kinds of curated CRAN sources: the default, one without archived versions (<code>no_archived</code>), and the older strict kind (<code>strict</code>). They differ in which older versions they keep, and the curated repository’s own <code>archive.rds</code> already says that, so rig handles all three the same way. A default source keeps every older CRAN version that fits its requirements, a source without archived versions keeps none, and a strict source keeps the versions it served earlier, even after a package was removed from it. <code>rproj.lock</code> records the kind in <code>curated-mode</code>.</p>
+<p>The URL may be at <code>latest</code>, at a transaction, e.g. <code>https://ppm.example.com/curated/63</code>, or at a pinned snapshot from the Setup page of Package Manager, e.g. <code>https://ppm.example.com/curated/2026-12-11+MTY6Njk7NTQxQTdDNTk</code>. A transaction id <code>N</code> means the last transaction of the repository up to <code>N</code>. <code>rproj.lock</code> records the transaction it was solved at in <code>transaction</code>, and the repository’s URL at that transaction in <code>snapshot-url</code>. A repository at <code>latest</code> stays at the transaction of the lock file, as long as its name and URL do not change, and <code>rig proj lock</code> says when the repository has a newer one. <code>rig proj lock --upgrade</code> moves it to the newest transaction. <code>--upgrade-package</code> does not.</p>
+<p>The same goes for a curated Bioconductor repository, which has a separate source for each Bioconductor release, each with its own transactions. Transaction ids are shared by all repositories of a Package Manager instance, so <code>rproj.lock</code> records one <code>transaction</code> for all releases, the newest of their transactions, and each release is at its own last transaction up to it. A curated Bioconductor repository at a pinned snapshot keeps the snapshot of its URL, it has no single transaction.</p></li>
+<li><p>A curated CRAN or Bioconductor repository of Posit Package Manager, when rig cannot reach the external metadata (<code>ppm-curated-cran-extended-offline</code>, <code>ppm-curated-bioc-extended-offline</code>). rig finds this out when it detects the type, and checks again after a day. This works like <code>ppm-cran-extended-offline</code> and <code>ppm-bioc-extended-offline</code>, with the <code>PACKAGES</code> and <code>src/contrib/Meta/archive.rds</code> files of the curated repository at its transaction, so rig only uses the curated package versions. The dependencies of the versions that are newer than the copy of the package history built into rig come from the <code>PACKAGES</code> files of the earlier transactions of the repository. Binary packages are the same as for the external metadata: binaries of the current versions, and Linux binaries of older CRAN versions.</p></li>
+<li><p>A mixed Posit Package Manager repository, with one CRAN or curated CRAN source and Git or local sources, e.g.&nbsp;CRAN and GitHub (<code>ppm-mixed-cran-external</code>). Package Manager serves each package from one source only: if a Git source has a package, its CRAN versions are not in the repository. rig only uses the package versions that the repository has, from its <code>PACKAGES</code> and <code>src/contrib/Meta/archive.rds</code> files. The metadata of the CRAN packages comes from <a href="https://ppm.r-pkg.org/v1" class="uri">https://ppm.r-pkg.org/v1</a>, like for a curated repository. For the other packages rig uses the PPM API, like for <code>ppm-git</code>: it only asks about the packages whose versions are not CRAN versions, and keeps the answers. All package files come from the repository. <code>rproj.lock</code> has every file at a snapshot of the repository, not at <code>latest</code> or in <code>src/contrib/Archive</code>, so the locked file stays the same after a new release. A binary of a CRAN package is at the snapshot of the day it was built, because Package Manager may have several builds of a version, against different <code>LinkingTo</code> versions. Any other file is at the snapshot where its version was added, from the package history of the PPM API. <code>rproj.lock</code> also records the name of the repository for the packages that do not come from CRAN.</p></li>
+<li><p>A mixed Posit Package Manager repository, when rig cannot reach <a href="https://ppm.r-pkg.org/v1" class="uri">https://ppm.r-pkg.org/v1</a> (<code>ppm-mixed-cran-extended-offline</code>). This works like <code>ppm-curated-cran-extended-offline</code>, but with the files of the repository at <code>latest</code>: a transaction of a mixed repository only has the packages of its Git and local sources. The dependencies of the versions that are newer than the copy of the package history built into rig come from the <code>PACKAGES</code> files of their snapshots, from the PPM API. The binaries of CRAN packages are looked up at the snapshots of the days when a version, or a version of a package that it links to, was published. These are the same snapshots that <code>ppm-mixed-cran-external</code> uses, so the lock file is the same, except that it does not have the hashes of the binary builds.</p></li>
+<li><p>The root of a Posit Package Manager server (<code>ppm</code>) is all of its R repositories, each according to its own type.</p></li>
+<li><p>A snapshot of a Posit Package Manager repository that is not curated (<code>ppm-snapshot</code>), or another Posit Package Manager repository (<code>ppm-other</code>). rig only sees the package versions in the <code>PACKAGES</code> files, usually the current version of each package.</p></li>
+</ul>
+<p>A Posit Package Manager instance of your own may block package versions, e.g.&nbsp;by name, license, age or known vulnerability. Its <code>PACKAGES</code> files still list them, but it refuses to serve their files. So rig asks the instance about the packages it picks, and solves again without the blocked versions, for every repository type of the instance, except a CRAN repository that serves its own package history, which already says which versions it blocks. rig keeps the answers for a day. The public instance, <code>p3m.dev</code>, blocks nothing. Set the <code>ppm-blocks</code> <a href="../reference/config.html">config</a> entry or <code>RIG_PPM_BLOCKS</code> to <code>false</code> to turn this off.</p>
 </section>
 <section id="usage-5" class="level3">
 <h3 class="anchored" data-anchor-id="usage-5">Usage</h3>
@@ -1577,12 +1671,12 @@ Run in user mode (overrides RIG_MODE and config)
 <dt><code>--with-repos &lt;REPOS&gt;</code></dt>
 <dd>
 Also use these repositories, a comma-separated list of repository names, URLs or name=URL pairs. Can be repeated.
-<em>[aliases: index]</em>
+<em>[alias: <code>--index</code>]</em>
 </dd>
 <dt><code>--without-repos[=&lt;REPOS&gt;]</code></dt>
 <dd>
 Do not use these repositories, a comma-separated list, given with ‘=’, e.g.&nbsp;<code>--without-repos=cran</code>,bioc. Without a value, do not use any of the project’s repositories, only the ones in <code>--with-repos</code>. Can be repeated.
-<em>[aliases: no-index]</em>
+<em>[alias: <code>--no-index</code>]</em>
 </dd>
 </dl>
 </section>
@@ -1677,6 +1771,7 @@ Create rproj.toml from an renv.lock file
 <h3 class="anchored" data-anchor-id="rig-proj-renv-export"><code>rig proj renv export</code></h3>
 <p>Resolve the dependencies of the project in the current directory (its <a href="../reference/proj.html"><code>rproj.toml</code></a> manifest) with rig’s built-in solver, for one <code>(R version, platform)</code> target, and write the result as <code>renv.lock</code>.</p>
 <p>Unlike <a href="../reference/proj.html#rig-proj-lock"><code>rig proj lock</code></a> , this only ever solves a single target, since <code>renv.lock</code> has no multi-target concept.</p>
+<p>The solve uses the repositories of <code>rproj.toml</code>, and <code>renv.lock</code> lists them under <code>R.Repositories</code>, with the repository of each package. The built-in <code>cran</code> entry is <code>CRAN</code>; without it the first repository is called <code>CRAN</code>, because R needs a repository of that name. A curated Posit Package Manager repository is at the transaction of <code>rproj.lock</code>, if the project has one, and at its newest transaction otherwise, so renv installs the same packages. Bioconductor packages are not exported yet.</p>
 <p>Without <code>--r-version</code>, rig solves for the default R version, provided the manifest’s own <code>R</code> requirement allows it; otherwise the newest installed R version that does, and failing that the current R release. Without <code>--platform</code>, rig solves for this machine.</p>
 <section id="usage-7" class="level4">
 <h4 class="anchored" data-anchor-id="usage-7">Usage</h4>
@@ -1717,24 +1812,45 @@ Run in user mode (overrides RIG_MODE and config)
 </section>
 <section id="examples" class="level4">
 <h4 class="anchored" data-anchor-id="examples">Examples</h4>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb36"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj renv export</span>
-<span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj renv export <span class="at">--r-version</span> 4.5 <span class="at">--platform</span> ubuntu-24.04</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb41"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb41-1"><a href="#cb41-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj renv export</span>
+<span id="cb41-2"><a href="#cb41-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj renv export <span class="at">--r-version</span> 4.5 <span class="at">--platform</span> ubuntu-24.04</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 </section>
 <section id="rig-proj-renv-import" class="level3">
 <h3 class="anchored" data-anchor-id="rig-proj-renv-import"><code>rig proj renv import</code></h3>
-<p>Read an <code>renv.lock</code> file and create <code>rproj.toml</code>, rig’s project manifest, from it: one dependency per locked package (with a <code>^</code>-pinned version requirement), and an <code>R</code> requirement from the lock file’s R version. Fails if <code>rproj.toml</code> already exists; use <code>--dependencies</code> to merge into an existing file instead.</p>
+<p>Read an <code>renv.lock</code> file and create <code>rproj.toml</code>, rig’s project manifest, from it: one dependency per locked package (with a <code>^</code>-pinned version requirement), an <code>R</code> requirement from the lock file’s R version, and the package repositories. Then create <code>rproj.lock</code> with the same package versions as <code>renv.lock</code>. Fails if <code>rproj.toml</code> already exists; use <code>--dependencies</code> to merge into an existing file instead.</p>
 <p><code>renv.lock</code> has no project metadata (name, title, authors, …), so a new manifest is named after the current directory.</p>
 <p>By default rig reads <code>renv.lock</code> in the current directory; use <code>--input</code> to point to a different file.</p>
-<p>After importing, run <a href="../reference/proj.html#rig-proj-lock"><code>rig proj lock</code></a> to solve the dependencies and write <code>rproj.lock</code>.</p>
+<p>After importing, run <a href="../reference/proj.html#rig-proj-sync"><code>rig proj sync</code></a> to install the packages of <code>rproj.lock</code> into the project library.</p>
+<section id="sources" class="level4">
+<h4 class="anchored" data-anchor-id="sources">Sources</h4>
+<p>renv enumerates required repositories listed in the lock file, so rig attempts to do the same. It detects the type of each repository of the lock file, like <a href="../reference/repos.html#rig-repos-add"><code>rig repos add</code></a> does, and uses the built-in repositories for the ones they stand for:</p>
+<ul>
+<li>a public CRAN mirror (e.g.&nbsp;<code>cloud.r-project.org</code>), or the CRAN repository of the public Posit Package Manager (PPM, <code>p3m.dev</code>), is the built-in CRAN;</li>
+<li>a public Bioconductor repository of the lock file’s Bioconductor release is the built-in Bioconductor;</li>
+<li>a public PPM snapshot is the built-in CRAN, or the built-in Bioconductor for a snapshot of Bioconductor.</li>
+</ul>
+<p>Every other repository, e.g.&nbsp;a private or internal one, gets an explicit <code>[[repository]]</code> entry. A snapshot of a private PPM is replaced by the same PPM repository at <code>latest</code>. Use <code>--keep-ppm-snapshots</code> to keep all PPM snapshots, public and private, as they are. Built-in repositories are disabled if the lock file does not use them.</p>
+<p>After the import, rig prints the repositories of <code>rproj.toml</code>. For each repository with a URL it shows the type (e.g.&nbsp;<code>ppm-snapshot</code> or <code>r-universe</code>) and the protocol it will use for it, and how many packages are pinned to it.</p>
+<p>When a lock file uses Bioconductor, rig will also constrain the R version to one compatible with that Bioconductor release.</p>
+<p>A package that renv installed from GitHub, GitLab, Bitbucket or a git URL becomes a <code>git</code> dependency, at the branch or tag renv installed it from (or the default branch). rig asks the git repository whether the ref is a branch or a tag. If it cannot tell, e.g.&nbsp;because the repository cannot be reached, it uses a branch and prints a warning. <code>rproj.lock</code> gets the commit of <code>renv.lock</code>.</p>
+<p>Packages from any other source (e.g.&nbsp;a URL or a local file) are currently imported as ordinary version requirements. rig prints a warning that they may need manual adjustment.</p>
+</section>
+<section id="versions" class="level4">
+<h4 class="anchored" data-anchor-id="versions">Versions</h4>
+<p>renv restores exactly the versions in <code>renv.lock</code>. rig keeps these versions in <code>rproj.lock</code>, so <code>rig proj sync</code> installs the same packages as <code>renv::restore()</code>. In <code>rproj.toml</code> it imports them as <code>^</code> requirements instead, e.g.&nbsp;<code>cli = "^3.6.1"</code>. So later <code>rig proj lock --upgrade</code>, <code>--upgrade-package</code> and <code>rig proj add</code> can move packages to newer, compatible versions, using rig’s resolution and compatibility checks.</p>
+<p><code>rproj.lock</code> is for the R version of <code>renv.lock</code> (or <code>--r-version</code>), and for the default platforms of <a href="../reference/proj.html#rig-proj-lock"><code>rig proj lock</code></a>. rig also sets <code>r-versions</code> in the <code>[tool.rig]</code> table of <code>rproj.toml</code> to this R version, so later <code>rig proj lock</code> runs keep using it, instead of the default R version. Edit or remove <code>r-versions</code> to move the project to another R version.</p>
+<p>Creating <code>rproj.lock</code> can fail if <code>renv.lock</code> is not internally consistent, e.g.&nbsp;if it has a package together with an older version of its dependency than the package needs. Then the import fails, but it keeps the new <code>rproj.toml</code>: run <code>rig proj lock</code> to lock compatible versions instead.</p>
+<p>Use <code>--no-lock-versions</code> to skip creating <code>rproj.lock</code>. Then run <code>rig proj lock</code> to solve the dependencies and write <code>rproj.lock</code>.</p>
+</section>
 <section id="files-4" class="level4">
 <h4 class="anchored" data-anchor-id="files-4">Files</h4>
-<p>A full import sets up a whole project, not just its manifest, so it creates the same files as <a href="../reference/proj.html#rig-proj-init"><code>rig proj init</code></a> .</p>
+<p>A full import sets up a whole project, not just its manifest, so it creates the same files as <a href="../reference/proj.html#rig-proj-init"><code>rig proj init</code></a> , and <code>rproj.lock</code> (unless <code>--no-lock-versions</code> is used).</p>
 <p>rig refuses to overwrite any of the <code>.rvenv</code> files above; pass <code>--force</code> to replace them.</p>
 </section>
 <section id="the---dependencies-option" class="level4">
 <h4 class="anchored" data-anchor-id="the---dependencies-option">The <code>--dependencies</code> option</h4>
-<p><code>--dependencies</code> does not require <code>rproj.toml</code> to be missing: if it exists, its dependencies are merged into it (importing a package already listed overwrites its entry with the version requirement from <code>renv.lock</code>), preserving comments and custom formatting where possible; if it does not exist, a minimal manifest is created first.</p>
+<p><code>--dependencies</code> does not require <code>rproj.toml</code> to be missing: if it exists, its dependencies are merged into it (importing a package already listed overwrites its entry with the version requirement from <code>renv.lock</code>), preserving comments and custom formatting where possible; if it does not exist, a minimal manifest is created first. An existing <code>rproj.lock</code> is updated: the packages of <code>renv.lock</code> get its versions, the other packages keep the versions they have.</p>
 </section>
 <section id="usage-8" class="level4">
 <h4 class="anchored" data-anchor-id="usage-8">Usage</h4>
@@ -1767,9 +1883,17 @@ Print help (see a summary with ‘-h’)
 <dd>
 renv.lock file to import (e.g.&nbsp;renv.lock)
 </dd>
+<dt><code>--keep-ppm-snapshots</code></dt>
+<dd>
+Keep Posit Package Manager snapshots as they are, instead of using the built-in CRAN and Bioconductor repositories for public snapshots and <code>latest</code> for private ones.
+</dd>
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--no-lock-versions</code></dt>
+<dd>
+Do not create rproj.lock with the package versions of renv.lock
 </dd>
 <dt><code>-r, --r-version &lt;r-version&gt;</code></dt>
 <dd>
@@ -1783,6 +1907,154 @@ Run in user mode (overrides RIG_MODE and config)
 </section>
 </section>
 </section>
+<section id="rig-proj-scan" class="level2">
+<h2 class="anchored" data-anchor-id="rig-proj-scan"><code>rig proj scan</code></h2>
+<p>Scan the R code of a project for the R packages it uses, and show them. With <code>--check</code>, compare them with the dependencies in <code>rproj.toml</code>. With <code>--fix</code>, add the missing ones to <code>rproj.toml</code>.</p>
+<pre><code>rig proj scan
+rig proj scan --files
+rig proj scan --check
+rig proj scan --fix</code></pre>
+<p>The scan is static: rig reads the code, it does not run it. It finds calls like <code>library(pkg)</code>, <code>require(pkg)</code>, <code>requireNamespace("pkg")</code> and <code>pkg::fn()</code>. It cannot know about a package that is loaded dynamically, e.g.&nbsp;<code>library(name, character.only = TRUE)</code> where <code>name</code> is a variable; it reports these instead of guessing. So treat the result as a good first draft, not as the final word.</p>
+<p><code>rig proj scan</code> scans the current project, the nearest directory at or above the current one that has an <code>rproj.toml</code> file. Give a directory to scan another one. It works in a directory without <code>rproj.toml</code>, too, e.g.&nbsp;to see what a project would need before running <code>rig proj init --scan</code>.</p>
+<p><code>--files</code> shows every use of every package, with the file and line. Use <code>--json</code> for machine readable output.</p>
+<section id="what-is-scanned" class="level3">
+<h3 class="anchored" data-anchor-id="what-is-scanned">What is scanned</h3>
+<ul>
+<li>R scripts: <code>.R</code> files, and files without an extension that start with an <code>Rscript</code> <code>#!</code> line.</li>
+<li>R Markdown (<code>.Rmd</code>), Quarto (<code>.qmd</code>) and Sweave (<code>.Rnw</code>) documents: the R code chunks and inline R code. Chunks with <code>eval = FALSE</code> (or <code>#| eval: false</code>) are skipped. Packages named in the YAML header, e.g.&nbsp;<code>output: bookdown::html_document2</code>, are included. An R Markdown document needs rmarkdown, a Shiny document needs shiny, and a Python chunk in a knitr document needs reticulate.</li>
+<li>A few special files: <code>_bookdown.yml</code> (bookdown), <code>_pkgdown.yml</code> (pkgdown), <code>.lintr</code> (lintr), an <code>.Rproj</code> file that uses devtools (devtools and roxygen2), and an <code>rsconnect</code> directory (rsconnect).</li>
+</ul>
+<p>These calls load a package, besides <code>pkg::fn</code> and <code>pkg:::fn</code>: <code>library()</code>, <code>require()</code>, <code>requireNamespace()</code>, <code>loadNamespace()</code>, <code>use()</code>, <code>pacman::p_load()</code>, <code>box::use()</code>, <code>import::from()</code>, <code>import::here()</code>, <code>import::into()</code>, <code>modules::import()</code>, <code>rlang::check_installed()</code>, <code>rlang::is_installed()</code>, <code>xfun::pkg_attach()</code> and <code>targets::tar_option_set(packages = ...)</code>.</p>
+<p>Base R packages, e.g.&nbsp;utils and stats, are never reported. The project’s own package is not reported either.</p>
+</section>
+<section id="skipped-files" class="level3">
+<h3 class="anchored" data-anchor-id="skipped-files">Skipped files</h3>
+<p>rig skips:</p>
+<ul>
+<li>files and directories that <code>.gitignore</code> or <code>.renvignore</code> files ignore,</li>
+<li>hidden files and directories, e.g.&nbsp;<code>.git</code>,</li>
+<li><code>renv</code>, <code>packrat</code>, <code>revdep</code>, <code>vendor</code>, <code>node_modules</code> and <code>rsconnect</code> directories,</li>
+<li>subdirectories with their own <code>rproj.toml</code> file, these are separate projects,</li>
+<li>files that match an <code>exclude</code> pattern, see below.</li>
+</ul>
+<p>To skip a single use of a package, add a <code># rig: ignore</code> comment to its line:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb44"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb44-1"><a href="#cb44-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(mytestpkg) <span class="co"># rig: ignore</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="dev-dependencies" class="level3">
+<h3 class="anchored" data-anchor-id="dev-dependencies">Dev dependencies</h3>
+<p>A package that is only used in <code>tests/</code>, <code>test/</code>, <code>vignettes/</code>, <code>inst/doc/</code> or <code>man/roxygen/</code> is a dev dependency. <code>--fix</code> adds it to the <code>[dependency-groups.dev]</code> table, all other packages go to <code>[dependencies]</code>.</p>
+</section>
+<section id="checking-the-dependencies" class="level3">
+<h3 class="anchored" data-anchor-id="checking-the-dependencies">Checking the dependencies</h3>
+<p><code>--check</code> reports:</p>
+<ul>
+<li>missing packages: used, but not in <code>rproj.toml</code>,</li>
+<li>misplaced packages: used outside of the dev directories, but only a dev dependency in <code>rproj.toml</code>,</li>
+<li>unused packages: in <code>[dependencies]</code>, but not used anywhere.</li>
+</ul>
+<p>It exits with status 1 if there are missing or misplaced packages, so it works as a CI check. Unused packages are only reported, add <code>--strict</code> to fail for them, too. Other errors give exit status 2.</p>
+<p>Like renv, rig counts a package as used even if it is only loaded conditionally, e.g.&nbsp;in <code>if (requireNamespace("pkg", quietly = TRUE))</code>. Use <code>ignore-packages</code> or a <code># rig: ignore</code> comment to leave out such packages.</p>
+</section>
+<section id="updating-the-dependencies" class="level3">
+<h3 class="anchored" data-anchor-id="updating-the-dependencies">Updating the dependencies</h3>
+<p><code>--fix</code> adds the missing packages to <code>rproj.toml</code>, as <code>"*"</code>, i.e.&nbsp;any version. A misplaced package is added to <code>[dependencies]</code>. The rest of the file, including comments, is kept as it is. Then rig updates <code>rproj.lock</code> and installs the new packages, like <a href="#rig-proj-add"><code>rig proj add</code></a> does. <code>--no-lock</code> only updates <code>rproj.toml</code>, <code>--no-sync</code> does not install the packages. If <code>rproj.lock</code> cannot be updated, e.g.&nbsp;because no repository has one of the packages, rig restores <code>rproj.toml</code>.</p>
+<p><code>--fix</code> never removes a dependency, because the scan cannot see every use of a package. Add <code>--prune</code> to also remove the unused packages from <code>[dependencies]</code>. <code>--dry-run</code> shows what <code>--fix</code> would change, without changing anything.</p>
+</section>
+<section id="settings" class="level3">
+<h3 class="anchored" data-anchor-id="settings">Settings</h3>
+<p>The <code>[tool.rig.scan]</code> table of <code>rproj.toml</code> configures the scan:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb45"><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb45-1"><a href="#cb45-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[tool.rig.scan]</span></span>
+<span id="cb45-2"><a href="#cb45-2" aria-hidden="true" tabindex="-1"></a><span class="co"># Glob patterns of files and directories to skip, relative to the</span></span>
+<span id="cb45-3"><a href="#cb45-3" aria-hidden="true" tabindex="-1"></a><span class="co"># project directory. `*` does not match `/`, use `**` for that.</span></span>
+<span id="cb45-4"><a href="#cb45-4" aria-hidden="true" tabindex="-1"></a><span class="dt">exclude</span> <span class="op">=</span> <span class="op">[</span><span class="st">"data-raw/**"</span><span class="op">,</span> <span class="st">"scratch/*.R"</span><span class="op">]</span></span>
+<span id="cb45-5"><a href="#cb45-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Packages to leave out of the scan.</span></span>
+<span id="cb45-6"><a href="#cb45-6" aria-hidden="true" tabindex="-1"></a><span class="dt">ignore-packages</span> <span class="op">=</span> <span class="op">[</span><span class="st">"mytestpkg"</span><span class="op">]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="compared-to-renv" class="level3">
+<h3 class="anchored" data-anchor-id="compared-to-renv">Compared to renv</h3>
+<p>The scan follows <code>renv::dependencies()</code>, so it finds mostly the same packages. The main differences:</p>
+<ul>
+<li>rig parses the code with tree-sitter, so a syntax error in a file does not hide the other packages of the file.</li>
+<li>rig reads both <code>.gitignore</code> and <code>.renvignore</code> files, renv reads <code>.renvignore</code> instead of <code>.gitignore</code> if there is one.</li>
+<li>rig does not read <code>DESCRIPTION</code> files. Use <a href="#rig-proj-import"><code>rig proj import</code></a> to import the dependencies of a package.</li>
+<li>Some of renv’s rarer rules are not implemented yet, e.g.&nbsp;packages used in <code>glue()</code> strings, or implied by testthat functions.</li>
+</ul>
+</section>
+<section id="usage-9" class="level3">
+<h3 class="anchored" data-anchor-id="usage-9">Usage</h3>
+<pre class="text"><code>rig proj scan [OPTIONS] [PATH]</code></pre>
+</section>
+<section id="arguments-2" class="level3">
+<h3 class="anchored" data-anchor-id="arguments-2">Arguments</h3>
+<dl>
+<dt><code>[PATH]</code></dt>
+<dd>
+Project directory to scan (default: the current project)
+</dd>
+</dl>
+</section>
+<section id="options-12" class="level3">
+<h3 class="anchored" data-anchor-id="options-12">Options</h3>
+<dl>
+<dt><code>--admin</code></dt>
+<dd>
+Run in admin mode (overrides RIG_MODE and config)
+</dd>
+<dt><code>--cache-dir &lt;CACHE_DIR&gt;</code></dt>
+<dd>
+Path to the cache directory (overrides RIG_CACHE_DIR and config)
+</dd>
+<dt><code>--check</code></dt>
+<dd>
+Compare the used packages with the dependencies in rproj.toml, exit with status 1 if a used package is not declared
+</dd>
+<dt><code>--dry-run</code></dt>
+<dd>
+With <code>--fix</code>, only show what would change
+</dd>
+<dt><code>--files</code></dt>
+<dd>
+Show every use of every package, with file and line
+</dd>
+<dt><code>--fix</code></dt>
+<dd>
+Add the used packages that are not declared to rproj.toml
+</dd>
+<dt><code>-h, --help</code></dt>
+<dd>
+Print help (see a summary with ‘-h’)
+</dd>
+<dt><code>--json</code></dt>
+<dd>
+JSON output
+</dd>
+<dt><code>--no-cache</code></dt>
+<dd>
+Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--no-lock</code></dt>
+<dd>
+With <code>--fix</code>, only update rproj.toml, do not update rproj.lock
+</dd>
+<dt><code>--no-sync</code></dt>
+<dd>
+With <code>--fix</code>, do not install the added packages
+</dd>
+<dt><code>--prune</code></dt>
+<dd>
+With <code>--fix</code>, also remove the dependencies that are not used
+</dd>
+<dt><code>--strict</code></dt>
+<dd>
+With <code>--check</code>, also fail if a dependency is not used
+</dd>
+<dt><code>--user</code></dt>
+<dd>
+Run in user mode (overrides RIG_MODE and config)
+</dd>
+</dl>
+</section>
+</section>
 <section id="rig-proj-status" class="level2">
 <h2 class="anchored" data-anchor-id="rig-proj-status"><code>rig proj status</code></h2>
 <p>Show what rig knows about the project in the current directory, or the workspace it belongs to: the manifest, the lock file, and whether the local <a href="../admin-vs-user-mode.html">project environment</a> is in sync with it.</p>
@@ -1794,12 +2066,12 @@ Run in user mode (overrides RIG_MODE and config)
 <li><strong>Environment</strong> – the R version and platform the local <code>.rvenv</code> was last synced against, and whether it is still up to date with the lock file, or why not.</li>
 </ul>
 <p>Use <code>--json</code> for machine readable output.</p>
-<section id="usage-9" class="level3">
-<h3 class="anchored" data-anchor-id="usage-9">Usage</h3>
+<section id="usage-10" class="level3">
+<h3 class="anchored" data-anchor-id="usage-10">Usage</h3>
 <pre class="text"><code>rig proj status [OPTIONS]</code></pre>
 </section>
-<section id="options-12" class="level3">
-<h3 class="anchored" data-anchor-id="options-12">Options</h3>
+<section id="options-13" class="level3">
+<h3 class="anchored" data-anchor-id="options-13">Options</h3>
 <dl>
 <dt><code>--admin</code></dt>
 <dd>
@@ -1833,7 +2105,11 @@ Run in user mode (overrides RIG_MODE and config)
 <p>Bring an R project’s environment in line with its <code>rproj.lock</code>: install the resolved dependencies, and write the rest of the <code>.rvenv</code> layout.</p>
 <p>rig looks for the project in the current directory and its parents, reads its <code>rproj.lock</code> and installs the packages into the project library. If the project has no <code>rproj.lock</code> yet, rig runs <a href="#rig-proj-lock"><code>rig proj lock</code></a> with its default options first. Pass <code>--frozen</code> to fail instead, without touching <code>rproj.toml</code> at all: every package <code>rproj.lock</code> lists already carries its own download URL, and the lock file also records the repositories it was solved with, so nothing but the lock file is needed to install from it. The one exception is the project’s own package, see below.</p>
 <p>If <code>rproj.lock</code> exists, <code>rig proj sync</code> installs from it, even if <code>rproj.toml</code> changed since. Pass <code>--locked</code> to fail instead if <code>rproj.lock</code> is missing or out of date, see “Checking the lock file” in <a href="#rig-proj-lock"><code>rig proj lock</code></a>. This is useful in CI. <code>--locked</code> reads <code>rproj.toml</code>, so it does not work with <code>--frozen</code>.</p>
-<p><code>--with-repos</code> (<code>--index</code>) and <code>--without-repos</code> (<code>--no-index</code>) lock again first, with the project’s repositories changed, see “Repositories” in <a href="#rig-proj-lock"><code>rig proj lock</code></a>. They do not work with <code>--frozen</code>.</p>
+<p>A package of an r-universe repository is downloaded from r-universe, and rig checks its sha256. If the file is gone, or r-universe built the package again since the lock, rig builds the package from git, at the commit <code>rproj.lock</code> records, see “Repositories” in <a href="#rig-proj-lock"><code>rig proj lock</code></a>. This needs <code>git</code>, and the tools to build the package from source.</p>
+<p><code>--with-repos</code> (<code>--index</code>) and <code>--without-repos</code> (<code>--no-index</code>) lock again first, with the project’s repositories changed, see “Repositories” in <a href="#rig-proj-lock"><code>rig proj lock</code></a>. They do not work with <code>--locked</code>.</p>
+<p>With <code>--frozen</code>, <code>--with-repos</code> does not lock again, it only changes where packages are downloaded from. Each item is <code>name=URL</code>, for a repository of <code>rproj.lock</code>, e.g.&nbsp;<code>cran</code> or <code>bioc</code>. The packages of that repository are downloaded from the new server, and not from the one in <code>rproj.lock</code>, e.g.&nbsp;on a machine that can only reach an internal Package Manager:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb48"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb48-1"><a href="#cb48-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj sync <span class="at">--frozen</span> <span class="at">--with-repos</span> cran=https://ppm.example.com/cran/latest</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The new server must serve the same kind of packages, as for <code>rig proj lock --with-repos</code>, see “Repositories” in <a href="#rig-proj-lock"><code>rig proj lock</code></a>, and it must have the same files. A Posit Package Manager repository serves the same paths as the public Package Manager, including dated snapshots and Linux binaries. A CRAN or Bioconductor mirror has no snapshots, so source packages are downloaded from its current and <code>Archive</code> directories, and macOS and Windows binaries from its <code>bin</code> directory. A mirror has no Linux binaries, so a lock file with Linux binaries needs a Package Manager URL. <code>rproj.lock</code> does not change. <code>--without-repos</code> does not work with <code>--frozen</code>.</p>
 <p>By default sync installs <code>[dependencies]</code> (<code>main</code>) plus the <code>dev</code> <a href="#rig-proj-lock">dependency group</a>, and nothing else: no other <code>[dependency-groups.*]</code> table, and no <code>[optional-dependencies.*]</code> extra. <code>--no-dev</code> leaves the <code>dev</code> group out too, installing only <code>main</code>. Pass <code>--group &lt;name&gt;</code> (repeatable, or comma-separated) to also install a specific named group, or <code>--all-groups</code> for every group the project declares.</p>
 <p><code>--extra &lt;name&gt;</code> / <code>--all-extras</code> do the same for optional-dependency extras, none of which are installed unless asked for.</p>
 <p>Naming a group always wins over <code>--no-dev</code>, which only skips the <code>dev</code> group that would otherwise be added automatically: <code>--no-dev --group dev</code> still installs <code>dev</code>, and <code>--group dev</code> on its own is equivalent to the default. The lock file records every group and extra each package belongs to, so this selection works the same with or without <code>--frozen</code>.</p>
@@ -1841,7 +2117,7 @@ Run in user mode (overrides RIG_MODE and config)
 <p>By default, sync also removes any package that is in the project library but not selected for install by the flags above, e.g.&nbsp;one dropped from <code>rproj.toml</code>, or a group/extra left out. This only ever removes packages that are still in <code>rproj.lock</code> but not currently wanted – nothing is removed just because a group/extra selection changed since the last sync. Pass <code>--inexact</code> to leave those packages alone instead.</p>
 <p>Pass <code>--dry-run</code> to print what sync would install, remove or write, without touching the R installation, the project library or <code>.rvenv</code>.</p>
 <p>Pass <code>--check</code> to check that the project environment is in sync with <code>rproj.lock</code>, without changing anything. It prints the same report as <code>--dry-run</code>, and then exits with status 1 if sync would install, update or remove a package, refresh <code>.rvenv</code>, or create <code>rproj.lock</code>. It exits with status 0 if the environment is in sync, and with status 2 on any other error, e.g.&nbsp;if there is no project in the current directory. Unlike <a href="#rig-proj-status"><code>rig proj status</code></a>, it looks at the packages that are actually in the project library, so it also notices packages that were installed or removed by hand. This is useful in CI, or to check that a project’s installation is still intact:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb39"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb39-1"><a href="#cb39-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj sync <span class="at">--frozen</span> <span class="at">--check</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb49"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb49-1"><a href="#cb49-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> proj sync <span class="at">--frozen</span> <span class="at">--check</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>--check</code> does not work with <code>--exclude-newer</code>, <code>--with-repos</code> or <code>--without-repos</code>, which would lock again first.</p>
 <p><code>--exclude-newer</code> runs <a href="#rig-proj-lock"><code>rig proj lock</code></a> with the same option first, even if there is an <code>rproj.lock</code> already, to ignore CRAN package versions published after a date. The existing lock is kept if it was solved with the same cutoff. It cannot be combined with <code>--frozen</code>.</p>
 <section id="system-requirements" class="level3">
@@ -1879,7 +2155,7 @@ Run in user mode (overrides RIG_MODE and config)
 <li><code>.rvenv/bin/R</code> and <code>.rvenv/bin/Rscript</code>, wrapper scripts that set the project’s environment and then hand over to the real R. Run them directly, or put <code>.rvenv/bin</code> on your <code>PATH</code>.</li>
 <li><code>.rvenv/bin/activate</code> and its <code>activate.csh</code> / <code>activate.fish</code> / <code>activate.bat</code> / <code>Activate.ps1</code> siblings, for the shells that prefer to be activated. Source the one for your shell, and call <code>deactivate</code> when you are done. Activation is a convenience, not a requirement: the wrappers work without it, and an R session started by an IDE picks the project up through the project’s <code>.Renviron</code>.</li>
 <li><code>.rvenv/rvenv.cfg</code>, which records the R version, the platform and the architecture the environment was built for. rig warns when it syncs an environment that was built for a different R.</li>
-<li><code>.rvenv/etc/repositories</code>, which the wrappers point <code>R_REPOSITORIES</code> at. The repositories <code>rproj.lock</code> was solved with, in the same order: Posit Package Manager’s CRAN for the lock file’s target first, unless <code>cran</code> was off, then the <code>[[repository]]</code> entries, and the Bioconductor release of the target.</li>
+<li><code>.rvenv/etc/repositories</code>, which the wrappers point <code>R_REPOSITORIES</code> at. The repositories <code>rproj.lock</code> was solved with, in the same order: Posit Package Manager’s CRAN for the lock file’s target first, unless <code>cran</code> was off, then the <code>[[repository]]</code> entries, and the Bioconductor release of the target. A curated Posit Package Manager repository is at the transaction <code>rproj.lock</code> was solved at (its <code>snapshot-url</code>), so <code>install.packages()</code> in the project sees the same curated packages.</li>
 </ul>
 <p>After a successful sync rig records the lock file it installed from in <code>.synced</code>, inside the project library (<code>.rvenv/lib</code> by default, or the centralized location). The <code>rvenv</code> package in <code>.rvenvlib</code> compares the two, and warns in every R session while the project library does not match <code>rproj.lock</code>.</p>
 </section>
@@ -1887,12 +2163,12 @@ Run in user mode (overrides RIG_MODE and config)
 <h3 class="anchored" data-anchor-id="workspaces-1">Workspaces</h3>
 <p>In a workspace (see <a href="#rig-proj-lock"><code>rig proj lock</code></a> ) every member shares one <code>rproj.lock</code> and one package library, both at the workspace root. <code>rig proj sync</code> from a member directory therefore syncs the whole workspace, and installs the union of every member’s dependencies into the root’s <code>.rvenv/lib</code>.</p>
 </section>
-<section id="usage-10" class="level3">
-<h3 class="anchored" data-anchor-id="usage-10">Usage</h3>
+<section id="usage-11" class="level3">
+<h3 class="anchored" data-anchor-id="usage-11">Usage</h3>
 <pre class="text"><code>rig proj sync [OPTIONS]</code></pre>
 </section>
-<section id="options-13" class="level3">
-<h3 class="anchored" data-anchor-id="options-13">Options</h3>
+<section id="options-14" class="level3">
+<h3 class="anchored" data-anchor-id="options-14">Options</h3>
 <dl>
 <dt><code>--admin</code></dt>
 <dd>
@@ -1961,7 +2237,7 @@ Do not install the dev dependency group (default: installed alongside main). An 
 <dt><code>--no-install-project</code></dt>
 <dd>
 Do not install the project’s own package (default: installed when ‘type = “package”’). Still installed if another package actually depends on it.
-<em>[aliases: no-install-self]</em>
+<em>[alias: <code>--no-install-self</code>]</em>
 </dd>
 <dt><code>--no-install-r</code></dt>
 <dd>
@@ -1990,12 +2266,12 @@ Run in user mode (overrides RIG_MODE and config)
 <dt><code>--with-repos &lt;REPOS&gt;</code></dt>
 <dd>
 Also use these repositories, a comma-separated list of repository names, URLs or name=URL pairs. Can be repeated.
-<em>[aliases: index]</em>
+<em>[alias: <code>--index</code>]</em>
 </dd>
 <dt><code>--without-repos[=&lt;REPOS&gt;]</code></dt>
 <dd>
 Do not use these repositories, a comma-separated list, given with ‘=’, e.g.&nbsp;<code>--without-repos=cran</code>,bioc. Without a value, do not use any of the project’s repositories, only the ones in <code>--with-repos</code>. Can be repeated.
-<em>[aliases: no-index]</em>
+<em>[alias: <code>--no-index</code>]</em>
 </dd>
 </dl>
 </section>
@@ -2021,12 +2297,12 @@ Do not use these repositories, a comma-separated list, given with ‘=’, e.g.&
 <p><code>--why &lt;package&gt;</code> (alias <code>--explain</code>) inverts the tree, so that the named package is the root and the tree grows towards the packages that need it, down to the project itself. Each line then says how <em>that</em> package needs the one above it, hence <code>needs</code>.</p>
 <p>rig follows the dependencies of the <em>latest</em> version of every package in the tree, so a version requirement that would force an older version, with different dependencies, is not taken into account.</p>
 </section>
-<section id="usage-11" class="level3">
-<h3 class="anchored" data-anchor-id="usage-11">Usage</h3>
+<section id="usage-12" class="level3">
+<h3 class="anchored" data-anchor-id="usage-12">Usage</h3>
 <pre class="text"><code>rig proj tree [OPTIONS]</code></pre>
 </section>
-<section id="options-14" class="level3">
-<h3 class="anchored" data-anchor-id="options-14">Options</h3>
+<section id="options-15" class="level3">
+<h3 class="anchored" data-anchor-id="options-15">Options</h3>
 <dl>
 <dt><code>--admin</code></dt>
 <dd>
@@ -2063,17 +2339,17 @@ Run in user mode (overrides RIG_MODE and config)
 <dt><code>--why &lt;PACKAGE&gt;</code></dt>
 <dd>
 Invert the tree: show what pulls this package in
-<em>[aliases: explain]</em>
+<em>[alias: <code>--explain</code>]</em>
 </dd>
 <dt><code>--with-repos &lt;REPOS&gt;</code></dt>
 <dd>
 Also use these repositories, a comma-separated list of repository names, URLs or name=URL pairs. Can be repeated.
-<em>[aliases: index]</em>
+<em>[alias: <code>--index</code>]</em>
 </dd>
 <dt><code>--without-repos[=&lt;REPOS&gt;]</code></dt>
 <dd>
 Do not use these repositories, a comma-separated list, given with ‘=’, e.g.&nbsp;<code>--without-repos=cran</code>,bioc. Without a value, do not use any of the project’s repositories, only the ones in <code>--with-repos</code>. Can be repeated.
-<em>[aliases: no-index]</em>
+<em>[alias: <code>--no-index</code>]</em>
 </dd>
 </dl>
 

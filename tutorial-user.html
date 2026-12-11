@@ -84,9 +84,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-1336a064464b73d601a01e1b33559432.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -453,6 +453,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <div class="sidebar-item-container"> 
   <a href="./reference/add.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">rig add</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./reference/audit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">rig audit</span></a>
   </div>
 </li>
           <li class="sidebar-item">
@@ -852,7 +858,7 @@ Binary dir    /home/you/.local/bin
 <h2 class="anchored" data-anchor-id="install-the-latest-release-2">2. Install the latest release</h2>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb34"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> add release</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>No password prompt this time: everything is written under your home directory.</p>
-<p>In user mode rig always installs a portable R build, one that does not depend on your distribution’s packages, picked for your libc (glibc or musl). Very old glibc versions are not supported; if yours is too old, rig says so instead of installing a broken R. rig also downloads a CA certificate bundle and points R at it, so HTTPS works even where the system store is missing or stale; you can re-run that step with <code>rig system update-certs</code>.</p>
+<p>In user mode rig always installs a portable R build, one that does not depend on your distribution’s packages, picked for your libc (glibc or musl). Very old glibc versions are not supported; if yours is too old, rig says so instead of installing a broken R. rig also points R at the system CA certificate bundle, or downloads one if the system has none, so HTTPS works even where the system store is missing; you can re-run that step with <code>rig system update-certs</code>.</p>
 <p>These portable builds are newer than the distro-specific builds that admin mode installs, and they are not as thoroughly tested yet, so you may hit the occasional rough edge with them. If that is a problem for you and you do have an administrator account, consider <a href="./tutorial-admin.html">admin mode</a> instead. Either way, please <a href="https://github.com/r-lib/rig/issues">report</a> what you run into.</p>
 <p>Besides unpacking R, <code>rig add</code> also configures the CRAN and <a href="https://p3m.dev/">P3M</a> repositories (P3M serves pre-compiled, self-contained Linux binaries, which makes installing packages faster and more robust), installs <a href="https://pak.r-lib.org/">pak</a>, sets R up to use a user package library, creates the quick links, and (if this is your first R version) makes the newly installed version the default.</p>
 </section>

@@ -49,9 +49,9 @@ ul.task-list li input[type="checkbox"] {
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-1336a064464b73d601a01e1b33559432.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -422,6 +422,12 @@ ul.task-list li input[type="checkbox"] {
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="./reference/audit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">rig audit</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="./reference/auth.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">rig auth</span></a>
   </div>
@@ -546,7 +552,18 @@ ul.task-list li input[type="checkbox"] {
     <h2 id="toc-title">On this page</h2>
    
   <ul>
-  <li><a href="#rig-0.11.1" id="toc-rig-0.11.1" class="nav-link active" data-scroll-target="#rig-0.11.1">rig 0.11.1</a></li>
+  <li><a href="#rig-0.12.0" id="toc-rig-0.12.0" class="nav-link active" data-scroll-target="#rig-0.12.0">rig 0.12.0</a>
+  <ul class="collapse">
+  <li><a href="#new-features" id="toc-new-features" class="nav-link" data-scroll-target="#new-features">New features</a></li>
+  <li><a href="#projects" id="toc-projects" class="nav-link" data-scroll-target="#projects">Projects</a></li>
+  <li><a href="#package-installation" id="toc-package-installation" class="nav-link" data-scroll-target="#package-installation">Package installation</a></li>
+  <li><a href="#r-installations" id="toc-r-installations" class="nav-link" data-scroll-target="#r-installations">R installations</a></li>
+  <li><a href="#certificates" id="toc-certificates" class="nav-link" data-scroll-target="#certificates">Certificates</a></li>
+  <li><a href="#posit-package-manager" id="toc-posit-package-manager" class="nav-link" data-scroll-target="#posit-package-manager">Posit Package Manager</a></li>
+  <li><a href="#rig-itself" id="toc-rig-itself" class="nav-link" data-scroll-target="#rig-itself">rig itself</a></li>
+  <li><a href="#bug-fixes" id="toc-bug-fixes" class="nav-link" data-scroll-target="#bug-fixes">Bug fixes</a></li>
+  </ul></li>
+  <li><a href="#rig-0.11.1" id="toc-rig-0.11.1" class="nav-link" data-scroll-target="#rig-0.11.1">rig 0.11.1</a></li>
   <li><a href="#rig-0.11.0" id="toc-rig-0.11.0" class="nav-link" data-scroll-target="#rig-0.11.0">rig 0.11.0</a>
   <ul class="collapse">
   <li><a href="#custom-repositories" id="toc-custom-repositories" class="nav-link" data-scroll-target="#custom-repositories">Custom repositories</a></li>
@@ -561,7 +578,7 @@ ul.task-list li input[type="checkbox"] {
   <li><a href="#web-site" id="toc-web-site" class="nav-link" data-scroll-target="#web-site">Web site</a></li>
   <li><a href="#user-mode" id="toc-user-mode" class="nav-link" data-scroll-target="#user-mode">User mode</a></li>
   <li><a href="#r-package-management" id="toc-r-package-management" class="nav-link" data-scroll-target="#r-package-management">R package management</a></li>
-  <li><a href="#projects" id="toc-projects" class="nav-link" data-scroll-target="#projects">Projects</a></li>
+  <li><a href="#projects-1" id="toc-projects-1" class="nav-link" data-scroll-target="#projects-1">Projects</a></li>
   <li><a href="#windows-specific" id="toc-windows-specific" class="nav-link" data-scroll-target="#windows-specific">Windows specific</a></li>
   <li><a href="#macos-specific" id="toc-macos-specific" class="nav-link" data-scroll-target="#macos-specific">macOS specific</a></li>
   <li><a href="#other-new-features-1" id="toc-other-new-features-1" class="nav-link" data-scroll-target="#other-new-features-1">Other new features</a></li>
@@ -584,7 +601,7 @@ ul.task-list li input[type="checkbox"] {
   <li><a href="#rig-0.4.0" id="toc-rig-0.4.0" class="nav-link" data-scroll-target="#rig-0.4.0">rig 0.4.0</a>
   <ul class="collapse">
   <li><a href="#new-name" id="toc-new-name" class="nav-link" data-scroll-target="#new-name">NEW NAME</a></li>
-  <li><a href="#new-features" id="toc-new-features" class="nav-link" data-scroll-target="#new-features">New features</a></li>
+  <li><a href="#new-features-1" id="toc-new-features-1" class="nav-link" data-scroll-target="#new-features-1">New features</a></li>
   </ul></li>
   <li><a href="#rim-0.3.0" id="toc-rim-0.3.0" class="nav-link" data-scroll-target="#rim-0.3.0">rim 0.3.0</a>
   <ul class="collapse">
@@ -632,6 +649,123 @@ ul.task-list li input[type="checkbox"] {
 </header>
 
 
+<section id="rig-0.12.0" class="level1">
+<h1>rig 0.12.0</h1>
+<section id="new-features" class="level2">
+<h2 class="anchored" data-anchor-id="new-features">New features</h2>
+<ul>
+<li><p>New <code>rig proj scan</code> command that finds dependencies in the project’s code (#538).</p></li>
+<li><p>New <code>rig audit</code> command to check projects and libraries for vulnerabilities and packages blocked by Posit Package Manager.</p></li>
+<li><p>rig now looks up known package vulnerabilities from the Posit Package Manager API.</p></li>
+<li><p>Improved package repository support:</p>
+<ul>
+<li>better detection and handling of various Posit Package Manager repositories, see more below in the “Posit Package Manager” section;</li>
+<li>rig now records the git commit of packages from r-universe repositories and reused that to build the package at the locked commit, if needed.</li>
+</ul></li>
+<li><p>New <code>rig config delete</code> command, to remove an entry from the rig configuration file.</p></li>
+</ul>
+</section>
+<section id="projects" class="level2">
+<h2 class="anchored" data-anchor-id="projects">Projects</h2>
+<ul>
+<li><p><code>rig proj import</code> improvements. It now:</p>
+<ul>
+<li>parses author names better, and <code>rig proj export</code> writes them back in the same form;</li>
+<li>records the order of the <code>DESCRIPTION</code> fields in <code>description-field-order</code> in <code>[tool.rig]</code>, and <code>rig proj export</code> writes the fields in the same order;</li>
+<li>rewrites <code>DESCRIPTION</code> from the new <code>rproj.toml</code>, like <code>rig proj export --force</code>. Use <code>--keep-description</code> to leave <code>DESCRIPTION</code> unchanged;</li>
+<li>adds <code>rproj.toml</code>, <code>rproj.lock</code>, <code>.rvenv</code>, <code>.rvenvlib</code>, <code>.Renviron</code> and <code>.Renviron.rig</code> to <code>.Rbuildignore</code>;</li>
+<li>adds <code>rproj.lock</code> to <code>.gitignore</code>. A package is checked against many versions of its dependencies, so it should not commit a lock file.</li>
+</ul></li>
+<li><p><code>rig proj renv import</code> improvements. It now:</p>
+<ul>
+<li>creates both <code>rproj.toml</code> and <code>rproj.lock</code>, and the lock file has the same package versions as <code>renv.lock</code>. Use <code>--no-lock-versions</code> to skip creating <code>rproj.lock</code>;</li>
+<li>sets <code>r-versions</code> in <code>rproj.toml</code> to the R version of <code>renv.lock</code>;</li>
+<li>imports repositories and detects their type;</li>
+<li>warns about packages from unsupported sources;</li>
+<li>imports packages that renv installed from GitHub, GitLab, Bitbucket or git as <code>git</code> dependencies.</li>
+</ul></li>
+<li><p><code>rig proj export</code> now writes exact version requirements as <code>pkg (== 1.0.0)</code> in <code>DESCRIPTION</code>, because R does not support a single <code>=</code>. It also writes strict bounds as <code>&gt;</code> and <code>&lt;</code>, not <code>&gt;&gt;</code> and <code>&lt;&lt;</code>.</p></li>
+<li><p><code>rproj.lock</code> improvements:</p>
+<ul>
+<li>standardized platform names;</li>
+<li>rig still reads older versions of the file, but writes the new version;</li>
+<li>it is now possible to override the <code>cran</code> and <code>bioc</code> repositories.</li>
+</ul></li>
+<li><p><code>rig pkg sync --with-repos &lt;name&gt;=&lt;URL&gt;</code> and <code>rig proj sync --frozen --with-repos &lt;name&gt;=&lt;URL&gt;</code> install a lock file as it is, but download the packages of a repository from another server (#515). The new server must serve the same kind of packages, e.g.&nbsp;<code>cran</code> can be a CRAN mirror or a CRAN repository of Package Manager, but not a Bioconductor or r-universe repository.</p></li>
+<li><p>R sessions in synced rig projects now read <code>.Renviron.rig</code> after <code>~/.Renviron</code>. Put secrets that must not be committed into this file (#518).</p></li>
+</ul>
+</section>
+<section id="package-installation" class="level2">
+<h2 class="anchored" data-anchor-id="package-installation">Package installation</h2>
+<ul>
+<li><p>rig now retries package downloads that fail with a transient error, a broken connection, a timeout, or some 4xx and 5xx HTTP statuses. It tries each URL up to three times.</p></li>
+<li><p>rig now respects servers that rate limit requests, e.g.&nbsp;the public Posit Package Manager at p3m.dev. If a server answers with 429 Too Many Requests, or with a <code>Retry-After</code> header, rig pauses all downloads from that server for the time in <code>Retry-After</code> and then tries again.</p></li>
+<li><p>rig now reports R package installation failures better, in particular it shows the full output in non-interactive contexts (#535).</p></li>
+</ul>
+</section>
+<section id="r-installations" class="level2">
+<h2 class="anchored" data-anchor-id="r-installations">R installations</h2>
+<ul>
+<li><p>rig now supports manylinux_2_28 R builds, which only need glibc 2.28, so rig now works on RHEL 8, Rocky Linux 8, Ubuntu 20.04, etc. (#402, #517).</p></li>
+<li><p>rig now creates <code>.exe</code> shims differently, without modifying the signed <code>.exe</code> files, to avoid interference with security software. Run <code>rig system make-links</code> to update the existing quick links, including the aliases and the default version, and <code>rig proj sync</code> in your projects to update their shims.</p></li>
+</ul>
+</section>
+<section id="certificates" class="level2">
+<h2 class="anchored" data-anchor-id="certificates">Certificates</h2>
+<ul>
+<li><p>In user mode on Linux and for portable installations in admin mode, <code>SSL_CERT_FILE</code> and <code>CURL_CA_BUNDLE</code> set in the shell now take precedence over the rig CA bundle in R’s <code>Renviron.site</code>. Run <code>rig system update-certs</code> to fix R versions that are already installed (#501).</p></li>
+<li><p>On Linux, rig now points portable R installations at the system CA bundle, e.g.&nbsp;<code>/etc/ssl/certs/ca-certificates.crt</code>, so R trusts the same certificates as the rest of the system. It only downloads the Mozilla bundle from curl.se if it cannot find a system bundle. Both <code>rig add</code> and <code>rig system update-certs</code> do this (#501).</p></li>
+<li><p><code>rig system update-certs</code> now also works in admin mode on Linux. It updates the portable R installations, and runs <code>sudo</code> if needed.</p></li>
+</ul>
+</section>
+<section id="posit-package-manager" class="level2">
+<h2 class="anchored" data-anchor-id="posit-package-manager">Posit Package Manager</h2>
+<ul>
+<li><p>rig now uses the <code>PACKAGEMANAGER_ADDRESS</code> environment variable to find a PPM instance and uses this instance’s repositories as the default R package repositories for new R installations. Run <code>rig repos setup</code> to switch installed R versions to this setup.</p></li>
+<li><p>Blocked versions: rig now observes packages blocked by PPM. <code>rig proj lock</code> and <code>rig pkg install</code> leave them out instead of failing to download them, and <code>rig audit</code> reports them.</p></li>
+<li><p>Full package history for every repository type. rig now knows all versions of all packages, not only the latest ones, and <code>rproj.lock</code> records each file at a fixed snapshot, so <code>rig proj sync</code> keeps working after the repository changes. New repository types:</p>
+<ul>
+<li><code>ppm-git</code> and <code>ppm-local</code>: Git and local (uploaded) sources. Older versions come from the Package Manager API, and rig caches them.</li>
+<li><code>ppm-curated-cran-external</code> and <code>ppm-curated-bioc-external</code>: curated CRAN and Bioconductor repositories only offer the packages and versions they have, at their last transaction.</li>
+<li><code>ppm-mixed-cran-external</code>: one CRAN or curated CRAN source together with Git or local sources, e.g.&nbsp;CRAN and GitHub.</li>
+</ul></li>
+<li><p>New <code>rig ppm</code> subcommands: <code>repos</code>, <code>snapshots</code>, <code>sources</code>, <code>transactions</code> and <code>whoami</code>, and a new <code>rig ppm pkg</code> group: <code>list</code>, <code>info</code>, <code>history</code>, <code>vulns</code>, <code>downloads</code>, <code>builds</code>, <code>build-log</code> and <code>publish</code> (uploads a package to a local source). The old <code>rig ppm builds</code> and <code>rig ppm build-log</code> names still work. <code>rig ppm url</code> can print snapshot and Linux binary URLs, and <code>rig ppm status</code> shows the instance’s statistics and feature flags.</p></li>
+<li><p>rig now reads a Package Manager token from the <code>PACKAGEMANAGER_TOKEN</code> environment variable, for the instance in <code>PACKAGEMANAGER_ADDRESS</code>.</p></li>
+<li><p>rig now uses the shorter <code>https://p3m.dev</code> URL for the public Package Manager, and still recognizes <code>https://packagemanager.posit.co</code>.</p></li>
+</ul>
+</section>
+<section id="rig-itself" class="level2">
+<h2 class="anchored" data-anchor-id="rig-itself">rig itself</h2>
+<ul>
+<li><p>rig now has nightly builds, published as the <code>nightly</code> GitHub release. Install them with <code>rig self update --nightly</code>.</p></li>
+<li><p><code>rig self update</code> now works on Windows on ARM.</p></li>
+<li><p>Improved messages and logs:</p>
+<ul>
+<li>Log messages are not shown by default. <code>-v</code> shows debug messages, <code>-vv</code> also shows trace messages, including those of the HTTP client and the dependency solver. The <code>RIG_LOG</code> (or <code>RUST_LOG</code>) environment variable sets a custom filter, e.g.&nbsp;<code>RIG_LOG=rig=debug</code>.</li>
+<li>rig writes all debug messages to its log file on every run, not only in a terminal. See <code>rig system dirs</code> for its location.</li>
+<li><code>-q</code> / <code>--quiet</code> hides all messages except warnings and errors.</li>
+<li>Errors are shown with their causes.</li>
+<li>With <code>--json</code>, a failed command writes the error as a JSON object to the standard output.</li>
+<li>Messages are cleaner when the output is not a terminal, e.g.&nbsp;on CI. Package installs print one line per package instead of a progress bar.</li>
+<li>On GitHub Actions warnings and errors are shown as annotations.</li>
+<li>rig respects <code>NO_COLOR</code>, <code>CLICOLOR_FORCE</code> and <code>TERM=dumb</code>.</li>
+</ul></li>
+</ul>
+</section>
+<section id="bug-fixes" class="level2">
+<h2 class="anchored" data-anchor-id="bug-fixes">Bug fixes</h2>
+<ul>
+<li><p>In admin mode, when <code>rig proj sync</code> or <code>rig run</code> need to install R, they now run <code>rig add</code> in a separate process, and only that process runs with <code>sudo</code> (or as administrator on Windows). Before, the whole command ran again with <code>sudo</code> after the R installation, so the project library and the package cache were owned by root (#503).</p></li>
+<li><p><code>rig proj sync</code> no longer fails to install the project’s own package. It copied the project’s <code>.rvenv</code> directory too, while it was installing the dependencies there, and this sometimes failed.</p></li>
+<li><p><code>rig pkg install --no-install-self</code> now only skips the local packages (paths) named on the command line. Before, it skipped every named package.</p></li>
+<li><p><code>rig pkg install</code> and <code>rig proj sync</code> now show why a package failed to install when the error happens outside of <code>R CMD INSTALL</code> (#504).</p></li>
+<li><p><code>rig pkg install</code> and <code>rig proj lock</code> now choose binary packages for the architecture of the R version, not rig’s own.</p></li>
+<li><p><code>rig pkg doctor</code> now reports packages built for another architecture on Windows too, e.g.&nbsp;x86_64 packages in the library of an aarch64 R.</p></li>
+<li><p>In user mode on macOS, <code>rig add</code> now sets <code>FONTCONFIG_FILE</code> in R’s <code>etc/Renviron</code>, so cairo graphics devices, e.g.&nbsp;<code>svg()</code>, work correctly. Reinstall R versions installed with an older rig to get the fix, e.g. with <code>rig add --reinstall</code> (#439, #524).</p></li>
+<li><p>rig’s code in the system <code>Rprofile</code> now avoid creating a directory called <code>'NULL'</code> on Windows during <code>R CMD check</code>.</p></li>
+</ul>
+</section>
+</section>
 <section id="rig-0.11.1" class="level1">
 <h1>rig 0.11.1</h1>
 <ul>
@@ -659,6 +793,7 @@ ul.task-list li input[type="checkbox"] {
 <li><p>The dependency solver now treats a dash in a package version the same as a dot, like R does, so e.g.&nbsp;version <code>0.3-3</code> satisfies <code>&gt;= 0.3.3</code> (#453).</p></li>
 <li><p>New <code>rig proj lock --check</code> and <code>rig proj sync --locked</code> options, to fail if <code>rproj.lock</code> is missing or out of date with <code>rproj.toml</code>, e.g.&nbsp;in CI (#411).</p></li>
 <li><p><code>rig pkg install</code> now calls its <code>--no-install-project</code> option <code>--no-install-self</code>. The old name still works, as an alias (#442). <code>rig proj sync</code> accepts <code>--no-install-self</code> as an alias of <code>--no-install-project</code>.</p></li>
+<li><p>Compiled source packages from private Posit Package Manager instances are now cached correctly.</p></li>
 </ul>
 </section>
 <section id="rig-0.11.0" class="level1">
@@ -754,8 +889,8 @@ ul.task-list li input[type="checkbox"] {
 <li>New <code>rig pkg</code> subcommand to query and manage R packages. Two subcommands from <code>rig repos</code> moved to <code>rig pkg</code>: <code>rig pkg available</code> and <code>rig pkg info</code>. <code>rig pkg deps</code> lists the packages a package needs, in a table, and <code>rig pkg tree</code> shows the same dependencies as a tree. <code>rig pkg list</code> lists the packages installed in a library, <code>rig pkg remove</code> deletes packages from a library, and <code>rig pkg install</code> installs packages, and their dependencies, into a library.</li>
 </ul>
 </section>
-<section id="projects" class="level2">
-<h2 class="anchored" data-anchor-id="projects">Projects</h2>
+<section id="projects-1" class="level2">
+<h2 class="anchored" data-anchor-id="projects-1">Projects</h2>
 <ul>
 <li><p>New and redesigned <code>rig proj</code> commands to manage isolated R projects and virtual environments: <code>rig proj init</code>, <code>rig proj import</code>, <code>rig proj add</code>, <code>rig proj remove</code>, <code>rig proj lock</code>, <code>rig proj sync</code>, <code>rig proj status</code>.</p></li>
 <li><p>New <code>rig proj tree</code> shows the dependency closure of a project as a tree.</p></li>
@@ -959,8 +1094,8 @@ ul.task-list li input[type="checkbox"] {
 <h2 class="anchored" data-anchor-id="new-name">NEW NAME</h2>
 <p><code>rim</code> is now known as <code>rig</code>.</p>
 </section>
-<section id="new-features" class="level2">
-<h2 class="anchored" data-anchor-id="new-features">New features</h2>
+<section id="new-features-1" class="level2">
+<h2 class="anchored" data-anchor-id="new-features-1">New features</h2>
 <ul>
 <li><p>Experimental multi-library support. See <code>rig library --help</code> for the details.</p></li>
 <li><p>On macOS rig now includes a menu bar app that show the default R version, lets you choose between R versions and libraries, and lets you start RStudio with a specific R version, and/or a recent RStudio project. Start the app with <code>open -a Rig</code>.</p></li>

@@ -84,9 +84,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-1336a064464b73d601a01e1b33559432.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -457,6 +457,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="./reference/audit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">rig audit</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="./reference/auth.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">rig auth</span></a>
   </div>
@@ -737,21 +743,50 @@ How do I install my own fonts, without administrator rights?
 Which domains does rig download files from?
 </summary>
 <blockquote class="blockquote">
-<p>Here is the list of domains that you need to enable in your proxy. Note that some of these, in particular the GitHub ones, might trigger redirects.</p>
+<p>Here is the list of domains that you need to enable in your proxy. Downloads from GitHub releases redirect to <code>release-assets.githubusercontent.com</code> or <code>objects.githubusercontent.com</code>, so allow these as well.</p>
+<p><strong>Resolving R and Rtools versions</strong></p>
 <ul>
-<li>https://api.r-hub.io/rversions for resolving R versions, i.e.&nbsp;this is needed for <code>rig install</code>, <code>rig available</code>, etc.</li>
-<li><code>rig install</code> downloads pak from https://r-lib.github.io/p/pak unless requested otherwise.</li>
-<li><code>rig install</code> sets https://cloud.r-project.org as the default CRAN mirror, unless requested otherwise.</li>
-<li><code>rig install</code> sets https://packagemanager.posit.co as the Posit Package Manager CRAN mirror on supported Linux systems, unless requested otherwise.</li>
-<li><code>rig install</code> downloads the EPEL package from https://dl.fedoraproject.org/pub/epel on RHEL systems.</li>
-<li><code>rig rtools</code> downloads Rtools from the following URLs on Windows:
+<li>https://api.r-hub.io/rversions, needed for <code>rig add</code>, <code>rig available</code>, <code>rig resolve</code>, <code>rig rtools</code>, etc.</li>
+</ul>
+<p><strong>Installing R (<code>rig add</code>)</strong></p>
 <ul>
-<li>https://github.com/r-hub/rtools44/releases,</li>
-<li>https://github.com/r-hub/rtools43/releases,</li>
-<li>https://github.com/r-hub/rtools42/releases,</li>
-<li>https://cloud.r-project.org/bin/windows/Rtools</li>
-</ul></li>
-<li><code>rig add</code> downloads https://curl.se/ca/cacert.pem (the CA bundle) and the fallback fonts from https://github.com/r-lib/rig/releases for the portable Linux R builds.</li>
+<li>https://github.com/r-hub/R/releases for R builds on macOS, Windows, and the portable Linux builds.</li>
+<li>https://mac.cran.dev for R-devel builds on macOS.</li>
+<li>https://cdn.posit.co/r for the distribution-specific Linux builds.</li>
+<li>https://cran.rstudio.com/bin/windows for R-devel builds on Windows.</li>
+<li>https://r-lib.github.io/p/pak for installing pak, unless requested otherwise.</li>
+<li>https://curl.se/ca/cacert.pem (the CA bundle), if there is no system CA bundle, and the fallback fonts from https://github.com/r-lib/rig/releases for the portable Linux R builds.</li>
+<li>https://dl.fedoraproject.org/pub/epel for the EPEL package on RHEL systems.</li>
+</ul>
+<p><strong>Package repositories</strong></p>
+<p>rig downloads package metadata and packages from every repository that is enabled for an R installation or project. The default repositories are:</p>
+<ul>
+<li>https://cloud.r-project.org and https://cran-archive.r-project.org (CRAN).</li>
+<li>https://packagemanager.posit.co and https://p3m.dev (Posit Public Package Manager), on platforms that it has binary packages for.</li>
+<li>https://cran.r-universe.dev on Windows on ARM.</li>
+</ul>
+<p>If you enable other repositories, e.g.&nbsp;Bioconductor (https://bioconductor.org), R-universe (<code>*.r-universe.dev</code>), or your own, then you need to allow those too.</p>
+<p><strong>Package management (<code>rig pkg</code>, <code>rig proj</code>, <code>rig run</code>)</strong></p>
+<ul>
+<li>https://ppm.r-pkg.org and https://ppm-bioc.r-pkg.org for extended CRAN and Bioconductor package metadata.</li>
+<li>https://search.r-pkg.org for <code>rig pkg search</code>.</li>
+<li>https://rspm-sync.rstudio.com for <code>rig pkg info</code> on older package versions.</li>
+<li>https://codeload.github.com for the system requirements database (https://github.com/r-hub/r-system-requirements) on Linux.</li>
+<li>The git hosts of packages that you install from git, e.g. https://github.com, https://gitlab.com or https://bitbucket.org.</li>
+<li>Installing system requirements on Linux uses your system’s package manager, and might also need extra package sources, e.g.&nbsp;EPEL or RPM Fusion on RHEL, or https://sh.rustup.rs for Rust.</li>
+</ul>
+<p><strong>Posit Package Manager (<code>rig ppm</code>)</strong></p>
+<ul>
+<li>https://packagemanager.posit.co, for build logs, status and platform information.</li>
+</ul>
+<p><strong>Rtools (<code>rig rtools</code>, Windows only)</strong></p>
+<ul>
+<li>https://github.com/r-hub/rtools/releases for most Rtools versions.</li>
+<li>https://github.com/r-hub/rtools45/releases, https://github.com/r-hub/rtools44/releases, https://github.com/r-hub/rtools43/releases and https://github.com/r-hub/rtools42/releases for the latest builds of Rtools 4.2 to 4.5.</li>
+</ul>
+<p><strong>Updating rig (<code>rig self update</code>)</strong></p>
+<ul>
+<li>https://github.com/r-lib/rig/releases.</li>
 </ul>
 </blockquote>
 </details>

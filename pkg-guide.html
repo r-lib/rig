@@ -84,9 +84,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-1336a064464b73d601a01e1b33559432.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -457,6 +457,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="./reference/audit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">rig audit</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="./reference/auth.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">rig auth</span></a>
   </div>
@@ -584,6 +590,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#looking-up-packages" id="toc-looking-up-packages" class="nav-link active" data-scroll-target="#looking-up-packages">Looking up packages</a></li>
   <li><a href="#installing-packages" id="toc-installing-packages" class="nav-link" data-scroll-target="#installing-packages">Installing packages</a></li>
   <li><a href="#listing-and-removing-packages" id="toc-listing-and-removing-packages" class="nav-link" data-scroll-target="#listing-and-removing-packages">Listing and removing packages</a></li>
+  <li><a href="#vulnerabilities-and-blocked-packages" id="toc-vulnerabilities-and-blocked-packages" class="nav-link" data-scroll-target="#vulnerabilities-and-blocked-packages">Vulnerabilities and blocked packages</a></li>
   <li><a href="#choosing-a-library" id="toc-choosing-a-library" class="nav-link" data-scroll-target="#choosing-a-library">Choosing a library</a></li>
   <li><a href="#see-also" id="toc-see-also" class="nav-link" data-scroll-target="#see-also">See also</a></li>
   </ul>
@@ -613,19 +620,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 
 <p><code>rig pkg</code> installs, removes and lists R packages in a library, and looks up package information, dependencies and dependency trees from the repositories, all without starting R.</p>
-<div class="callout callout-style-default callout-note callout-titled">
-<div class="callout-header d-flex align-content-center">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>Experimental
-</div>
-</div>
-<div class="callout-body-container callout-body">
-<p><code>rig pkg</code> is experimental. Its commands and output may still change.</p>
-</div>
-</div>
 <p><code>rig pkg</code> operates on packages, inside a library. It is a companion to two other command families:</p>
 <ul>
 <li><a href="./reference/library.html"><code>rig library</code></a> manages the libraries themselves (creating, listing and removing library directories, and choosing the default one), not the packages inside them.</li>
@@ -669,12 +663,27 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> pkg remove cli glue      <span class="co"># remove package(s) from a library</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Neither command starts R. <code>rig pkg remove</code> refuses to remove a base package (<code>base</code>, <code>stats</code>, <code>utils</code>, …) unless <code>--force</code> is given, since R does not work without them. On the other hand it does not check whether another installed package still needs the one being removed.</p>
 </section>
+<section id="vulnerabilities-and-blocked-packages" class="level2">
+<h2 class="anchored" data-anchor-id="vulnerabilities-and-blocked-packages">Vulnerabilities and blocked packages</h2>
+<p>Repositories with extended metadata (the default in rig) report the known vulnerabilities of each package version and can also block package versions. rig uses this information to avoid blocked versions and warn about vulnerabilities.</p>
+<ul>
+<li><code>rig pkg install</code> and <code>rig proj lock</code> never pick a blocked version, and they tell you if a newer version is blocked.</li>
+<li>They warn if they pick a version with known vulnerabilities.</li>
+<li>If a download is refused because the package is blocked, the error says so.</li>
+</ul>
+<p><code>rig audit</code> checks the packages you already have:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> audit                  <span class="co"># in a project: rproj.lock and the project library</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> audit <span class="at">--fix</span> <span class="at">--dry-run</span>  <span class="co"># show the upgrades that would fix the problems</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> audit <span class="at">--fix</span>            <span class="co"># upgrade to the nearest versions without problems</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> pkg audit              <span class="co"># the default library</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>It exits with status 1 if it finds vulnerable or blocked packages, so you can run it in CI. See the <a href="./reference/audit.html"><code>rig audit</code> reference</a>.</p>
+</section>
 <section id="choosing-a-library" class="level2">
 <h2 class="anchored" data-anchor-id="choosing-a-library">Choosing a library</h2>
 <p>By default <code>rig pkg install</code>, <code>rig pkg list</code> and <code>rig pkg remove</code> all operate on the default library of the default R version. Use <code>--library</code> (<code>-l</code>) to target another library by name or path, and <code>--r-version</code> (<code>-r</code>) to target a library of another R version:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> pkg install <span class="at">--library</span> myproject cli</span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> pkg install <span class="at">--library</span> /usr/lib/R/site-library cli</span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> pkg list <span class="at">--r-version</span> 4.4.1</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> pkg install <span class="at">--library</span> myproject cli</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> pkg install <span class="at">--library</span> /usr/lib/R/site-library cli</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> pkg list <span class="at">--r-version</span> 4.4.1</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>See <a href="./reference/library.html"><code>rig library</code></a> for how libraries are named and how the default one is chosen. In <a href="./admin-vs-user-mode.html">admin mode</a>, the site and system libraries belong to the administrator, so installing into or removing from them needs <code>sudo</code> (an administrator account on Windows), your own user libraries never do.</p>
 </section>
 <section id="see-also" class="level2">

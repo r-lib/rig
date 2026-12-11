@@ -84,9 +84,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-1336a064464b73d601a01e1b33559432.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="../site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -457,6 +457,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../reference/audit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">rig audit</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../reference/auth.html" class="sidebar-item-text sidebar-link active">
  <span class="menu-text">rig auth</span></a>
   </div>
@@ -642,7 +648,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <ol type="1">
 <li>A password in the URL. This is only allowed for URLs given on the command line, with <code>--with-repos</code>, and rig does not store it.</li>
 <li>The <code>RIG_REPO_&lt;NAME&gt;_USERNAME</code> and <code>RIG_REPO_&lt;NAME&gt;_PASSWORD</code> environment variables, for the repository called <code>&lt;NAME&gt;</code>: the name you gave to <a href="../reference/repos.html#rig-repos-add"><code>rig repos add</code></a>, in <code>--with-repos &lt;name&gt;=&lt;url&gt;</code>, or in <code>[[repository]]</code> in <code>rproj.toml</code>. <a href="#rig-auth-status"><code>rig auth status</code></a> shows it in the <code>name</code> column. <code>&lt;NAME&gt;</code> is in upper case, with every character that is not a letter or a digit replaced by <code>_</code>.</li>
-<li>A PPM single sign-on (SSO) token from <a href="#rig-auth-login"><code>rig auth login</code></a>, or from pak.</li>
+<li>A PPM token: from the <code>PACKAGEMANAGER_TOKEN</code> environment variable (for <code>PACKAGEMANAGER_ADDRESS</code>), a single sign-on (SSO) token from <a href="#rig-auth-login"><code>rig auth login</code></a> or from pak, or an identity token. rig sends PPM tokens to the PPM API as bearer tokens.</li>
 <li>A netrc file.</li>
 <li>The system credential store (macOS Keychain, Windows Credential Manager, Secret Service on Linux), only for URLs that include a username. Passwords saved with <a href="#rig-auth-login"><code>rig auth login --username</code></a> go here.</li>
 </ol>
@@ -803,12 +809,13 @@ username, for the system credential store
 <p>The <code>source</code> column tells where the credentials come from:</p>
 <ul>
 <li><code>url</code>: a password in the URL.</li>
-<li><code>env:RIG_REPO_&lt;NAME&gt;_PASSWORD</code>: an environment variable.</li>
+<li><code>env:RIG_REPO_&lt;NAME&gt;_PASSWORD</code>, <code>env:PACKAGEMANAGER_TOKEN</code>: an environment variable.</li>
 <li><code>ppm-sso:&lt;file&gt;</code>: a PPM SSO token.</li>
 <li><code>netrc:&lt;file&gt;</code>: a netrc file.</li>
 <li><code>keyring:&lt;backend&gt;:&lt;key&gt;</code>: the system credential store.</li>
 </ul>
 <p>If rig found no credentials, this column says why, if it knows.</p>
+<p>If <code>PACKAGEMANAGER_ADDRESS</code> is set, rig then shows that Package Manager instance, and the token in <code>PACKAGEMANAGER_TOKEN</code>, if any, with its expiry time. rig uses this token for every repository of the instance.</p>
 <p>rig then lists the PPM SSO tokens, with their expiry times. With <code>--connect</code>, rig also asks each PPM instance whether it accepts the token.</p>
 <p>This command never prints passwords or tokens.</p>
 <section id="usage-2" class="level3">

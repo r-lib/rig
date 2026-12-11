@@ -49,9 +49,9 @@ ul.task-list li input[type="checkbox"] {
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-1336a064464b73d601a01e1b33559432.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="../site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -422,6 +422,12 @@ ul.task-list li input[type="checkbox"] {
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../reference/audit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">rig audit</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../reference/auth.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">rig auth</span></a>
   </div>
@@ -553,22 +559,28 @@ ul.task-list li input[type="checkbox"] {
   <li><a href="#usage" id="toc-usage" class="nav-link" data-scroll-target="#usage">Usage</a></li>
   <li><a href="#options" id="toc-options" class="nav-link" data-scroll-target="#options">Options</a></li>
   </ul></li>
-  <li><a href="#rig-config-get" id="toc-rig-config-get" class="nav-link" data-scroll-target="#rig-config-get"><code>rig config get</code></a>
+  <li><a href="#rig-config-delete" id="toc-rig-config-delete" class="nav-link" data-scroll-target="#rig-config-delete"><code>rig config delete</code></a>
   <ul class="collapse">
   <li><a href="#usage-1" id="toc-usage-1" class="nav-link" data-scroll-target="#usage-1">Usage</a></li>
   <li><a href="#arguments" id="toc-arguments" class="nav-link" data-scroll-target="#arguments">Arguments</a></li>
   <li><a href="#options-1" id="toc-options-1" class="nav-link" data-scroll-target="#options-1">Options</a></li>
   </ul></li>
-  <li><a href="#rig-config-list" id="toc-rig-config-list" class="nav-link" data-scroll-target="#rig-config-list"><code>rig config list</code></a>
+  <li><a href="#rig-config-get" id="toc-rig-config-get" class="nav-link" data-scroll-target="#rig-config-get"><code>rig config get</code></a>
   <ul class="collapse">
   <li><a href="#usage-2" id="toc-usage-2" class="nav-link" data-scroll-target="#usage-2">Usage</a></li>
+  <li><a href="#arguments-1" id="toc-arguments-1" class="nav-link" data-scroll-target="#arguments-1">Arguments</a></li>
   <li><a href="#options-2" id="toc-options-2" class="nav-link" data-scroll-target="#options-2">Options</a></li>
+  </ul></li>
+  <li><a href="#rig-config-list" id="toc-rig-config-list" class="nav-link" data-scroll-target="#rig-config-list"><code>rig config list</code></a>
+  <ul class="collapse">
+  <li><a href="#usage-3" id="toc-usage-3" class="nav-link" data-scroll-target="#usage-3">Usage</a></li>
+  <li><a href="#options-3" id="toc-options-3" class="nav-link" data-scroll-target="#options-3">Options</a></li>
   </ul></li>
   <li><a href="#rig-config-set" id="toc-rig-config-set" class="nav-link" data-scroll-target="#rig-config-set"><code>rig config set</code></a>
   <ul class="collapse">
-  <li><a href="#usage-3" id="toc-usage-3" class="nav-link" data-scroll-target="#usage-3">Usage</a></li>
-  <li><a href="#arguments-1" id="toc-arguments-1" class="nav-link" data-scroll-target="#arguments-1">Arguments</a></li>
-  <li><a href="#options-3" id="toc-options-3" class="nav-link" data-scroll-target="#options-3">Options</a></li>
+  <li><a href="#usage-4" id="toc-usage-4" class="nav-link" data-scroll-target="#usage-4">Usage</a></li>
+  <li><a href="#arguments-2" id="toc-arguments-2" class="nav-link" data-scroll-target="#arguments-2">Arguments</a></li>
+  <li><a href="#options-4" id="toc-options-4" class="nav-link" data-scroll-target="#options-4">Options</a></li>
   </ul></li>
   </ul>
 </nav>
@@ -609,7 +621,7 @@ ul.task-list li input[type="checkbox"] {
 <li><p><code>rtools-install-dir</code> (<code>RIG_RTOOLS_INSTALL_DIR</code>): Windows only, the directory that holds the Rtools installations. Defaults to <code>C:\</code> in admin mode (so Rtools 4.5 goes into <code>C:\rtools45</code>) and to <code>%APPDATA%\rig\data\rtools</code> in user mode.</p></li>
 <li><p><code>download-dir</code> (<code>RIG_DOWNLOAD_DIR</code>): the directory rig downloads the R (and on Windows the Rtools) installers into, before installing them. Defaults to <code>rig-&lt;uid&gt;</code> in the system temporary directory, e.g.&nbsp;<code>/tmp/rig-1000</code>, and to <code>rig</code> under <code>%TEMP%</code> on Windows. The user id is part of the default name on purpose: in <a href="../admin-vs-user-mode.html">admin mode</a> rig downloads as <code>root</code>, in user mode as you, and a directory shared between them would only be writable by whoever created it first. For the same reason rig refuses to use the default directory if it is a symbolic link, or if it is owned by another user, or if other users can write into it. A directory you configure here is created but not checked.</p></li>
 <li><p><code>no-cache</code> (<code>RIG_NO_CACHE</code>): set it to <code>true</code> to stop rig from using its cache, the same as passing <code>--no-cache</code>. rig then neither reads nor writes cached files: it downloads the repository metadata, the binary package indices and the package files again, compiles a source package instead of unpacking a build it made earlier, and downloads an R or Rtools installer again instead of reusing the one in the download directory. What it downloads and builds goes into a temporary directory that is removed when rig exits, so the cached files are left exactly as they were. Log files are the exception, see <code>cache-dir</code>. Defaults to <code>false</code>. This is meant for debugging and for the occasional run that must not trust anything cached; it makes rig considerably slower, so it is a poor thing to turn on permanently.</p></li>
-<li><p><code>cache-dir</code> (<code>RIG_CACHE_DIR</code>, <code>--cache-dir</code>): the directory rig keeps its cache in: the downloaded repository metadata and package files, packages rig built from source, git mirrors and the environments of scripts. Defaults to the platform’s per-user cache location, e.g.&nbsp;<code>~/.cache/rig</code> on Linux (or <code>$XDG_CACHE_HOME/rig</code>), <code>~/Library/Caches/com.gaborcsardi.rig</code> on macOS and <code>%LOCALAPPDATA%\gaborcsardi\rig\cache</code> on Windows. On Linux and Windows the rig log files are also written into a <code>logs</code> directory inside it, even if <code>no-cache</code> / <code>--no-cache</code> is in effect.</p></li>
+<li><p><code>cache-dir</code> (<code>RIG_CACHE_DIR</code>, <code>--cache-dir</code>): the directory rig keeps its cache in: the downloaded repository metadata and package files, packages rig built from source, git mirrors and the environments of scripts. Defaults to the platform’s per-user cache location, e.g.&nbsp;<code>~/.cache/rig</code> on Linux (or <code>$XDG_CACHE_HOME/rig</code>), <code>~/Library/Caches/com.gaborcsardi.rig</code> on macOS and <code>%LOCALAPPDATA%\gaborcsardi\rig\cache</code> on Windows. On Linux and Windows the rig log files are also written into a <code>logs</code> directory inside it, even if <code>no-cache</code> / <code>--no-cache</code> is in effect. The log file gets the debug messages of every run. To see them on the screen, use <code>-v</code>, or set the <code>RIG_LOG</code> environment variable to a filter, e.g.&nbsp;<code>RIG_LOG=rig=debug</code>.</p></li>
 <li><p><code>concurrent-downloads</code> (<code>RIG_CONCURRENT_DOWNLOADS</code>): the maximum number of downloads rig performs at the same time, e.g.&nbsp;when downloading package files for a project. Defaults to <code>50</code>.</p></li>
 <li><p><code>concurrent-installs</code> (<code>RIG_CONCURRENT_INSTALLS</code>): the maximum number of packages <a href="../reference/proj.html#rig-proj-sync"><code>rig proj sync</code></a> installs at the same time, unless overridden with its own <code>--max-concurrent</code> flag. Defaults to the number of CPU cores.</p></li>
 <li><p><code>prefer-binary</code> (<code>RIG_PREFER_BINARY</code>): the default for <code>--prefer-binary</code> in <a href="../reference/pkg.html#rig-pkg-install"><code>rig pkg install</code></a> and the <a href="../reference/proj.html"><code>rig proj</code></a> commands: <code>true</code> looks back through the three newest versions of a package for one with a binary build, a number gives how many versions to look back through, and <code>false</code> or <code>0</code> turns it off. The command line flag and <code>prefer-binary</code> in a project’s <code>rproj.toml</code> take precedence. Defaults to <code>false</code>.</p></li>
@@ -625,10 +637,13 @@ ul.task-list li input[type="checkbox"] {
 <li><p><code>sysreqs-sudo</code> (<code>RIG_SYSREQS_SUDO</code>): how rig installs OS packages when it does not run as <code>root</code>. <code>auto</code>, the default, uses <code>sudo</code> if it works without a password, and otherwise prints the commands for you to run; <code>true</code> always uses <code>sudo</code>, even if it asks for a password; <code>false</code> never uses it.</p></li>
 <li><p><code>sysreqs-update</code> (<code>RIG_SYSREQS_UPDATE</code>): whether to update the package index (<code>apt-get update</code>, <code>zypper refresh</code>, <code>apk update</code>) before installing OS packages. Defaults to <code>true</code>.</p></li>
 <li><p><code>sysreqs-rules-url</code> (<code>RIG_SYSREQS_RULES_URL</code>): where rig downloads the <a href="https://github.com/r-hub/r-system-requirements">system requirements rules</a> from, a gzipped tarball of the repository. rig downloads them at most once a day, and uses the copy built into rig if it cannot download them.</p></li>
+<li><p><code>vulns</code> (<code>RIG_VULNS</code>): whether rig looks up the known vulnerabilities of packages from the vulnerabilities API of Posit Package Manager, for the warnings of <a href="../reference/proj.html#rig-proj-lock"><code>rig proj lock</code></a> and <a href="../reference/pkg.html#rig-pkg-install"><code>rig pkg install</code></a>, and for <a href="../reference/audit.html"><code>rig audit</code></a>. Defaults to <code>true</code>. Vulnerabilities in the extended metadata of a repository are reported either way.</p></li>
+<li><p><code>ppm-blocks</code> (<code>RIG_PPM_BLOCKS</code>): whether rig asks a Posit Package Manager instance of your own which package versions it blocks, so that <a href="../reference/proj.html#rig-proj-lock"><code>rig proj lock</code></a> and <a href="../reference/pkg.html#rig-pkg-install"><code>rig pkg install</code></a> do not pick them, and <a href="../reference/audit.html"><code>rig audit</code></a> reports them. Defaults to <code>true</code>. Blocked versions in the extended metadata of a repository are used either way.</p></li>
+<li><p><code>ppm-address</code> (<code>PACKAGEMANAGER_ADDRESS</code>): the base URL of a Posit Package Manager instance, e.g.&nbsp;<code>https://ppm.acme.com</code>. The <a href="../reference/ppm.html"><code>rig ppm</code></a> commands query it, and new R installations use its repositories instead of the public ones, see <a href="../reference/repos.html#rig-repos">“Your own Package Manager” in <code>rig repos --help</code></a>. Defaults to the public P3M, <code>https://p3m.dev</code>. Unlike the environment variable, the configuration entry also works when rig runs through <code>sudo</code>, or from the macOS menu bar app.</p></li>
 <li><p><code>positron-setup</code>: <a href="../admin-vs-user-mode.html">user mode</a> only. Set it to <code>false</code> to stop rig from updating Positron’s settings: adding its R installation root to <code>positron.r.customRootFolders</code>, and pointing <code>positron.r.interpreters.default</code> at the <a href="../reference/default.html">default</a> R version. Any other value, and the default, keep the Positron setup on.</p></li>
 <li><p><code>userlibrary</code>: a JSON object that maps R versions to user library paths. rig maintains this entry itself, as a cache for the <code>rig library</code> commands; you don’t normally need to edit or set it.</p></li>
 </ul>
-<p><code>rig config list</code> lists the entries that are currently in the configuration file, which is typically fewer than the entries above, because rig only writes an entry once you set it.</p>
+<p><code>rig config list</code> lists the entries that are currently in the configuration file, which is typically fewer than the entries above, because rig only writes an entry once you set it. <code>rig config delete</code> removes an entry from the configuration file, so rig uses its built-in default for it again, unless the corresponding environment variable is set.</p>
 </section>
 <section id="subcommands" class="level2">
 <h2 class="anchored" data-anchor-id="subcommands">Subcommands</h2>
@@ -636,6 +651,10 @@ ul.task-list li input[type="checkbox"] {
 <dt><a href="#rig-config-config-file-path"><code>config-file-path</code></a></dt>
 <dd>
 Print the path to the rig config file
+</dd>
+<dt><a href="#rig-config-delete"><code>delete</code></a></dt>
+<dd>
+Delete a config entry (aliases: <code>rm</code>, <code>del</code>, <code>remove</code>)
 </dd>
 <dt><a href="#rig-config-get"><code>get</code></a></dt>
 <dd>
@@ -685,16 +704,60 @@ Run in user mode (overrides RIG_MODE and config)
 </dl>
 </section>
 </section>
+<section id="rig-config-delete" class="level2">
+<h2 class="anchored" data-anchor-id="rig-config-delete"><code>rig config delete</code></h2>
+<p>Aliases: <code>rig config rm</code>, <code>rig config del</code>, <code>rig config remove</code></p>
+<p>Delete an entry from the rig configuration file.</p>
+<p>E.g. <code>rig config delete mode</code> removes the <code>mode</code> entry, so rig uses its built-in default, unless the <code>RIG_MODE</code> environment variable is set, which takes precedence over the configuration file anyway. Deleting an entry that is not in the configuration file does nothing. See <code>rig config --help</code> for the known keys, and <code>rig config list</code> for the entries that are in the configuration file.</p>
+<section id="usage-1" class="level3">
+<h3 class="anchored" data-anchor-id="usage-1">Usage</h3>
+<pre class="text"><code>rig config delete [OPTIONS] &lt;key&gt;</code></pre>
+</section>
+<section id="arguments" class="level3">
+<h3 class="anchored" data-anchor-id="arguments">Arguments</h3>
+<dl>
+<dt><code>&lt;key&gt;</code></dt>
+<dd>
+config key to delete
+</dd>
+</dl>
+</section>
+<section id="options-1" class="level3">
+<h3 class="anchored" data-anchor-id="options-1">Options</h3>
+<dl>
+<dt><code>--admin</code></dt>
+<dd>
+Run in admin mode (overrides RIG_MODE and config)
+</dd>
+<dt><code>--cache-dir &lt;CACHE_DIR&gt;</code></dt>
+<dd>
+Path to the cache directory (overrides RIG_CACHE_DIR and config)
+</dd>
+<dt><code>-h, --help</code></dt>
+<dd>
+Print help (see a summary with ‘-h’)
+</dd>
+<dt><code>--no-cache</code></dt>
+<dd>
+Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--user</code></dt>
+<dd>
+Run in user mode (overrides RIG_MODE and config)
+</dd>
+</dl>
+</section>
+</section>
 <section id="rig-config-get" class="level2">
 <h2 class="anchored" data-anchor-id="rig-config-get"><code>rig config get</code></h2>
 <p>Print the value of a rig configuration entry.</p>
 <p>Configuration keys are listed by <code>rig config list</code>.</p>
-<section id="usage-1" class="level3">
-<h3 class="anchored" data-anchor-id="usage-1">Usage</h3>
+<section id="usage-2" class="level3">
+<h3 class="anchored" data-anchor-id="usage-2">Usage</h3>
 <pre class="text"><code>rig config get [OPTIONS] &lt;key&gt;</code></pre>
 </section>
-<section id="arguments" class="level3">
-<h3 class="anchored" data-anchor-id="arguments">Arguments</h3>
+<section id="arguments-1" class="level3">
+<h3 class="anchored" data-anchor-id="arguments-1">Arguments</h3>
 <dl>
 <dt><code>&lt;key&gt;</code></dt>
 <dd>
@@ -702,8 +765,8 @@ config key to get
 </dd>
 </dl>
 </section>
-<section id="options-1" class="level3">
-<h3 class="anchored" data-anchor-id="options-1">Options</h3>
+<section id="options-2" class="level3">
+<h3 class="anchored" data-anchor-id="options-2">Options</h3>
 <dl>
 <dt><code>--admin</code></dt>
 <dd>
@@ -736,12 +799,12 @@ Run in user mode (overrides RIG_MODE and config)
 <h2 class="anchored" data-anchor-id="rig-config-list"><code>rig config list</code></h2>
 <p>List the names of all rig configuration entries.</p>
 <p>Use <code>rig config get &lt;key&gt;</code> to see the value of an entry, and <code>rig config set &lt;key&gt;=&lt;value&gt;</code> to change it.</p>
-<section id="usage-2" class="level3">
-<h3 class="anchored" data-anchor-id="usage-2">Usage</h3>
+<section id="usage-3" class="level3">
+<h3 class="anchored" data-anchor-id="usage-3">Usage</h3>
 <pre class="text"><code>rig config list [OPTIONS]</code></pre>
 </section>
-<section id="options-2" class="level3">
-<h3 class="anchored" data-anchor-id="options-2">Options</h3>
+<section id="options-3" class="level3">
+<h3 class="anchored" data-anchor-id="options-3">Options</h3>
 <dl>
 <dt><code>--admin</code></dt>
 <dd>
@@ -774,12 +837,12 @@ Run in user mode (overrides RIG_MODE and config)
 <h2 class="anchored" data-anchor-id="rig-config-set"><code>rig config set</code></h2>
 <p>Set a rig configuration entry.</p>
 <p>The argument is a <code>key=value</code> pair, e.g.&nbsp;<code>rig config set mode=user</code>. The configuration file is created if it does not exist yet. See <code>rig config --help</code> for the known keys, and <code>rig config list</code> for the entries that are already in the configuration file.</p>
-<section id="usage-3" class="level3">
-<h3 class="anchored" data-anchor-id="usage-3">Usage</h3>
+<section id="usage-4" class="level3">
+<h3 class="anchored" data-anchor-id="usage-4">Usage</h3>
 <pre class="text"><code>rig config set [OPTIONS] &lt;keyvalue&gt;</code></pre>
 </section>
-<section id="arguments-1" class="level3">
-<h3 class="anchored" data-anchor-id="arguments-1">Arguments</h3>
+<section id="arguments-2" class="level3">
+<h3 class="anchored" data-anchor-id="arguments-2">Arguments</h3>
 <dl>
 <dt><code>&lt;keyvalue&gt;</code></dt>
 <dd>
@@ -787,8 +850,8 @@ key=value pair to set
 </dd>
 </dl>
 </section>
-<section id="options-3" class="level3">
-<h3 class="anchored" data-anchor-id="options-3">Options</h3>
+<section id="options-4" class="level3">
+<h3 class="anchored" data-anchor-id="options-4">Options</h3>
 <dl>
 <dt><code>--admin</code></dt>
 <dd>

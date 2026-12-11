@@ -84,9 +84,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-1336a064464b73d601a01e1b33559432.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="../site_libs/bootstrap/bootstrap-094d8c3099d5cf78c7ee4f9c264970d0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -457,6 +457,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../reference/audit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">rig audit</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../reference/auth.html" class="sidebar-item-text sidebar-link">
  <span class="menu-text">rig auth</span></a>
   </div>
@@ -582,45 +588,78 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
    
   <ul>
   <li><a href="#ppm-server" id="toc-ppm-server" class="nav-link active" data-scroll-target="#ppm-server">PPM server</a></li>
+  <li><a href="#authentication" id="toc-authentication" class="nav-link" data-scroll-target="#authentication">Authentication</a></li>
   <li><a href="#subcommands" id="toc-subcommands" class="nav-link" data-scroll-target="#subcommands">Subcommands</a></li>
-  <li><a href="#rig-ppm-build-log" id="toc-rig-ppm-build-log" class="nav-link" data-scroll-target="#rig-ppm-build-log"><code>rig ppm build-log</code></a>
+  <li><a href="#rig-ppm-pkg" id="toc-rig-ppm-pkg" class="nav-link" data-scroll-target="#rig-ppm-pkg"><code>rig ppm pkg</code></a>
   <ul class="collapse">
-  <li><a href="#usage" id="toc-usage" class="nav-link" data-scroll-target="#usage">Usage</a></li>
-  <li><a href="#arguments" id="toc-arguments" class="nav-link" data-scroll-target="#arguments">Arguments</a></li>
-  <li><a href="#options" id="toc-options" class="nav-link" data-scroll-target="#options">Options</a></li>
-  <li><a href="#examples" id="toc-examples" class="nav-link" data-scroll-target="#examples">Examples</a></li>
-  </ul></li>
-  <li><a href="#rig-ppm-builds" id="toc-rig-ppm-builds" class="nav-link" data-scroll-target="#rig-ppm-builds"><code>rig ppm builds</code></a>
-  <ul class="collapse">
-  <li><a href="#the-columns" id="toc-the-columns" class="nav-link" data-scroll-target="#the-columns">The columns</a></li>
-  <li><a href="#usage-1" id="toc-usage-1" class="nav-link" data-scroll-target="#usage-1">Usage</a></li>
-  <li><a href="#arguments-1" id="toc-arguments-1" class="nav-link" data-scroll-target="#arguments-1">Arguments</a></li>
-  <li><a href="#options-1" id="toc-options-1" class="nav-link" data-scroll-target="#options-1">Options</a></li>
-  <li><a href="#examples-1" id="toc-examples-1" class="nav-link" data-scroll-target="#examples-1">Examples</a></li>
+  <li><a href="#subcommands-1" id="toc-subcommands-1" class="nav-link" data-scroll-target="#subcommands-1">Subcommands</a></li>
+  <li><a href="#rig-ppm-pkg-build-log" id="toc-rig-ppm-pkg-build-log" class="nav-link" data-scroll-target="#rig-ppm-pkg-build-log"><code>rig ppm pkg build-log</code></a></li>
+  <li><a href="#rig-ppm-pkg-builds" id="toc-rig-ppm-pkg-builds" class="nav-link" data-scroll-target="#rig-ppm-pkg-builds"><code>rig ppm pkg builds</code></a></li>
+  <li><a href="#rig-ppm-pkg-downloads" id="toc-rig-ppm-pkg-downloads" class="nav-link" data-scroll-target="#rig-ppm-pkg-downloads"><code>rig ppm pkg downloads</code></a></li>
+  <li><a href="#rig-ppm-pkg-history" id="toc-rig-ppm-pkg-history" class="nav-link" data-scroll-target="#rig-ppm-pkg-history"><code>rig ppm pkg history</code></a></li>
+  <li><a href="#rig-ppm-pkg-info" id="toc-rig-ppm-pkg-info" class="nav-link" data-scroll-target="#rig-ppm-pkg-info"><code>rig ppm pkg info</code></a></li>
+  <li><a href="#rig-ppm-pkg-list" id="toc-rig-ppm-pkg-list" class="nav-link" data-scroll-target="#rig-ppm-pkg-list"><code>rig ppm pkg list</code></a></li>
+  <li><a href="#rig-ppm-pkg-publish" id="toc-rig-ppm-pkg-publish" class="nav-link" data-scroll-target="#rig-ppm-pkg-publish"><code>rig ppm pkg publish</code></a></li>
+  <li><a href="#rig-ppm-pkg-vulns" id="toc-rig-ppm-pkg-vulns" class="nav-link" data-scroll-target="#rig-ppm-pkg-vulns"><code>rig ppm pkg vulns</code></a></li>
   </ul></li>
   <li><a href="#rig-ppm-platforms" id="toc-rig-ppm-platforms" class="nav-link" data-scroll-target="#rig-ppm-platforms"><code>rig ppm platforms</code></a>
   <ul class="collapse">
   <li><a href="#the-columns-1" id="toc-the-columns-1" class="nav-link" data-scroll-target="#the-columns-1">The columns</a></li>
-  <li><a href="#usage-2" id="toc-usage-2" class="nav-link" data-scroll-target="#usage-2">Usage</a></li>
-  <li><a href="#options-2" id="toc-options-2" class="nav-link" data-scroll-target="#options-2">Options</a></li>
+  <li><a href="#usage-8" id="toc-usage-8" class="nav-link" data-scroll-target="#usage-8">Usage</a></li>
+  <li><a href="#options-8" id="toc-options-8" class="nav-link" data-scroll-target="#options-8">Options</a></li>
   </ul></li>
   <li><a href="#rig-ppm-r-versions" id="toc-rig-ppm-r-versions" class="nav-link" data-scroll-target="#rig-ppm-r-versions"><code>rig ppm r-versions</code></a>
   <ul class="collapse">
-  <li><a href="#usage-3" id="toc-usage-3" class="nav-link" data-scroll-target="#usage-3">Usage</a></li>
-  <li><a href="#options-3" id="toc-options-3" class="nav-link" data-scroll-target="#options-3">Options</a></li>
+  <li><a href="#usage-9" id="toc-usage-9" class="nav-link" data-scroll-target="#usage-9">Usage</a></li>
+  <li><a href="#options-9" id="toc-options-9" class="nav-link" data-scroll-target="#options-9">Options</a></li>
+  </ul></li>
+  <li><a href="#rig-ppm-repos" id="toc-rig-ppm-repos" class="nav-link" data-scroll-target="#rig-ppm-repos"><code>rig ppm repos</code></a>
+  <ul class="collapse">
+  <li><a href="#usage-10" id="toc-usage-10" class="nav-link" data-scroll-target="#usage-10">Usage</a></li>
+  <li><a href="#options-10" id="toc-options-10" class="nav-link" data-scroll-target="#options-10">Options</a></li>
+  <li><a href="#examples-8" id="toc-examples-8" class="nav-link" data-scroll-target="#examples-8">Examples</a></li>
+  </ul></li>
+  <li><a href="#rig-ppm-snapshots" id="toc-rig-ppm-snapshots" class="nav-link" data-scroll-target="#rig-ppm-snapshots"><code>rig ppm snapshots</code></a>
+  <ul class="collapse">
+  <li><a href="#usage-11" id="toc-usage-11" class="nav-link" data-scroll-target="#usage-11">Usage</a></li>
+  <li><a href="#arguments-7" id="toc-arguments-7" class="nav-link" data-scroll-target="#arguments-7">Arguments</a></li>
+  <li><a href="#options-11" id="toc-options-11" class="nav-link" data-scroll-target="#options-11">Options</a></li>
+  <li><a href="#examples-9" id="toc-examples-9" class="nav-link" data-scroll-target="#examples-9">Examples</a></li>
+  </ul></li>
+  <li><a href="#rig-ppm-sources" id="toc-rig-ppm-sources" class="nav-link" data-scroll-target="#rig-ppm-sources"><code>rig ppm sources</code></a>
+  <ul class="collapse">
+  <li><a href="#usage-12" id="toc-usage-12" class="nav-link" data-scroll-target="#usage-12">Usage</a></li>
+  <li><a href="#arguments-8" id="toc-arguments-8" class="nav-link" data-scroll-target="#arguments-8">Arguments</a></li>
+  <li><a href="#options-12" id="toc-options-12" class="nav-link" data-scroll-target="#options-12">Options</a></li>
+  <li><a href="#examples-10" id="toc-examples-10" class="nav-link" data-scroll-target="#examples-10">Examples</a></li>
   </ul></li>
   <li><a href="#rig-ppm-status" id="toc-rig-ppm-status" class="nav-link" data-scroll-target="#rig-ppm-status"><code>rig ppm status</code></a>
   <ul class="collapse">
   <li><a href="#the-report" id="toc-the-report" class="nav-link" data-scroll-target="#the-report">The report</a></li>
   <li><a href="#which-server" id="toc-which-server" class="nav-link" data-scroll-target="#which-server">Which server</a></li>
-  <li><a href="#usage-4" id="toc-usage-4" class="nav-link" data-scroll-target="#usage-4">Usage</a></li>
-  <li><a href="#options-4" id="toc-options-4" class="nav-link" data-scroll-target="#options-4">Options</a></li>
-  <li><a href="#examples-2" id="toc-examples-2" class="nav-link" data-scroll-target="#examples-2">Examples</a></li>
+  <li><a href="#usage-13" id="toc-usage-13" class="nav-link" data-scroll-target="#usage-13">Usage</a></li>
+  <li><a href="#options-13" id="toc-options-13" class="nav-link" data-scroll-target="#options-13">Options</a></li>
+  <li><a href="#examples-11" id="toc-examples-11" class="nav-link" data-scroll-target="#examples-11">Examples</a></li>
+  </ul></li>
+  <li><a href="#rig-ppm-transactions" id="toc-rig-ppm-transactions" class="nav-link" data-scroll-target="#rig-ppm-transactions"><code>rig ppm transactions</code></a>
+  <ul class="collapse">
+  <li><a href="#usage-14" id="toc-usage-14" class="nav-link" data-scroll-target="#usage-14">Usage</a></li>
+  <li><a href="#arguments-9" id="toc-arguments-9" class="nav-link" data-scroll-target="#arguments-9">Arguments</a></li>
+  <li><a href="#options-14" id="toc-options-14" class="nav-link" data-scroll-target="#options-14">Options</a></li>
+  <li><a href="#examples-12" id="toc-examples-12" class="nav-link" data-scroll-target="#examples-12">Examples</a></li>
   </ul></li>
   <li><a href="#rig-ppm-url" id="toc-rig-ppm-url" class="nav-link" data-scroll-target="#rig-ppm-url"><code>rig ppm url</code></a>
   <ul class="collapse">
-  <li><a href="#usage-5" id="toc-usage-5" class="nav-link" data-scroll-target="#usage-5">Usage</a></li>
-  <li><a href="#options-5" id="toc-options-5" class="nav-link" data-scroll-target="#options-5">Options</a></li>
+  <li><a href="#repository-urls" id="toc-repository-urls" class="nav-link" data-scroll-target="#repository-urls">Repository URLs</a></li>
+  <li><a href="#usage-15" id="toc-usage-15" class="nav-link" data-scroll-target="#usage-15">Usage</a></li>
+  <li><a href="#options-15" id="toc-options-15" class="nav-link" data-scroll-target="#options-15">Options</a></li>
+  <li><a href="#examples-13" id="toc-examples-13" class="nav-link" data-scroll-target="#examples-13">Examples</a></li>
+  </ul></li>
+  <li><a href="#rig-ppm-whoami" id="toc-rig-ppm-whoami" class="nav-link" data-scroll-target="#rig-ppm-whoami"><code>rig ppm whoami</code></a>
+  <ul class="collapse">
+  <li><a href="#usage-16" id="toc-usage-16" class="nav-link" data-scroll-target="#usage-16">Usage</a></li>
+  <li><a href="#options-16" id="toc-options-16" class="nav-link" data-scroll-target="#options-16">Options</a></li>
+  <li><a href="#examples-14" id="toc-examples-14" class="nav-link" data-scroll-target="#examples-14">Examples</a></li>
   </ul></li>
   </ul>
 </nav>
@@ -649,23 +688,28 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 
 <!-- Generated by website/gen-cli-reference.sh. Do not edit by hand. -->
-<p>Posit Package Manager information.</p>
+<p>Query a Posit Package Manager instance: its status, the platforms and R versions it builds for, its repositories, snapshots and sources. <a href="#rig-ppm-pkg"><code>rig ppm pkg</code></a> has the commands about packages: listing, searching, versions, builds, vulnerabilities and download counts, and publishing a package.</p>
 <section id="ppm-server" class="level2">
 <h2 class="anchored" data-anchor-id="ppm-server">PPM server</h2>
-<p>By default rig reports on the public PPM instance at <code>https://packagemanager.posit.co</code>. Set the <code>PACKAGEMANAGER_ADDRESS</code> environment variable to the base URL of your own PPM instance to report on that instead. <code>rig ppm url</code> prints whichever one is in effect.</p>
-<p>If your PPM instance needs authentication, log in with <a href="../reference/auth.html#rig-auth-login"><code>rig auth login</code></a>, see the <a href="../auth.html">authentication guide</a>.</p>
-<p>For now <code>rig ppm builds</code> ignores this environment variable and reads a package build index derived from the public instance.</p>
+<p>By default rig reports on the public PPM instance at <code>https://p3m.dev</code> (also known as <code>https://packagemanager.posit.co</code>). Set the <code>PACKAGEMANAGER_ADDRESS</code> environment variable, or the <code>ppm-address</code> configuration entry, to the base URL of your own PPM instance to report on that instead. This also makes new R installations use the repositories of that instance, see <a href="../reference/repos.html#rig-repos">“Your own Package Manager” in <code>rig repos --help</code></a>. <code>rig ppm url</code> prints whichever one is in effect.</p>
+</section>
+<section id="authentication" class="level2">
+<h2 class="anchored" data-anchor-id="authentication">Authentication</h2>
+<p>Most commands work without a token. Some need one on every instance: listing all sources and publishing. Private instances may need one for everything. rig sends a Package Manager token to the API from these, in this order:</p>
+<ol type="1">
+<li>The <code>PACKAGEMANAGER_TOKEN</code> environment variable, for <code>PACKAGEMANAGER_ADDRESS</code>.</li>
+<li>A single sign-on token from <a href="../reference/auth.html#rig-auth-login"><code>rig auth login</code></a>, or from pak.</li>
+<li>An identity token in the file <code>PACKAGEMANAGER_IDENTITY_TOKEN_FILE</code>, for <code>PACKAGEMANAGER_ADDRESS</code>, e.g.&nbsp;on CI.</li>
+</ol>
+<p><a href="#rig-ppm-whoami"><code>rig ppm whoami</code></a> shows which token rig uses. See the <a href="../auth.html">authentication guide</a> for details.</p>
+<p>For now <code>rig ppm pkg builds</code> ignores <code>PACKAGEMANAGER_ADDRESS</code> and reads a package build index derived from the public instance.</p>
 </section>
 <section id="subcommands" class="level2">
 <h2 class="anchored" data-anchor-id="subcommands">Subcommands</h2>
 <dl>
-<dt><a href="#rig-ppm-build-log"><code>build-log</code></a></dt>
+<dt><a href="#rig-ppm-pkg"><code>pkg</code></a></dt>
 <dd>
-Show the PPM build log for a package
-</dd>
-<dt><a href="#rig-ppm-builds"><code>builds</code></a></dt>
-<dd>
-List the published builds of a package
+Query and publish packages in Posit Package Manager
 </dd>
 <dt><a href="#rig-ppm-platforms"><code>platforms</code></a></dt>
 <dd>
@@ -675,28 +719,90 @@ List the platforms Posit Package Manager builds for
 <dd>
 List the R versions Posit Package Manager builds for
 </dd>
+<dt><a href="#rig-ppm-repos"><code>repos</code></a></dt>
+<dd>
+List the repositories of Package Manager
+</dd>
+<dt><a href="#rig-ppm-snapshots"><code>snapshots</code></a></dt>
+<dd>
+List the snapshots of a repository
+</dd>
+<dt><a href="#rig-ppm-sources"><code>sources</code></a></dt>
+<dd>
+List the sources of repositories
+</dd>
 <dt><a href="#rig-ppm-status"><code>status</code></a></dt>
 <dd>
 Show the Posit Package Manager status report
 </dd>
+<dt><a href="#rig-ppm-transactions"><code>transactions</code></a></dt>
+<dd>
+Show the sync log of the sources of a repository
+</dd>
 <dt><a href="#rig-ppm-url"><code>url</code></a></dt>
 <dd>
-Print the Posit Package Manager URL
+Print the Posit Package Manager URL, or a repository URL
+</dd>
+<dt><a href="#rig-ppm-whoami"><code>whoami</code></a></dt>
+<dd>
+Show your identity and token for Package Manager
 </dd>
 </dl>
 </section>
-<section id="rig-ppm-build-log" class="level2">
-<h2 class="anchored" data-anchor-id="rig-ppm-build-log"><code>rig ppm build-log</code></h2>
+<section id="rig-ppm-pkg" class="level2">
+<h2 class="anchored" data-anchor-id="rig-ppm-pkg"><code>rig ppm pkg</code></h2>
+<p>Commands about the packages of a Package Manager repository: list and search them, show one package and its version history, check which builds exist, show build logs, vulnerabilities and download counts, and publish a package.</p>
+<p><code>--repo</code> selects a repository, see <a href="#rig-ppm-repos"><code>rig ppm repos</code></a> for the repositories of the instance. Without it, <code>info</code> and <code>history</code> use the first repository that has the package, <code>list</code> and <code>vulns</code> use all R and Bioconductor repositories.</p>
+<p><code>publish</code> needs a token. A private instance may need one for every command, see <a href="#rig-ppm"><code>rig ppm</code></a>.</p>
+<section id="subcommands-1" class="level3">
+<h3 class="anchored" data-anchor-id="subcommands-1">Subcommands</h3>
+<dl>
+<dt><a href="#rig-ppm-pkg-build-log"><code>build-log</code></a></dt>
+<dd>
+Show the PPM build log for a package
+</dd>
+<dt><a href="#rig-ppm-pkg-builds"><code>builds</code></a></dt>
+<dd>
+List the published builds of a package
+</dd>
+<dt><a href="#rig-ppm-pkg-downloads"><code>downloads</code></a></dt>
+<dd>
+Show download counts of packages
+</dd>
+<dt><a href="#rig-ppm-pkg-history"><code>history</code></a></dt>
+<dd>
+Show the version history of a package
+</dd>
+<dt><a href="#rig-ppm-pkg-info"><code>info</code></a></dt>
+<dd>
+Show a package of a repository
+</dd>
+<dt><a href="#rig-ppm-pkg-list"><code>list</code></a></dt>
+<dd>
+List or search the packages of a repository
+</dd>
+<dt><a href="#rig-ppm-pkg-publish"><code>publish</code></a></dt>
+<dd>
+Publish a package to Package Manager
+</dd>
+<dt><a href="#rig-ppm-pkg-vulns"><code>vulns</code></a></dt>
+<dd>
+List known vulnerabilities of packages
+</dd>
+</dl>
+</section>
+<section id="rig-ppm-pkg-build-log" class="level3">
+<h3 class="anchored" data-anchor-id="rig-ppm-pkg-build-log"><code>rig ppm pkg build-log</code></h3>
 <p>Fetch Posit Package Manager’s build log for one CRAN package.</p>
-<p><code>--platform</code> and <code>--arch</code> name the build target to look up: <code>--platform</code> is a PPM target name such as <code>macos</code>, <code>windows</code>, or a Linux codename like <code>jammy</code> (run <a href="../reference/ppm.html#rig-ppm-platforms"><code>rig ppm platforms</code></a> or <a href="../reference/ppm.html#rig-ppm-builds"><code>rig ppm builds</code></a> to see the names PPM uses). <code>--platform</code> also takes a rig platform string, e.g. <code>x86_64-unknown-linux-gnu-ubuntu-22.04</code>, which names the arch, too (see <a href="../reference/system.html#rig-system-detect-platform"><code>rig system detect-platform</code></a>).</p>
+<p><code>--platform</code> and <code>--arch</code> name the build target to look up: <code>--platform</code> is a PPM target name such as <code>macos</code>, <code>windows</code>, or a Linux codename like <code>jammy</code> (run <a href="../reference/ppm.html#rig-ppm-platforms"><code>rig ppm platforms</code></a> or <a href="../reference/ppm.html#rig-ppm-pkg-builds"><code>rig ppm pkg builds</code></a> to see the names PPM uses). <code>--platform</code> also takes a rig platform string, e.g. <code>x86_64-unknown-linux-gnu-ubuntu-22.04</code>, which names the arch, too (see <a href="../reference/system.html#rig-system-detect-platform"><code>rig system detect-platform</code></a>).</p>
 <p><code>--r-version</code> defaults to rig’s default R version (<code>rig default</code>), trimmed to a minor version (<code>4.6.1</code> becomes <code>4.6</code>) since that is all PPM accepts; pass it explicitly to ask about a different one. <code>--version</code> restricts the log to one package version; without it PPM reports the log for the latest version it knows.</p>
 <p>Currently PPM has no way to ask for the log of a specific historical build. If package version has multiple builds, then the log of the last one is shown.</p>
-<section id="usage" class="level3">
-<h3 class="anchored" data-anchor-id="usage">Usage</h3>
-<pre class="text"><code>rig ppm build-log [OPTIONS] &lt;package&gt;</code></pre>
+<section id="usage" class="level4">
+<h4 class="anchored" data-anchor-id="usage">Usage</h4>
+<pre class="text"><code>rig ppm pkg build-log [OPTIONS] &lt;package&gt;</code></pre>
 </section>
-<section id="arguments" class="level3">
-<h3 class="anchored" data-anchor-id="arguments">Arguments</h3>
+<section id="arguments" class="level4">
+<h4 class="anchored" data-anchor-id="arguments">Arguments</h4>
 <dl>
 <dt><code>&lt;package&gt;</code></dt>
 <dd>
@@ -704,8 +810,8 @@ package whose build log to show
 </dd>
 </dl>
 </section>
-<section id="options" class="level3">
-<h3 class="anchored" data-anchor-id="options">Options</h3>
+<section id="options" class="level4">
+<h4 class="anchored" data-anchor-id="options">Options</h4>
 <dl>
 <dt><code>--admin</code></dt>
 <dd>
@@ -733,7 +839,7 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
 <dt><code>-p, --platform &lt;platform&gt;</code></dt>
 <dd>
-P3M build target, e.g.&nbsp;macos, windows, jammy (see <code>rig ppm builds</code>); default: the current platform
+P3M build target, e.g.&nbsp;macos, windows, jammy (see <code>rig ppm pkg builds</code>); default: the current platform
 </dd>
 <dt><code>-r, --r-version &lt;r-version&gt;</code></dt>
 <dd>
@@ -749,20 +855,20 @@ package version (default: latest)
 </dd>
 </dl>
 </section>
-<section id="examples" class="level3">
-<h3 class="anchored" data-anchor-id="examples">Examples</h3>
+<section id="examples" class="level4">
+<h4 class="anchored" data-anchor-id="examples">Examples</h4>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co"># The current platform, architecture and default R version</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm build-log pak</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg build-log pak</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># A specific target and package version</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm build-log dplyr <span class="at">--platform</span> noble <span class="at">--r-version</span> 4.6 <span class="at">--version</span> 1.2.1</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg build-log dplyr <span class="at">--platform</span> noble <span class="at">--r-version</span> 4.6 <span class="at">--version</span> 1.2.1</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 </section>
-<section id="rig-ppm-builds" class="level2">
-<h2 class="anchored" data-anchor-id="rig-ppm-builds"><code>rig ppm builds</code></h2>
+<section id="rig-ppm-pkg-builds" class="level3">
+<h3 class="anchored" data-anchor-id="rig-ppm-pkg-builds"><code>rig ppm pkg builds</code></h3>
 <p>List every source and binary artifact Posit Package Manager has published for one R package. Use <code>--version</code> to restrict the listing to a single package version.</p>
 <p>The date is extracted from Posit Public Package Manager and it is not affected by the <code>PACKAGEMANAGER_ADDRESS</code> environment variable.</p>
-<section id="the-columns" class="level3">
-<h3 class="anchored" data-anchor-id="the-columns">The columns</h3>
+<section id="the-columns" class="level4">
+<h4 class="anchored" data-anchor-id="the-columns">The columns</h4>
 <ul>
 <li><p><code>version</code>: the package version, as published.</p></li>
 <li><p><code>platform</code>: <code>source</code> for the CRAN source tarball, otherwise the build target: <code>macos</code>, <code>windows</code>, or a Linux target name such as <code>jammy</code>. <a href="../reference/ppm.html#rig-ppm-platforms"><code>rig ppm platforms</code></a> lists the target names.</p></li>
@@ -772,12 +878,12 @@ package version (default: latest)
 </ul>
 <p><code>--json</code> output adds a <code>sha256</code> for each row, and for each <code>linkingto</code> entry: it is the hash of the original CRAN source tarball, and not the hash what the URL serves.</p>
 </section>
-<section id="usage-1" class="level3">
-<h3 class="anchored" data-anchor-id="usage-1">Usage</h3>
-<pre class="text"><code>rig ppm builds [OPTIONS] &lt;package&gt;</code></pre>
+<section id="usage-1" class="level4">
+<h4 class="anchored" data-anchor-id="usage-1">Usage</h4>
+<pre class="text"><code>rig ppm pkg builds [OPTIONS] &lt;package&gt;</code></pre>
 </section>
-<section id="arguments-1" class="level3">
-<h3 class="anchored" data-anchor-id="arguments-1">Arguments</h3>
+<section id="arguments-1" class="level4">
+<h4 class="anchored" data-anchor-id="arguments-1">Arguments</h4>
 <dl>
 <dt><code>&lt;package&gt;</code></dt>
 <dd>
@@ -785,8 +891,8 @@ package to list the builds of
 </dd>
 </dl>
 </section>
-<section id="options-1" class="level3">
-<h3 class="anchored" data-anchor-id="options-1">Options</h3>
+<section id="options-1" class="level4">
+<h4 class="anchored" data-anchor-id="options-1">Options</h4>
 <dl>
 <dt><code>--admin</code></dt>
 <dd>
@@ -818,15 +924,413 @@ package version to list (default: all)
 </dd>
 </dl>
 </section>
-<section id="examples-1" class="level3">
-<h3 class="anchored" data-anchor-id="examples-1">Examples</h3>
+<section id="examples-1" class="level4">
+<h4 class="anchored" data-anchor-id="examples-1">Examples</h4>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Every build of a package, latest version last</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm builds cli</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg builds cli</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Just one version</span></span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm builds dplyr <span class="at">--version</span> 1.1.4</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg builds dplyr <span class="at">--version</span> 1.1.4</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co"># The builds for one R version and platform</span></span>
-<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm builds dplyr <span class="at">--json</span> <span class="kw">|</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg builds dplyr <span class="at">--json</span> <span class="kw">|</span></span>
 <span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>  <span class="ex">jq</span> <span class="st">'.[] | select(.r_version == "4.5" and .platform == "jammy")'</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+<section id="rig-ppm-pkg-downloads" class="level3">
+<h3 class="anchored" data-anchor-id="rig-ppm-pkg-downloads"><code>rig ppm pkg downloads</code></h3>
+<p>Show how many times packages were downloaded from the Package Manager instance in the last 30 days, or in the last <code>--days</code> days.</p>
+<p><code>--daily</code> shows the downloads per day instead. This needs one request per day and package.</p>
+<p>Only instances that collect usage statistics have download counts. The public Package Manager does not.</p>
+<section id="usage-2" class="level4">
+<h4 class="anchored" data-anchor-id="usage-2">Usage</h4>
+<pre class="text"><code>rig ppm pkg downloads [OPTIONS] &lt;package&gt;...</code></pre>
+</section>
+<section id="arguments-2" class="level4">
+<h4 class="anchored" data-anchor-id="arguments-2">Arguments</h4>
+<dl>
+<dt><code>&lt;package&gt;...</code></dt>
+<dd>
+packages to count the downloads of
+</dd>
+</dl>
+</section>
+<section id="options-2" class="level4">
+<h4 class="anchored" data-anchor-id="options-2">Options</h4>
+<dl>
+<dt><code>--admin</code></dt>
+<dd>
+Run in admin mode (overrides RIG_MODE and config)
+</dd>
+<dt><code>--cache-dir &lt;CACHE_DIR&gt;</code></dt>
+<dd>
+Path to the cache directory (overrides RIG_CACHE_DIR and config)
+</dd>
+<dt><code>--daily</code></dt>
+<dd>
+downloads per day, one request per day and package
+</dd>
+<dt><code>--days &lt;days&gt;</code></dt>
+<dd>
+number of days to count (default: 30)
+</dd>
+<dt><code>-h, --help</code></dt>
+<dd>
+Print help (see a summary with ‘-h’)
+</dd>
+<dt><code>--json</code></dt>
+<dd>
+JSON output
+</dd>
+<dt><code>--no-cache</code></dt>
+<dd>
+Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--user</code></dt>
+<dd>
+Run in user mode (overrides RIG_MODE and config)
+</dd>
+</dl>
+</section>
+<section id="examples-2" class="level4">
+<h4 class="anchored" data-anchor-id="examples-2">Examples</h4>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg downloads dplyr ggplot2</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg downloads dplyr <span class="at">--days</span> 7 <span class="at">--daily</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+<section id="rig-ppm-pkg-history" class="level3">
+<h3 class="anchored" data-anchor-id="rig-ppm-pkg-history"><code>rig ppm pkg history</code></h3>
+<p>Show which version of a package was current in which snapshot of a repository, newest first. Each row is a snapshot in which the package changed.</p>
+<p>Without <code>--repo</code>, rig uses the first repository that has the package. For a Bioconductor repository rig uses the newest Bioconductor version, select another one with <code>--bioc-version</code>.</p>
+<p>The snapshot dates can be used with <a href="#rig-ppm-url"><code>rig ppm url --snapshot</code></a> to get a repository URL with that version of the package.</p>
+<section id="usage-3" class="level4">
+<h4 class="anchored" data-anchor-id="usage-3">Usage</h4>
+<pre class="text"><code>rig ppm pkg history [OPTIONS] &lt;package&gt;</code></pre>
+</section>
+<section id="arguments-3" class="level4">
+<h4 class="anchored" data-anchor-id="arguments-3">Arguments</h4>
+<dl>
+<dt><code>&lt;package&gt;</code></dt>
+<dd>
+package to show the history of
+</dd>
+</dl>
+</section>
+<section id="options-3" class="level4">
+<h4 class="anchored" data-anchor-id="options-3">Options</h4>
+<dl>
+<dt><code>--admin</code></dt>
+<dd>
+Run in admin mode (overrides RIG_MODE and config)
+</dd>
+<dt><code>--bioc-version &lt;bioc-version&gt;</code></dt>
+<dd>
+Bioconductor version, for Bioconductor repositories (default: the newest)
+</dd>
+<dt><code>--cache-dir &lt;CACHE_DIR&gt;</code></dt>
+<dd>
+Path to the cache directory (overrides RIG_CACHE_DIR and config)
+</dd>
+<dt><code>-h, --help</code></dt>
+<dd>
+Print help (see a summary with ‘-h’)
+</dd>
+<dt><code>--json</code></dt>
+<dd>
+JSON output
+</dd>
+<dt><code>-n, --limit &lt;limit&gt;</code></dt>
+<dd>
+maximum number of rows (default: 100)
+</dd>
+<dt><code>--no-cache</code></dt>
+<dd>
+Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--repo &lt;repo&gt;</code></dt>
+<dd>
+repository name or id (default: the first one that has the package)
+</dd>
+<dt><code>--user</code></dt>
+<dd>
+Run in user mode (overrides RIG_MODE and config)
+</dd>
+</dl>
+</section>
+<section id="examples-3" class="level4">
+<h4 class="anchored" data-anchor-id="examples-3">Examples</h4>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg history dplyr</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg history dplyr <span class="at">--limit</span> 5 <span class="at">--json</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+<section id="rig-ppm-pkg-info" class="level3">
+<h3 class="anchored" data-anchor-id="rig-ppm-pkg-info"><code>rig ppm pkg info</code></h3>
+<p>Show the current version of a package in a repository: its title, license, dependencies, system requirements, size, known vulnerabilities and archived versions.</p>
+<p>Without <code>--repo</code>, rig tries the R and Bioconductor repositories of the instance in the order <a href="#rig-ppm-repos"><code>rig ppm repos</code></a> lists them, and shows the package from the first one that has it. Hidden repositories are skipped. The output shows the repository used.</p>
+<p>For a Bioconductor repository rig uses the newest Bioconductor version, select another one with <code>--bioc-version</code>.</p>
+<p><code>--json</code> prints the full record Package Manager sends, except for the <code>links</code> and <code>readme_data</code> fields, which are very large.</p>
+<p>See <a href="#rig-ppm-pkg-history"><code>rig ppm pkg history</code></a> for the versions of the package in past snapshots.</p>
+<section id="usage-4" class="level4">
+<h4 class="anchored" data-anchor-id="usage-4">Usage</h4>
+<pre class="text"><code>rig ppm pkg info [OPTIONS] &lt;package&gt;</code></pre>
+</section>
+<section id="arguments-4" class="level4">
+<h4 class="anchored" data-anchor-id="arguments-4">Arguments</h4>
+<dl>
+<dt><code>&lt;package&gt;</code></dt>
+<dd>
+package to show
+</dd>
+</dl>
+</section>
+<section id="options-4" class="level4">
+<h4 class="anchored" data-anchor-id="options-4">Options</h4>
+<dl>
+<dt><code>--admin</code></dt>
+<dd>
+Run in admin mode (overrides RIG_MODE and config)
+</dd>
+<dt><code>--bioc-version &lt;bioc-version&gt;</code></dt>
+<dd>
+Bioconductor version, for Bioconductor repositories (default: the newest)
+</dd>
+<dt><code>--cache-dir &lt;CACHE_DIR&gt;</code></dt>
+<dd>
+Path to the cache directory (overrides RIG_CACHE_DIR and config)
+</dd>
+<dt><code>-h, --help</code></dt>
+<dd>
+Print help (see a summary with ‘-h’)
+</dd>
+<dt><code>--json</code></dt>
+<dd>
+JSON output
+</dd>
+<dt><code>--no-cache</code></dt>
+<dd>
+Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--repo &lt;repo&gt;</code></dt>
+<dd>
+repository name or id (default: the first one that has the package)
+</dd>
+<dt><code>--user</code></dt>
+<dd>
+Run in user mode (overrides RIG_MODE and config)
+</dd>
+</dl>
+</section>
+<section id="examples-4" class="level4">
+<h4 class="anchored" data-anchor-id="examples-4">Examples</h4>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg info dplyr</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg info dplyr <span class="at">--json</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg info limma <span class="at">--repo</span> bioconductor</span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg info limma <span class="at">--repo</span> bioconductor <span class="at">--bioc-version</span> 3.21</span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg info mypkg <span class="at">--repo</span> internal</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+<section id="rig-ppm-pkg-list" class="level3">
+<h3 class="anchored" data-anchor-id="rig-ppm-pkg-list"><code>rig ppm pkg list</code></h3>
+<p>List the packages of the R and Bioconductor repositories of the instance, in the order <a href="#rig-ppm-repos"><code>rig ppm repos</code></a> lists them, or of the repository <code>--repo</code> names. The <code>repo</code> column shows the repository of each package. <code>--search</code> keeps only packages whose name contains the given text, exact matches first.</p>
+<p>At most 100 packages are listed in total, use <code>--limit</code> for more.</p>
+<p><code>--fields</code> selects which fields to show, comma separated. The default is <code>name,version,repo,title</code>. Other useful fields are <code>license</code>, <code>maintainer</code>, <code>depends</code>, <code>imports</code>, <code>needs_compilation</code>, <code>system_requirements</code>, <code>package_size</code> and <code>blocked</code>. With <code>--json</code> only the selected fields are printed, too.</p>
+<p><code>--source</code> lists the packages of a single source instead of a repository, see <a href="#rig-ppm-sources"><code>rig ppm sources</code></a>. Looking up a source by name needs a token, a source id does not.</p>
+<p>For Bioconductor repositories rig uses the newest Bioconductor version, select another one with <code>--bioc-version</code>.</p>
+<section id="usage-5" class="level4">
+<h4 class="anchored" data-anchor-id="usage-5">Usage</h4>
+<pre class="text"><code>rig ppm pkg list [OPTIONS]</code></pre>
+</section>
+<section id="options-5" class="level4">
+<h4 class="anchored" data-anchor-id="options-5">Options</h4>
+<dl>
+<dt><code>--admin</code></dt>
+<dd>
+Run in admin mode (overrides RIG_MODE and config)
+</dd>
+<dt><code>--bioc-version &lt;bioc-version&gt;</code></dt>
+<dd>
+Bioconductor version, for Bioconductor repositories (default: the newest)
+</dd>
+<dt><code>--cache-dir &lt;CACHE_DIR&gt;</code></dt>
+<dd>
+Path to the cache directory (overrides RIG_CACHE_DIR and config)
+</dd>
+<dt><code>-f, --fields &lt;fields&gt;</code></dt>
+<dd>
+fields to show, comma separated (default: name,version,title)
+</dd>
+<dt><code>-h, --help</code></dt>
+<dd>
+Print help (see a summary with ‘-h’)
+</dd>
+<dt><code>--json</code></dt>
+<dd>
+JSON output
+</dd>
+<dt><code>-n, --limit &lt;limit&gt;</code></dt>
+<dd>
+maximum number of rows (default: 100)
+</dd>
+<dt><code>--no-cache</code></dt>
+<dd>
+Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--repo &lt;repo&gt;</code></dt>
+<dd>
+repository name or id (default: all R and Bioconductor repositories)
+</dd>
+<dt><code>-s, --search &lt;search&gt;</code></dt>
+<dd>
+only packages whose name contains this
+</dd>
+<dt><code>--source &lt;source&gt;</code></dt>
+<dd>
+list the packages of this source (name or id) instead of a repository; needs a token for a name
+</dd>
+<dt><code>--user</code></dt>
+<dd>
+Run in user mode (overrides RIG_MODE and config)
+</dd>
+</dl>
+</section>
+<section id="examples-5" class="level4">
+<h4 class="anchored" data-anchor-id="examples-5">Examples</h4>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg list <span class="at">--search</span> tidy</span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg list <span class="at">--search</span> dplyr <span class="at">--fields</span> name,version,license <span class="at">--limit</span> 5</span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg list <span class="at">--repo</span> bioconductor <span class="at">--bioc-version</span> 3.21 <span class="at">--limit</span> 10</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+<section id="rig-ppm-pkg-publish" class="level3">
+<h3 class="anchored" data-anchor-id="rig-ppm-pkg-publish"><code>rig ppm pkg publish</code></h3>
+<p>Upload a package to a local source of a Package Manager instance. This needs a token with the <code>sources:write</code> scope, see the <a href="../auth.html">authentication guide</a>.</p>
+<p>The package is a source package file (<code>.tar.gz</code>), or a package directory, the current directory by default. A directory is built with <code>R CMD build</code>, with the default R version.</p>
+<p>To upload a binary package, add <code>--binary</code> and <code>--distro</code>, the platform the binary was built for, e.g.&nbsp;<code>jammy</code>.</p>
+<p><code>--overwrite</code> replaces the package if the same version is already in the source.</p>
+<section id="token" class="level4">
+<h4 class="anchored" data-anchor-id="token">Token</h4>
+<p>Needed, with the <code>sources:write</code> scope.</p>
+</section>
+<section id="usage-6" class="level4">
+<h4 class="anchored" data-anchor-id="usage-6">Usage</h4>
+<pre class="text"><code>rig ppm pkg publish [OPTIONS] --source &lt;source&gt; [path]</code></pre>
+</section>
+<section id="arguments-5" class="level4">
+<h4 class="anchored" data-anchor-id="arguments-5">Arguments</h4>
+<dl>
+<dt><code>[path]</code></dt>
+<dd>
+package file, or package directory to build (default: current directory)
+</dd>
+</dl>
+</section>
+<section id="options-6" class="level4">
+<h4 class="anchored" data-anchor-id="options-6">Options</h4>
+<dl>
+<dt><code>--admin</code></dt>
+<dd>
+Run in admin mode (overrides RIG_MODE and config)
+</dd>
+<dt><code>--binary</code></dt>
+<dd>
+the file is a binary package, needs <code>--distro</code>
+</dd>
+<dt><code>--cache-dir &lt;CACHE_DIR&gt;</code></dt>
+<dd>
+Path to the cache directory (overrides RIG_CACHE_DIR and config)
+</dd>
+<dt><code>--distro &lt;distro&gt;</code></dt>
+<dd>
+platform of a binary package, e.g.&nbsp;jammy
+</dd>
+<dt><code>-h, --help</code></dt>
+<dd>
+Print help (see a summary with ‘-h’)
+</dd>
+<dt><code>--json</code></dt>
+<dd>
+JSON output
+</dd>
+<dt><code>--no-cache</code></dt>
+<dd>
+Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--overwrite</code></dt>
+<dd>
+replace the same version if it is already there
+</dd>
+<dt><code>--source &lt;source&gt;</code></dt>
+<dd>
+local source to publish to, name or id
+</dd>
+<dt><code>--user</code></dt>
+<dd>
+Run in user mode (overrides RIG_MODE and config)
+</dd>
+</dl>
+</section>
+<section id="examples-6" class="level4">
+<h4 class="anchored" data-anchor-id="examples-6">Examples</h4>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb17"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">PACKAGEMANAGER_TOKEN</span><span class="op">=</span>...</span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg publish <span class="at">--source</span> internal</span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg publish mypkg_1.0.0.tar.gz <span class="at">--source</span> internal <span class="at">--overwrite</span></span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg publish mypkg_1.0.0_R_x86_64-pc-linux-gnu.tar.gz <span class="at">--source</span> internal <span class="at">--binary</span> <span class="at">--distro</span> jammy</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+<section id="rig-ppm-pkg-vulns" class="level3">
+<h3 class="anchored" data-anchor-id="rig-ppm-pkg-vulns"><code>rig ppm pkg vulns</code></h3>
+<p>List the known vulnerabilities of packages, from Package Manager’s vulnerability database. Give package names to only show those packages.</p>
+<p>By default rig queries every R and Bioconductor repository of the instance, see <a href="#rig-ppm-repos"><code>rig ppm repos</code></a>. Repositories without vulnerability data, e.g.&nbsp;ones with Git sources, are skipped. <code>--repo</code> queries a single repository.</p>
+<p>The <code>fixed</code> column shows the versions that fix the vulnerability. The <code>repos</code> column shows which of the queried repositories have the vulnerable package. <code>--json</code> prints the full records, in the OSV format, per repository.</p>
+<section id="usage-7" class="level4">
+<h4 class="anchored" data-anchor-id="usage-7">Usage</h4>
+<pre class="text"><code>rig ppm pkg vulns [OPTIONS] [package]...</code></pre>
+</section>
+<section id="arguments-6" class="level4">
+<h4 class="anchored" data-anchor-id="arguments-6">Arguments</h4>
+<dl>
+<dt><code>[package]...</code></dt>
+<dd>
+packages to show (default: all)
+</dd>
+</dl>
+</section>
+<section id="options-7" class="level4">
+<h4 class="anchored" data-anchor-id="options-7">Options</h4>
+<dl>
+<dt><code>--admin</code></dt>
+<dd>
+Run in admin mode (overrides RIG_MODE and config)
+</dd>
+<dt><code>--cache-dir &lt;CACHE_DIR&gt;</code></dt>
+<dd>
+Path to the cache directory (overrides RIG_CACHE_DIR and config)
+</dd>
+<dt><code>-h, --help</code></dt>
+<dd>
+Print help (see a summary with ‘-h’)
+</dd>
+<dt><code>--json</code></dt>
+<dd>
+JSON output
+</dd>
+<dt><code>--no-cache</code></dt>
+<dd>
+Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--repo &lt;repo&gt;</code></dt>
+<dd>
+repository name or id (default: all R and Bioconductor repositories)
+</dd>
+<dt><code>--user</code></dt>
+<dd>
+Run in user mode (overrides RIG_MODE and config)
+</dd>
+</dl>
+</section>
+<section id="examples-7" class="level4">
+<h4 class="anchored" data-anchor-id="examples-7">Examples</h4>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb19"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg vulns</span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg vulns haven readxl</span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm pkg vulns <span class="at">--repo</span> cran <span class="at">--json</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
 </section>
 </section>
 <section id="rig-ppm-platforms" class="level2">
@@ -838,19 +1342,19 @@ package version to list (default: all)
 <ul>
 <li><p><code>name</code>: PPM’s name for the entry.</p></li>
 <li><p><code>os</code>: <code>linux</code>, <code>macos</code> or <code>windows</code>.</p></li>
-<li><p><code>platform</code>: the name this target goes by in a package’s build index, so this is the value to match against the <code>platform</code> column of <a href="../reference/ppm.html#rig-ppm-builds"><code>rig ppm builds</code></a> . Several entries can share one: CentOS 7 and RHEL 7 both use the <code>centos7</code> binaries.</p></li>
+<li><p><code>platform</code>: the name this target goes by in a package’s build index, so this is the value to match against the <code>platform</code> column of <a href="../reference/ppm.html#rig-ppm-pkg-builds"><code>rig ppm pkg builds</code></a> . Several entries can share one: CentOS 7 and RHEL 7 both use the <code>centos7</code> binaries.</p></li>
 <li><p><code>distribution</code>, <code>release</code>: the distribution PPM <em>builds</em> the target on, which is not always the one it serves. The <code>rhel9</code> target is built on Rocky Linux, so its <code>distribution</code> is <code>rockylinux</code>.</p></li>
 <li><p><code>arch</code>: the architectures this target is built for. Most Linux targets are x86_64 only.</p></li>
 <li><p><code>binaries</code>: whether PPM builds binary packages for the target at all. Where this is off, the target is still served, from source.</p></li>
 <li><p><code>hidden</code>: only shown with <code>--all</code>: set on the targets PPM no longer advertises, i.e.&nbsp;retired distribution releases. Their binaries stay downloadable, which is why they can be listed at all.</p></li>
 </ul>
 </section>
-<section id="usage-2" class="level3">
-<h3 class="anchored" data-anchor-id="usage-2">Usage</h3>
+<section id="usage-8" class="level3">
+<h3 class="anchored" data-anchor-id="usage-8">Usage</h3>
 <pre class="text"><code>rig ppm platforms [OPTIONS]</code></pre>
 </section>
-<section id="options-2" class="level3">
-<h3 class="anchored" data-anchor-id="options-2">Options</h3>
+<section id="options-8" class="level3">
+<h3 class="anchored" data-anchor-id="options-8">Options</h3>
 <dl>
 <dt><code>--admin</code></dt>
 <dd>
@@ -886,12 +1390,12 @@ Run in user mode (overrides RIG_MODE and config)
 <section id="rig-ppm-r-versions" class="level2">
 <h2 class="anchored" data-anchor-id="rig-ppm-r-versions"><code>rig ppm r-versions</code></h2>
 <p>List the minor R versions Posit Package Manager builds binary packages for, newest first, one per line.</p>
-<section id="usage-3" class="level3">
-<h3 class="anchored" data-anchor-id="usage-3">Usage</h3>
+<section id="usage-9" class="level3">
+<h3 class="anchored" data-anchor-id="usage-9">Usage</h3>
 <pre class="text"><code>rig ppm r-versions [OPTIONS]</code></pre>
 </section>
-<section id="options-3" class="level3">
-<h3 class="anchored" data-anchor-id="options-3">Options</h3>
+<section id="options-9" class="level3">
+<h3 class="anchored" data-anchor-id="options-9">Options</h3>
 <dl>
 <dt><code>--admin</code></dt>
 <dd>
@@ -918,6 +1422,199 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 Run in user mode (overrides RIG_MODE and config)
 </dd>
 </dl>
+</section>
+</section>
+<section id="rig-ppm-repos" class="level2">
+<h2 class="anchored" data-anchor-id="rig-ppm-repos"><code>rig ppm repos</code></h2>
+<p>List the repositories of the Package Manager instance: their names, ids, types, whether they need a token, the kinds of their package sources, and their URLs. They are in the order Package Manager lists them.</p>
+<p>The <code>sources</code> column lists the types of the sources of each repository, each type once, e.g.&nbsp;<code>cran</code>, <code>bioc</code>, <code>git</code>, <code>local</code>, or <code>local, git</code> for a repository with several sources, in the order the repository searches them. For a curated CRAN source it also shows its kind:</p>
+<ul>
+<li><code>curated-cran</code>: the packages of the requirements and their dependencies, at the newest versions that fit the requirements. Older versions that fit are in the archive.</li>
+<li><code>curated-cran (no-archived)</code>: the same, without archived versions.</li>
+<li><code>curated-cran (strict)</code>: the legacy kind, every version that the source ever served.</li>
+</ul>
+<p>The <code>sources</code> column is <code>?</code> if rig cannot read the sources of a repository, e.g.&nbsp;because it needs a token. <code>--json</code> has the sources of each repository in its <code>sources</code> field, with a <code>curated_mode</code> field for curated CRAN sources.</p>
+<p>Hidden repositories are left out, add <code>--all</code> to list them as well, with a <code>hidden</code> column. <code>--type</code> keeps only one type of repository, e.g.&nbsp;<code>R</code>, <code>Bioconductor</code> or <code>Python</code>.</p>
+<p>The <code>auth</code> column is only filled in by Package Manager versions that report it. To use a repository that needs a token, log in with <a href="../reference/auth.html#rig-auth-login"><code>rig auth login</code></a> or set <code>PACKAGEMANAGER_TOKEN</code>, see the <a href="../auth.html">authentication guide</a>.</p>
+<section id="usage-10" class="level3">
+<h3 class="anchored" data-anchor-id="usage-10">Usage</h3>
+<pre class="text"><code>rig ppm repos [OPTIONS]</code></pre>
+</section>
+<section id="options-10" class="level3">
+<h3 class="anchored" data-anchor-id="options-10">Options</h3>
+<dl>
+<dt><code>--admin</code></dt>
+<dd>
+Run in admin mode (overrides RIG_MODE and config)
+</dd>
+<dt><code>--all</code></dt>
+<dd>
+also list hidden repositories
+</dd>
+<dt><code>--cache-dir &lt;CACHE_DIR&gt;</code></dt>
+<dd>
+Path to the cache directory (overrides RIG_CACHE_DIR and config)
+</dd>
+<dt><code>-h, --help</code></dt>
+<dd>
+Print help (see a summary with ‘-h’)
+</dd>
+<dt><code>--json</code></dt>
+<dd>
+JSON output
+</dd>
+<dt><code>--no-cache</code></dt>
+<dd>
+Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--type &lt;type&gt;</code></dt>
+<dd>
+only repositories of this type, e.g.&nbsp;R, Bioconductor, Python
+</dd>
+<dt><code>--user</code></dt>
+<dd>
+Run in user mode (overrides RIG_MODE and config)
+</dd>
+</dl>
+</section>
+<section id="examples-8" class="level3">
+<h3 class="anchored" data-anchor-id="examples-8">Examples</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb23"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm repos</span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm repos <span class="at">--type</span> R <span class="at">--all</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+<section id="rig-ppm-snapshots" class="level2">
+<h2 class="anchored" data-anchor-id="rig-ppm-snapshots"><code>rig ppm snapshots</code></h2>
+<p>List the snapshots of the R and Bioconductor repositories of the instance, or of the repository given as an argument, newest first, with their URLs. A snapshot is the state of the repository on a given day, and its URL can be used as a repository URL in R to always install the same package versions.</p>
+<p>Repositories with a single CRAN-like source have dated snapshot names, e.g. <code>2024-01-02</code>. Repositories with a single curated, Git or local source have one snapshot for each change of the source, even if it changed more than once on the same day. Repositories with several sources have one snapshot per day when a source changed. For these rig asks Package Manager for a snapshot name that pins the repository to that change, or every source of the repository to its state on that day, e.g.&nbsp;<code>2026-11-21+qpaS1KXL</code>, the same kind of URL that Package Manager’s UI creates. For Bioconductor repositories rig uses the newest Bioconductor version, select another one with <code>--bioc-version</code>.</p>
+<p>Only the newest 20 snapshots are shown; use <code>--limit</code> to show more, <code>--all</code> to show all of them, or <code>--since</code> to show the ones on or after a date.</p>
+<p><a href="#rig-ppm-url"><code>rig ppm url --snapshot</code></a> prints the repository URL of a snapshot, also for Linux binaries.</p>
+<section id="usage-11" class="level3">
+<h3 class="anchored" data-anchor-id="usage-11">Usage</h3>
+<pre class="text"><code>rig ppm snapshots [OPTIONS] [repo]</code></pre>
+</section>
+<section id="arguments-7" class="level3">
+<h3 class="anchored" data-anchor-id="arguments-7">Arguments</h3>
+<dl>
+<dt><code>[repo]</code></dt>
+<dd>
+repository name or id (default: all R and Bioconductor repositories)
+</dd>
+</dl>
+</section>
+<section id="options-11" class="level3">
+<h3 class="anchored" data-anchor-id="options-11">Options</h3>
+<dl>
+<dt><code>--admin</code></dt>
+<dd>
+Run in admin mode (overrides RIG_MODE and config)
+</dd>
+<dt><code>--all</code></dt>
+<dd>
+list all snapshots
+</dd>
+<dt><code>--bioc-version &lt;bioc-version&gt;</code></dt>
+<dd>
+Bioconductor version, for Bioconductor repositories (default: the newest)
+</dd>
+<dt><code>--cache-dir &lt;CACHE_DIR&gt;</code></dt>
+<dd>
+Path to the cache directory (overrides RIG_CACHE_DIR and config)
+</dd>
+<dt><code>-h, --help</code></dt>
+<dd>
+Print help (see a summary with ‘-h’)
+</dd>
+<dt><code>--json</code></dt>
+<dd>
+JSON output
+</dd>
+<dt><code>-n, --limit &lt;limit&gt;</code></dt>
+<dd>
+maximum number of rows (default: 20)
+</dd>
+<dt><code>--no-cache</code></dt>
+<dd>
+Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--since &lt;since&gt;</code></dt>
+<dd>
+only snapshots on or after this date, YYYY-MM-DD
+</dd>
+<dt><code>--user</code></dt>
+<dd>
+Run in user mode (overrides RIG_MODE and config)
+</dd>
+</dl>
+</section>
+<section id="examples-9" class="level3">
+<h3 class="anchored" data-anchor-id="examples-9">Examples</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb25"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm snapshots</span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm snapshots cran <span class="at">--since</span> 2024-01-01 <span class="at">--all</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+<section id="rig-ppm-sources" class="level2">
+<h2 class="anchored" data-anchor-id="rig-ppm-sources"><code>rig ppm sources</code></h2>
+<p>A Package Manager repository is made of one or more sources: a CRAN mirror, a Bioconductor mirror, a local source that packages are published to, a Git source, etc.</p>
+<p>With a repository name or id, list the sources of that repository. This works without a token.</p>
+<p>Without a repository, list all sources of the instance. This needs a Package Manager token with API access, see the <a href="../auth.html">authentication guide</a>. The public Package Manager does not allow it.</p>
+<p>Besides the name, id and type of each source, the table shows these columns, if at least one source has a value for them:</p>
+<ul>
+<li><code>order</code>: the order in which the repository searches its sources.</li>
+<li><code>bioc_version</code>: the Bioconductor version, for Bioconductor sources.</li>
+<li><code>snapshot</code>: the CRAN snapshot a curated CRAN source is pinned to.</li>
+<li><code>include</code>: which dependencies of the requested packages a curated source adds.</li>
+<li><code>package_requests_enabled</code>: whether users can request packages for a curated source.</li>
+<li><code>created</code>: when the source was created.</li>
+<li><code>last_sync</code>: when the source was last synced.</li>
+</ul>
+<p>Use <code>--json</code> to see every field that Package Manager reports.</p>
+<section id="usage-12" class="level3">
+<h3 class="anchored" data-anchor-id="usage-12">Usage</h3>
+<pre class="text"><code>rig ppm sources [OPTIONS] [repo]</code></pre>
+</section>
+<section id="arguments-8" class="level3">
+<h3 class="anchored" data-anchor-id="arguments-8">Arguments</h3>
+<dl>
+<dt><code>[repo]</code></dt>
+<dd>
+repository name or id (default: all sources, needs a token)
+</dd>
+</dl>
+</section>
+<section id="options-12" class="level3">
+<h3 class="anchored" data-anchor-id="options-12">Options</h3>
+<dl>
+<dt><code>--admin</code></dt>
+<dd>
+Run in admin mode (overrides RIG_MODE and config)
+</dd>
+<dt><code>--cache-dir &lt;CACHE_DIR&gt;</code></dt>
+<dd>
+Path to the cache directory (overrides RIG_CACHE_DIR and config)
+</dd>
+<dt><code>-h, --help</code></dt>
+<dd>
+Print help (see a summary with ‘-h’)
+</dd>
+<dt><code>--json</code></dt>
+<dd>
+JSON output
+</dd>
+<dt><code>--no-cache</code></dt>
+<dd>
+Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--user</code></dt>
+<dd>
+Run in user mode (overrides RIG_MODE and config)
+</dd>
+</dl>
+</section>
+<section id="examples-10" class="level3">
+<h3 class="anchored" data-anchor-id="examples-10">Examples</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb27"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm sources cran</span>
+<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm sources</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 </section>
 <section id="rig-ppm-status" class="level2">
@@ -937,14 +1634,14 @@ Run in user mode (overrides RIG_MODE and config)
 </section>
 <section id="which-server" class="level3">
 <h3 class="anchored" data-anchor-id="which-server">Which server</h3>
-<p><code>https://packagemanager.posit.co</code> by default, or the instance <code>PACKAGEMANAGER_ADDRESS</code> names. <code>RIG_PPM_STATUS_URL</code> overrides the URL of the status document alone and wins over <code>PACKAGEMANAGER_ADDRESS</code>; the report’s first line shows the URL actually used.</p>
+<p><code>https://p3m.dev</code> by default, or the instance <code>PACKAGEMANAGER_ADDRESS</code> or the <code>ppm-address</code> configuration entry names. The report’s first line shows the URL actually used.</p>
 </section>
-<section id="usage-4" class="level3">
-<h3 class="anchored" data-anchor-id="usage-4">Usage</h3>
+<section id="usage-13" class="level3">
+<h3 class="anchored" data-anchor-id="usage-13">Usage</h3>
 <pre class="text"><code>rig ppm status [OPTIONS]</code></pre>
 </section>
-<section id="options-4" class="level3">
-<h3 class="anchored" data-anchor-id="options-4">Options</h3>
+<section id="options-13" class="level3">
+<h3 class="anchored" data-anchor-id="options-13">Options</h3>
 <dl>
 <dt><code>--admin</code></dt>
 <dd>
@@ -972,27 +1669,156 @@ Run in user mode (overrides RIG_MODE and config)
 </dd>
 </dl>
 </section>
-<section id="examples-2" class="level3">
-<h3 class="anchored" data-anchor-id="examples-2">Examples</h3>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="co"># The public instance</span></span>
-<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm status</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Your own instance</span></span>
-<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="va">PACKAGEMANAGER_ADDRESS</span><span class="op">=</span>https://ppm.example.com <span class="ex">rig</span> ppm status</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="co"># The complete status document, including fields rig does not display</span></span>
-<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm status <span class="at">--json</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<section id="examples-11" class="level3">
+<h3 class="anchored" data-anchor-id="examples-11">Examples</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb29"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm status</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb30"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="co"># The complete status document, including fields rig does not display</span></span>
+<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm status <span class="at">--json</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+<section id="rig-ppm-transactions" class="level2">
+<h2 class="anchored" data-anchor-id="rig-ppm-transactions"><code>rig ppm transactions</code></h2>
+<p>Show the most recent changes of the sources of the R and Bioconductor repositories of the instance, or of the repository given as an argument: when they were synced, and how many packages were added, updated, archived and removed.</p>
+<p>The changes of all sources are shown together, newest first, with the source in the <code>source</code> column. Select a single source with <code>--source</code>, by name or id, see <a href="#rig-ppm-sources"><code>rig ppm sources</code></a>. The newest 20 changes are shown, use <code>--limit</code> for more.</p>
+<p>A Bioconductor repository has a separate log for each Bioconductor version. rig shows the newest version by default, select another one with <code>--bioc-version</code>. The <code>bioc_version</code> column shows the version, it is empty for other sources.</p>
+<section id="usage-14" class="level3">
+<h3 class="anchored" data-anchor-id="usage-14">Usage</h3>
+<pre class="text"><code>rig ppm transactions [OPTIONS] [repo]</code></pre>
+</section>
+<section id="arguments-9" class="level3">
+<h3 class="anchored" data-anchor-id="arguments-9">Arguments</h3>
+<dl>
+<dt><code>[repo]</code></dt>
+<dd>
+repository name or id (default: all R and Bioconductor repositories)
+</dd>
+</dl>
+</section>
+<section id="options-14" class="level3">
+<h3 class="anchored" data-anchor-id="options-14">Options</h3>
+<dl>
+<dt><code>--admin</code></dt>
+<dd>
+Run in admin mode (overrides RIG_MODE and config)
+</dd>
+<dt><code>--bioc-version &lt;bioc-version&gt;</code></dt>
+<dd>
+Bioconductor version, for Bioconductor repositories (default: the newest)
+</dd>
+<dt><code>--cache-dir &lt;CACHE_DIR&gt;</code></dt>
+<dd>
+Path to the cache directory (overrides RIG_CACHE_DIR and config)
+</dd>
+<dt><code>-h, --help</code></dt>
+<dd>
+Print help (see a summary with ‘-h’)
+</dd>
+<dt><code>--json</code></dt>
+<dd>
+JSON output
+</dd>
+<dt><code>-n, --limit &lt;limit&gt;</code></dt>
+<dd>
+maximum number of rows (default: 20)
+</dd>
+<dt><code>--no-cache</code></dt>
+<dd>
+Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--source &lt;source&gt;</code></dt>
+<dd>
+source name or id (default: all sources of the repository)
+</dd>
+<dt><code>--user</code></dt>
+<dd>
+Run in user mode (overrides RIG_MODE and config)
+</dd>
+</dl>
+</section>
+<section id="examples-12" class="level3">
+<h3 class="anchored" data-anchor-id="examples-12">Examples</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb32"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm transactions</span>
+<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm transactions cran <span class="at">--limit</span> 5</span>
+<span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm transactions all <span class="at">--source</span> github</span>
+<span id="cb32-4"><a href="#cb32-4" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm transactions bioconductor <span class="at">--bioc-version</span> 3.21</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 </section>
 <section id="rig-ppm-url" class="level2">
 <h2 class="anchored" data-anchor-id="rig-ppm-url"><code>rig ppm url</code></h2>
 <p>Print the base URL of the Posit Package Manager instance the other <a href="../reference/ppm.html"><code>rig ppm</code></a> commands report on, and nothing else, so it can be used directly in a script:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="st">"</span><span class="va">$(</span><span class="ex">rig</span> ppm url<span class="va">)</span><span class="st">/__api__/repos"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>This is <code>https://packagemanager.posit.co</code> unless the <code>PACKAGEMANAGER_ADDRESS</code> environment variable is set, in which case it is that, with any trailing slash removed.</p>
-<section id="usage-5" class="level3">
-<h3 class="anchored" data-anchor-id="usage-5">Usage</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb33"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="st">"</span><span class="va">$(</span><span class="ex">rig</span> ppm url<span class="va">)</span><span class="st">/__api__/repos"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>This is <code>https://p3m.dev</code> unless the <code>PACKAGEMANAGER_ADDRESS</code> environment variable or the <code>ppm-address</code> configuration entry is set, in which case it is that, with any trailing slash removed. The environment variable takes precedence.</p>
+<section id="repository-urls" class="level3">
+<h3 class="anchored" data-anchor-id="repository-urls">Repository URLs</h3>
+<p>With <code>--repo</code>, <code>--snapshot</code> or <code>--platform</code>, print the URL of a repository instead, to use as a package repository in R:</p>
+<ul>
+<li><code>--repo</code>: the repository, by default the first R repository that <a href="#rig-ppm-repos"><code>rig ppm repos</code></a> lists.</li>
+<li><code>--snapshot</code>: <code>latest</code> (the default), a date, or a snapshot name from <a href="#rig-ppm-snapshots"><code>rig ppm snapshots</code></a>. For a date without a snapshot, the latest snapshot before it is used. Repositories with several sources, or with a curated, Git or local source, have no dated snapshot names; for these rig asks Package Manager for a snapshot that pins every source of the repository to its state on that date.</li>
+<li><code>--platform</code>: on Linux, binary packages have their own URLs. This is a build target, e.g.&nbsp;<code>noble</code>, a rig platform string, or <code>current</code> for the current platform. macOS and Windows binaries use the plain repository URL.</li>
+</ul>
+</section>
+<section id="usage-15" class="level3">
+<h3 class="anchored" data-anchor-id="usage-15">Usage</h3>
 <pre class="text"><code>rig ppm url [OPTIONS]</code></pre>
 </section>
-<section id="options-5" class="level3">
-<h3 class="anchored" data-anchor-id="options-5">Options</h3>
+<section id="options-15" class="level3">
+<h3 class="anchored" data-anchor-id="options-15">Options</h3>
+<dl>
+<dt><code>--admin</code></dt>
+<dd>
+Run in admin mode (overrides RIG_MODE and config)
+</dd>
+<dt><code>--cache-dir &lt;CACHE_DIR&gt;</code></dt>
+<dd>
+Path to the cache directory (overrides RIG_CACHE_DIR and config)
+</dd>
+<dt><code>-h, --help</code></dt>
+<dd>
+Print help (see a summary with ‘-h’)
+</dd>
+<dt><code>--json</code></dt>
+<dd>
+JSON output
+</dd>
+<dt><code>--no-cache</code></dt>
+<dd>
+Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>-p, --platform &lt;platform&gt;</code></dt>
+<dd>
+Linux binaries for this platform: a P3M build target, e.g.&nbsp;noble, a rig platform string, or <code>current</code>
+</dd>
+<dt><code>--repo &lt;repo&gt;</code></dt>
+<dd>
+print the URL of this repository (default: the first R repository)
+</dd>
+<dt><code>--snapshot &lt;snapshot&gt;</code></dt>
+<dd>
+snapshot, a date (YYYY-MM-DD) or <code>latest</code> (default: latest)
+</dd>
+<dt><code>--user</code></dt>
+<dd>
+Run in user mode (overrides RIG_MODE and config)
+</dd>
+</dl>
+</section>
+<section id="examples-13" class="level3">
+<h3 class="anchored" data-anchor-id="examples-13">Examples</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb35"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm url <span class="at">--snapshot</span> 2024-01-02</span>
+<span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm url <span class="at">--platform</span> current</span>
+<span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm url <span class="at">--repo</span> cran <span class="at">--snapshot</span> 2024-01-02 <span class="at">--platform</span> noble</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+<section id="rig-ppm-whoami" class="level2">
+<h2 class="anchored" data-anchor-id="rig-ppm-whoami"><code>rig ppm whoami</code></h2>
+<p>Show who the Package Manager instance thinks you are, and which token rig sends to its API: where the token is from, its subject, scopes and expiry time, and whether the server accepts it.</p>
+<p>Without a token you are an anonymous user. See the <a href="../auth.html">authentication guide</a> for how to get a token, e.g.&nbsp;with <a href="../reference/auth.html#rig-auth-login"><code>rig auth login</code></a> or the <code>PACKAGEMANAGER_TOKEN</code> environment variable.</p>
+<section id="usage-16" class="level3">
+<h3 class="anchored" data-anchor-id="usage-16">Usage</h3>
+<pre class="text"><code>rig ppm whoami [OPTIONS]</code></pre>
+</section>
+<section id="options-16" class="level3">
+<h3 class="anchored" data-anchor-id="options-16">Options</h3>
 <dl>
 <dt><code>--admin</code></dt>
 <dd>
@@ -1019,6 +1845,10 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 Run in user mode (overrides RIG_MODE and config)
 </dd>
 </dl>
+</section>
+<section id="examples-14" class="level3">
+<h3 class="anchored" data-anchor-id="examples-14">Examples</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb37"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a><span class="ex">rig</span> ppm whoami</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 
 
 </section>
