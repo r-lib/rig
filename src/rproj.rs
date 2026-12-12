@@ -40,7 +40,6 @@ use crate::pkgsource::lock::LockSource;
 use crate::proj::BASE_PKGS;
 use crate::repos::cranlike_metadata::minor_r_version;
 use crate::repos::detect::RepoType;
-use crate::repos::feed::RepoId;
 use crate::rvenv::RPROJ_LOCK_FILE;
 use crate::solver::{RPackageRegistry, RegistrySolution};
 use crate::utils::is_r_package_name;
@@ -807,11 +806,12 @@ pub struct Group {
 /// One `[[repository]]`. Array order is precedence (first = highest).
 ///
 /// An entry is a CRAN-like package repository at `url`, or one of the two
-/// built-in repositories, which have no `url`: CRAN, named
-/// [`CRAN_REPOSITORY_NAME`], and Bioconductor, named
-/// [`BIOC_REPOSITORY_NAME`]. Both are on without an entry, an entry turns
-/// one off with `enabled = false`, pins Bioconductor's `version`, or puts the
-/// built-in repository at its place in the order. `explicit = true` makes a
+/// built-in repositories: CRAN, named [`CRAN_REPOSITORY_NAME`], and
+/// Bioconductor, named [`BIOC_REPOSITORY_NAME`]. Both are on without an
+/// entry, an entry turns one off with `enabled = false`, pins
+/// Bioconductor's `version`, puts the built-in repository at its place in
+/// the order, or gives it a `url`, e.g. of an internal Package Manager, that
+/// is used instead of the public one. `explicit = true` makes a
 /// repository serve only the dependencies pinned to it with
 /// `{ repository = "<name>" }`. `type` gives the type of a repository with a
 /// `url`, it is detected if not given, and `extend = false` turns off the
@@ -1099,10 +1099,11 @@ impl Rproj {
     }
 
     /// Check the `[[repository]]` entries: the built-in
-    /// [`CRAN_REPOSITORY_NAME`] and [`BIOC_REPOSITORY_NAME`] entries have no
-    /// `url`, only the Bioconductor entry has a `version`, every other entry
-    /// has a `url` and no `version` or `enabled`. Names are unique. A
-    /// dependency with a `repository` pin has no git, URL or local source.
+    /// [`CRAN_REPOSITORY_NAME`] and [`BIOC_REPOSITORY_NAME`] entries may have
+    /// a `url`, only the Bioconductor entry has a `version`, every other entry
+    /// has a `url` and no `version` or `enabled`. No `url` has a password.
+    /// Names are unique. A dependency with a `repository` pin has no git,
+    /// URL or local source.
     /// Whether the pinned repository exists is checked later, see
     /// [`crate::proj_repos::ProjRepos`]: in a workspace the repositories are
     /// the root's.
@@ -1113,19 +1114,18 @@ impl Rproj {
                 bail!("`[[repository]]` `{}` appears more than once", repo.name);
             }
             seen.push(&repo.name);
+            if repo
+                .url
+                .as_deref()
+                .is_some_and(crate::auth::url_has_password)
+            {
+                bail!(
+                    "the `url` of `[[repository]]` `{}` must not include a password, \
+                     see `rig auth --help` for other ways to give one",
+                    repo.name
+                );
+            }
             if repo.is_builtin() {
-                if repo.url.is_some() {
-                    bail!(
-                        "`[[repository]]` `{}` is a built-in repository, it cannot have a `url`",
-                        repo.name
-                    );
-                }
-                if repo.repo_type.is_some() {
-                    bail!(
-                        "`[[repository]]` `{}` is a built-in repository, it cannot have a `type`",
-                        repo.name
-                    );
-                }
                 if repo.is_cran() && repo.version.is_some() {
                     bail!(
                         "`[[repository]]` `{}` cannot have a `version`, only the `{}` entry can",
@@ -1136,17 +1136,6 @@ impl Rproj {
             } else {
                 if repo.url.is_none() {
                     bail!("`[[repository]]` `{}` needs a `url`", repo.name);
-                }
-                if repo
-                    .url
-                    .as_deref()
-                    .is_some_and(crate::auth::url_has_password)
-                {
-                    bail!(
-                        "the `url` of `[[repository]]` `{}` must not include a password, \
-                         see `rig auth --help` for other ways to give one",
-                        repo.name
-                    );
                 }
                 if repo.version.is_some() || repo.enabled.is_some() {
                     bail!(
@@ -3160,6 +3149,26 @@ pub struct LockRepository {
     pub extend: Option<bool>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub explicit: bool,
+    /// The kind of a curated PPM CRAN repository, if known.
+    #[serde(
+        rename = "curated-mode",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub curated_mode: Option<crate::repos::detect::CuratedMode>,
+    /// The transaction of a curated PPM CRAN repository that the lock was
+    /// solved at. If the `url` is at `latest`, locking again keeps this
+    /// transaction, as long as the name and URL are the same, until
+    /// `rig proj lock --upgrade`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transaction: Option<i64>,
+    /// The URL of a curated PPM CRAN repository at `transaction`.
+    #[serde(
+        rename = "snapshot-url",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub snapshot_url: Option<String>,
 }
 
 impl LockRepository {
@@ -3533,9 +3542,7 @@ impl RprojLockTarget {
                 groups: vec![],
                 extra_groups: vec![],
                 is_project: false,
-                repository: repository
-                    .filter(|r| *r != RepoId::Cran)
-                    .map(|r| r.to_string()),
+                repository: registry.lock_repository(k, v),
                 system_requirements,
                 os_type: registry.os_type(k, &v.version),
             });
@@ -6176,6 +6183,7 @@ foo = "bar"
 
     #[test]
     fn bioc_repository_entry_is_checked() {
+        crate::proj_repos::use_public_ppm();
         let parse = |text: &str| -> Rproj {
             let m: Rproj = toml::from_str(&format!(
                 "[project]\nname = \"p\"\nversion = \"1.0.0\"\n{}",
@@ -6199,11 +6207,15 @@ foo = "bar"
                 .enabled
         );
 
-        // The built-in CRAN entry: no `url` or `version`, `enabled` is fine.
+        // The built-in CRAN entry: no `version`, `enabled` and `url` are
+        // fine, a password in the `url` is not.
         let cran_off = parse("[[repository]]\nname = \"cran\"\nenabled = false\n");
         assert!(cran_off.check_repositories().is_ok());
-        let cran_url = parse("[[repository]]\nname = \"cran\"\nurl = \"https://x\"\n");
-        assert!(cran_url.check_repositories().is_err());
+        let cran_url =
+            parse("[[repository]]\nname = \"cran\"\nurl = \"https://x\"\ntype = \"ppm-cran\"\n");
+        assert!(cran_url.check_repositories().is_ok());
+        let cran_pw = parse("[[repository]]\nname = \"cran\"\nurl = \"https://u:pw@x\"\n");
+        assert!(cran_pw.check_repositories().is_err());
         let cran_version = parse("[[repository]]\nname = \"CRAN\"\nversion = \"1\"\n");
         assert!(cran_version.check_repositories().is_err());
         let explicit =
@@ -6216,8 +6228,9 @@ foo = "bar"
         );
         assert!(twice.check_repositories().is_err());
 
-        let with_url = parse("[[repository]]\nname = \"bioc\"\nurl = \"https://x\"\n");
-        assert!(with_url.check_repositories().is_err());
+        let with_url =
+            parse("[[repository]]\nname = \"bioc\"\nurl = \"https://x\"\nversion = \"3.22\"\n");
+        assert!(with_url.check_repositories().is_ok());
         let no_url = parse("[[repository]]\nname = \"other\"\n");
         assert!(no_url.check_repositories().is_err());
         let url_version =
@@ -6237,7 +6250,7 @@ foo = "bar"
         assert!(text.contains("type = \"r-universe\""), "{}", text);
         assert_eq!(toml::from_str::<Rproj>(&text).unwrap(), typed);
         let builtin_type = parse("[[repository]]\nname = \"cran\"\ntype = \"cran\"\n");
-        assert!(builtin_type.check_repositories().is_err());
+        assert!(builtin_type.check_repositories().is_ok());
         let bad_type = toml::from_str::<Rproj>(
             "[project]\nname = \"p\"\nversion = \"1.0.0\"\n\
              [[repository]]\nname = \"x\"\nurl = \"https://x\"\ntype = \"nope\"\n",

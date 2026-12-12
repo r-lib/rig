@@ -13,20 +13,28 @@ use crate::windows_arch::*;
 
 // The command help text is written in Markdown in `src/help/*.md`: the lead
 // paragraph is the short summary (`about`, `ABOUT_*`) and the rest is the long
-// `--help` text (`long_about`, `HELP_*`). The `xtask` crate
-// (`cargo xtask gen-help`) renders both to colored ANSI into the generated,
-// committed `src/help-generated.in` below. Edit the Markdown, then regenerate
-// with `make help`. Do not edit `src/help-generated.in` by hand.
-std::include!("help-generated.in");
+// `--help` text (`long_about`, `HELP_*`). The build script of the `rig-help`
+// crate renders both to colored ANSI string constants at build time.
+use rig_help::*;
 
 // Accepted values of `--pak-version`. "rc" is deprecated: it is the same as
 // "stable" now, so we still accept it, but do not advertise it in the help.
 /// The repository types, see `RepoType` in `src/repos/detect.rs`.
-pub const REPO_TYPES: [&str; 10] = [
+pub const REPO_TYPES: [&str; 20] = [
     "cran",
     "ppm-cran",
+    "ppm-cran-extended-offline",
     "ppm-bioc",
+    "ppm-bioc-extended-offline",
+    "ppm-curated-cran-external",
+    "ppm-curated-bioc-external",
+    "ppm-curated-cran-extended-offline",
+    "ppm-curated-bioc-extended-offline",
+    "ppm-mixed-cran-external",
+    "ppm-mixed-cran-extended-offline",
     "ppm-other",
+    "ppm-git",
+    "ppm-local",
     "ppm-snapshot",
     "ppm",
     "bioc",
@@ -34,6 +42,17 @@ pub const REPO_TYPES: [&str; 10] = [
     "r-universe",
     "cran-like",
 ];
+
+/// `--type` values for `rig repos add`. The Posit Package Manager types are
+/// accepted, but hidden from `--help`, as they are only interesting for
+/// users of a private Package Manager instance.
+fn repo_type_values() -> clap::builder::PossibleValuesParser {
+    clap::builder::PossibleValuesParser::new(
+        REPO_TYPES
+            .iter()
+            .map(|t| clap::builder::PossibleValue::new(*t).hide(t.starts_with("ppm"))),
+    )
+}
 
 fn pak_version_values() -> clap::builder::PossibleValuesParser {
     clap::builder::PossibleValuesParser::new([
@@ -1594,6 +1613,14 @@ pub fn rig_app() -> Command {
                             .help("key=value pair to set")
                             .required(true),
                     ),
+            )
+            .subcommand(
+                Command::new("delete")
+                    .aliases(["rm", "del", "remove"])
+                    .about(ABOUT_CONFIG_DELETE)
+                    .long_about(HELP_CONFIG_DELETE)
+                    .display_order(0)
+                    .arg(Arg::new("key").help("config key to delete").required(true)),
             );
         rig = rig.subcommand(cmd_config);
     }
@@ -2531,7 +2558,15 @@ pub fn rig_app() -> Command {
                         .conflicts_with("frozen"),
                 )
                 .arg(exclude_newer_arg().conflicts_with_all(["frozen", "locked"]))
-                .args(proj_repos_args().map(|a| a.conflicts_with_all(["frozen", "locked"])))
+                .args(proj_repos_args().map(|a| {
+                    // With `--frozen`, `--with-repos <name>=<URL>` only
+                    // changes where packages are downloaded from.
+                    if a.get_id() == "with-repos" {
+                        a.conflicts_with("locked")
+                    } else {
+                        a.conflicts_with_all(["frozen", "locked"])
+                    }
+                }))
                 .arg(
                     Arg::new("dry-run")
                         .help(
@@ -3195,6 +3230,21 @@ pub fn rig_app() -> Command {
                         .long("max-concurrent")
                         .num_args(1)
                         .value_parser(clap::value_parser!(usize))
+                        .required(false),
+                )
+                .arg(
+                    Arg::new("with-repos")
+                        .help(
+                            "Download the packages of a repository of the lock file\n\
+                            from another server, given as name=URL, e.g.\n\
+                            cran=https://ppm.example.com/cran/latest. A\n\
+                            comma-separated list. Can be repeated.",
+                        )
+                        .long("with-repos")
+                        .visible_alias("index")
+                        .value_name("NAME=URL")
+                        .num_args(1)
+                        .action(clap::ArgAction::Append)
                         .required(false),
                 )
                 .arg(
@@ -4006,7 +4056,7 @@ pub fn rig_app() -> Command {
                         .help("Type of the repository, detected if not given")
                         .long("type")
                         .num_args(1)
-                        .value_parser(REPO_TYPES)
+                        .value_parser(repo_type_values())
                         .required(false),
                 )
                 .arg(
@@ -4693,9 +4743,31 @@ mod tests {
                 .try_get_matches_from(["rig", "proj", cmd, "--without-repos"])
                 .is_ok());
         }
+        // A frozen sync takes `--with-repos`, to download from other
+        // servers, but not `--without-repos`; `--locked` takes neither.
         assert!(rig_app()
-            .try_get_matches_from(["rig", "proj", "sync", "--frozen", "--with-repos", "cran"])
+            .try_get_matches_from([
+                "rig",
+                "proj",
+                "sync",
+                "--frozen",
+                "--with-repos",
+                "cran=https://x.org"
+            ])
+            .is_ok());
+        assert!(rig_app()
+            .try_get_matches_from(["rig", "proj", "sync", "--frozen", "--without-repos=cran"])
             .is_err());
+        assert!(rig_app()
+            .try_get_matches_from(["rig", "proj", "sync", "--locked", "--with-repos", "cran"])
+            .is_err());
+        let matches = rig_app()
+            .try_get_matches_from(["rig", "pkg", "sync", "--index", "cran=https://x.org"])
+            .unwrap();
+        let (_, pkg) = matches.subcommand().unwrap();
+        let (_, sync) = pkg.subcommand().unwrap();
+        let with: Vec<&String> = sync.get_many::<String>("with-repos").unwrap().collect();
+        assert_eq!(with, vec!["cran=https://x.org"]);
 
         // `rig proj add` only has `--with-repos`.
         let add = sub(&["rig", "proj", "add", "--index", "acme=https://x.org", "cli"]);

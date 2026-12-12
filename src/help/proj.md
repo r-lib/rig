@@ -1,9 +1,6 @@
-Manage R projects (experimental)
+Manage R projects
 
 ## Description
-
-Manage R projects. `rig proj` is currently experimental, and might change in
-future versions. Feedback is appreciated.
 
 A project is a directory with an `rproj.toml` manifest file, that declares
 the R packages the project depends on.
@@ -24,8 +21,8 @@ the R packages the project depends on.
 - `rig proj add` and `rig proj remove` adds and removes dependencies to/from
   the project.
 
-- `rig proj test` runs the tests of the project, and `rig proj check` checks
-  a package project with `R CMD check`.
+- `rig proj test` runs the tests of the project, and `rig proj check` checks a
+  package project with `R CMD check`.
 
 - `rig proj scan` finds the packages that the project's code uses, and checks
   or updates the dependencies in `rproj.toml`. `rig proj init --scan` creates a

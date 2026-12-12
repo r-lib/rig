@@ -67,34 +67,33 @@ configuration file takes precedence over rig's built-in default.
   `$XDG_CACHE_HOME/rig`), `~/Library/Caches/com.gaborcsardi.rig` on macOS and
   `%LOCALAPPDATA%\gaborcsardi\rig\cache` on Windows. On Linux and Windows the
   rig log files are also written into a `logs` directory inside it, even if
-  `no-cache` / `--no-cache` is in effect. The log file gets the debug
-  messages of every run. To see them on the screen, use `-v`, or set the
-  `RIG_LOG` environment variable to a filter, e.g. `RIG_LOG=rig=debug`.
+  `no-cache` / `--no-cache` is in effect. The log file gets the debug messages
+  of every run. To see them on the screen, use `-v`, or set the `RIG_LOG`
+  environment variable to a filter, e.g. `RIG_LOG=rig=debug`.
 
 - `concurrent-downloads` (`RIG_CONCURRENT_DOWNLOADS`): the maximum number of
   downloads rig performs at the same time, e.g. when downloading package
   files for a project. Defaults to `50`.
 
 - `concurrent-installs` (`RIG_CONCURRENT_INSTALLS`): the maximum number of
-  packages [`rig proj sync`](proj.qmd#rig-proj-sync) installs at the same time, unless overridden
-  with its own `--max-concurrent` flag. Defaults to the number of CPU cores.
+  packages [`rig proj sync`](proj.qmd#rig-proj-sync) installs at the same time, unless overridden with
+  its own `--max-concurrent` flag. Defaults to the number of CPU cores.
 
-- `prefer-binary` (`RIG_PREFER_BINARY`): the default for `--prefer-binary` in
-  [`rig pkg install`](pkg.qmd#rig-pkg-install) and the [`rig proj`](proj.qmd) commands: `true` looks back through
-  the three newest versions of a package for one with a binary build, a
-  number gives how many versions to look back through, and `false` or `0` turns
-  it off. The command line flag and `prefer-binary` in a project's `rproj.toml`
-  take precedence. Defaults to `false`.
+- `prefer-binary` (`RIG_PREFER_BINARY`): the default for `--prefer-binary` in [`rig
+  pkg install`](pkg.qmd#rig-pkg-install) and the [`rig proj`](proj.qmd) commands: `true` looks back through the three
+  newest versions of a package for one with a binary build, a number gives
+  how many versions to look back through, and `false` or `0` turns it off. The
+  command line flag and `prefer-binary` in a project's `rproj.toml` take
+  precedence. Defaults to `false`.
 
-- `exclude-newer` (`RIG_EXCLUDE_NEWER`): the default for `--exclude-newer` in
-  [`rig pkg install`](pkg.qmd#rig-pkg-install) and the [`rig proj`](proj.qmd) commands: a date, e.g. `2025-06-01`,
-  or a span back from today, e.g. `7 days`. Package versions published after
-  it are ignored. The command line flag and `exclude-newer` in a project's
+- `exclude-newer` (`RIG_EXCLUDE_NEWER`): the default for `--exclude-newer` in [`rig
+  pkg install`](pkg.qmd#rig-pkg-install) and the [`rig proj`](proj.qmd) commands: a date, e.g. `2025-06-01`, or a span
+  back from today, e.g. `7 days`. Package versions published after it are
+  ignored. The command line flag and `exclude-newer` in a project's
   `rproj.toml` take precedence. Not set by default.
 
-- `sysreqs` (`RIG_SYSREQS`): Linux only. What [`rig pkg install`](pkg.qmd#rig-pkg-install) and [`rig proj
-  sync`](proj.qmd#rig-proj-sync) do with the OS packages that the R packages
-  need, see their help:
+- `sysreqs` (`RIG_SYSREQS`): Linux only. What [`rig pkg install`](pkg.qmd#rig-pkg-install) and [`rig proj sync`](proj.qmd#rig-proj-sync)
+  do with the OS packages that the R packages need, see their help:
   - `auto`, the default: install them on the Linux distributions that the
     system requirements rules know, and quietly skip them on others.
   - `true`: the same, but also warn on other distributions.
@@ -114,10 +113,30 @@ configuration file takes precedence over rig's built-in default.
   (`apt-get update`, `zypper refresh`, `apk update`) before installing OS
   packages. Defaults to `true`.
 
-- `sysreqs-rules-url` (`RIG_SYSREQS_RULES_URL`): where rig downloads the
-  [system requirements rules](https://github.com/r-hub/r-system-requirements) from, a gzipped tarball of the repository. rig
+- `sysreqs-rules-url` (`RIG_SYSREQS_RULES_URL`): where rig downloads the [system
+  requirements rules](https://github.com/r-hub/r-system-requirements) from, a gzipped tarball of the repository. rig
   downloads them at most once a day, and uses the copy built into rig if it
   cannot download them.
+
+- `vulns` (`RIG_VULNS`): whether rig looks up the known vulnerabilities of
+  packages from the vulnerabilities API of Posit Package Manager, for the
+  warnings of [`rig proj lock`](proj.qmd#rig-proj-lock) and [`rig pkg install`](pkg.qmd#rig-pkg-install), and for [`rig audit`](audit.qmd).
+  Defaults to `true`. Vulnerabilities in the extended metadata of a
+  repository are reported either way.
+
+- `ppm-blocks` (`RIG_PPM_BLOCKS`): whether rig asks a Posit Package Manager
+  instance of your own which package versions it blocks, so that [`rig proj
+  lock`](proj.qmd#rig-proj-lock) and [`rig pkg install`](pkg.qmd#rig-pkg-install) do not pick them, and [`rig audit`](audit.qmd) reports them.
+  Defaults to `true`. Blocked versions in the extended metadata of a
+  repository are used either way.
+
+- `ppm-address` (`PACKAGEMANAGER_ADDRESS`): the base URL of a Posit Package
+  Manager instance, e.g. `https://ppm.acme.com`. The [`rig ppm`](ppm.qmd) commands query
+  it, and new R installations use its repositories instead of the public
+  ones, see ["Your own Package Manager" in `rig repos --help`](repos.qmd#rig-repos). Defaults to the
+  public P3M, `https://p3m.dev`. Unlike the environment variable, the
+  configuration entry also works when rig runs through `sudo`, or from the
+  macOS menu bar app.
 
 - `positron-setup`: [user mode](../admin-vs-user-mode.qmd) only. Set it to `false` to stop rig from updating
   Positron's settings: adding its R installation root to
@@ -131,4 +150,6 @@ configuration file takes precedence over rig's built-in default.
 
 `rig config list` lists the entries that are currently in the configuration
 file, which is typically fewer than the entries above, because rig only
-writes an entry once you set it.
+writes an entry once you set it. `rig config delete` removes an entry from
+the configuration file, so rig uses its built-in default for it again,
+unless the corresponding environment variable is set.

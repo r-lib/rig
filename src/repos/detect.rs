@@ -5,9 +5,45 @@
 //! * `cran`: a CRAN mirror, with `src/contrib/Meta/archive.rds`.
 //! * `ppm-cran`, `ppm-bioc`: the (non-curated) CRAN and Bioconductor
 //!   repositories of a Posit Package Manager (PPM) instance, at `latest`.
-//! * `ppm-other`: any other R repository of a PPM instance: curated CRAN, git,
-//!   local, or a mix of sources.
-//! * `ppm-snapshot`: a PPM repository at a fixed snapshot (date or id).
+//! * `ppm-cran-extended-offline`: a `ppm-cran` repository, when the extended
+//!   metadata of CRAN (`https://ppm.r-pkg.org/v1`) cannot be reached. rig
+//!   then builds the history of the repository from its own files and the
+//!   copy of the metadata embedded in rig, see [`crate::repos::offline`].
+//! * `ppm-bioc-extended-offline`: the same for a `ppm-bioc` repository, when
+//!   the extended metadata of Bioconductor
+//!   (`https://ppm-bioc.r-pkg.org/v1`) cannot be reached.
+//! * `ppm-curated-cran-external`, `ppm-curated-bioc-external`: a curated
+//!   CRAN or Bioconductor repository of a PPM instance. The metadata of the
+//!   packages comes from an external source, the extended metadata of CRAN
+//!   or Bioconductor, filtered to the curated packages and versions, see
+//!   [`crate::repos::curated`]. The package files come from the repository.
+//! * `ppm-curated-cran-extended-offline`,
+//!   `ppm-curated-bioc-extended-offline`: the same, when the extended
+//!   metadata cannot be reached. rig then builds the history of the curated
+//!   packages from the repository's own files and the metadata embedded in
+//!   rig, see [`crate::repos::offline`].
+//! * `ppm-mixed-cran-external`: a PPM repository with one CRAN or curated
+//!   CRAN source and Git or local sources. Package Manager serves each
+//!   package from one source only. The metadata of the CRAN packages is
+//!   CRAN's extended metadata, filtered to the versions of the repository,
+//!   like for `ppm-curated-cran-external`. The other packages and their
+//!   history come from the repository and the PPM API, like for `ppm-git`.
+//! * `ppm-mixed-cran-extended-offline`: the same, when CRAN's extended
+//!   metadata cannot be reached. rig then builds the history of every
+//!   package from the repository's own files and the metadata embedded in
+//!   rig, like for `ppm-curated-cran-extended-offline`.
+//! * `ppm-other`: any other R repository of a PPM instance: git, local, or a
+//!   mix of sources.
+//!
+//!   PPM has three kinds of curated CRAN sources, see [`CuratedMode`]. The
+//!   type is the same for all three: the repository's own `PACKAGES` and
+//!   `Meta/archive.rds` files, which rig filters with, already serve the
+//!   versions that the mode allows. A curated repository may be at `latest`
+//!   or at a fixed transaction: a transaction id, e.g. `<repo>/63`, or a
+//!   pinned snapshot URL from PPM's Setup page, e.g.
+//!   `<repo>/2026-12-11+MTY6Njk7NTQxQTdDNTk`.
+//! * `ppm-snapshot`: a non-curated PPM repository at a fixed snapshot (a
+//!   date, an id or a pinned snapshot).
 //! * `ppm`: the root of a PPM instance.
 //! * `bioc`: a Bioconductor mirror, either its root, or one of its
 //!   repositories (`packages/<version>/bioc`, etc.).
@@ -36,10 +72,10 @@ use regex::Regex;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
-use crate::download::probe_url;
+use crate::download::{probe_url, UrlProbe};
 use crate::utils::{http_client, http_client_builder};
 
-use super::feed::{BIOC_METADATA_URL, PPM_METADATA_URL};
+use super::feed::{MetadataFeed, BIOC_METADATA_URL, PPM_METADATA_URL};
 use super::latest_bioc_release;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,8 +83,29 @@ use super::latest_bioc_release;
 pub enum RepoType {
     Cran,
     PpmCran,
+    PpmCranExtendedOffline,
     PpmBioc,
+    PpmBiocExtendedOffline,
+    /// A curated CRAN repository of PPM, with CRAN's extended metadata.
+    PpmCuratedCranExternal,
+    /// A curated Bioconductor repository of PPM, with the extended metadata
+    /// of Bioconductor.
+    PpmCuratedBiocExternal,
+    /// A curated CRAN repository of PPM, without CRAN's extended metadata.
+    PpmCuratedCranExtendedOffline,
+    /// A curated Bioconductor repository of PPM, without the extended
+    /// metadata of Bioconductor.
+    PpmCuratedBiocExtendedOffline,
+    /// A PPM repository with one CRAN or curated CRAN source and Git or
+    /// local sources, with CRAN's extended metadata.
+    PpmMixedCranExternal,
+    /// The same, without CRAN's extended metadata.
+    PpmMixedCranExtendedOffline,
     PpmOther,
+    /// A PPM repository whose sources are all Git.
+    PpmGit,
+    /// A PPM repository whose sources are all local, or local and Git.
+    PpmLocal,
     PpmSnapshot,
     Ppm,
     Bioc,
@@ -62,8 +119,18 @@ impl RepoType {
         match self {
             RepoType::Cran => "cran",
             RepoType::PpmCran => "ppm-cran",
+            RepoType::PpmCranExtendedOffline => "ppm-cran-extended-offline",
             RepoType::PpmBioc => "ppm-bioc",
+            RepoType::PpmBiocExtendedOffline => "ppm-bioc-extended-offline",
+            RepoType::PpmCuratedCranExternal => "ppm-curated-cran-external",
+            RepoType::PpmCuratedBiocExternal => "ppm-curated-bioc-external",
+            RepoType::PpmCuratedCranExtendedOffline => "ppm-curated-cran-extended-offline",
+            RepoType::PpmCuratedBiocExtendedOffline => "ppm-curated-bioc-extended-offline",
+            RepoType::PpmMixedCranExternal => "ppm-mixed-cran-external",
+            RepoType::PpmMixedCranExtendedOffline => "ppm-mixed-cran-extended-offline",
             RepoType::PpmOther => "ppm-other",
+            RepoType::PpmGit => "ppm-git",
+            RepoType::PpmLocal => "ppm-local",
             RepoType::PpmSnapshot => "ppm-snapshot",
             RepoType::Ppm => "ppm",
             RepoType::Bioc => "bioc",
@@ -73,11 +140,21 @@ impl RepoType {
         }
     }
 
-    pub const ALL: [RepoType; 10] = [
+    pub const ALL: [RepoType; 20] = [
         RepoType::Cran,
         RepoType::PpmCran,
+        RepoType::PpmCranExtendedOffline,
         RepoType::PpmBioc,
+        RepoType::PpmBiocExtendedOffline,
+        RepoType::PpmCuratedCranExternal,
+        RepoType::PpmCuratedBiocExternal,
+        RepoType::PpmCuratedCranExtendedOffline,
+        RepoType::PpmCuratedBiocExtendedOffline,
+        RepoType::PpmMixedCranExternal,
+        RepoType::PpmMixedCranExtendedOffline,
         RepoType::PpmOther,
+        RepoType::PpmGit,
+        RepoType::PpmLocal,
         RepoType::PpmSnapshot,
         RepoType::Ppm,
         RepoType::Bioc,
@@ -125,6 +202,10 @@ pub struct DetectedRepo {
     pub distro: Option<String>,
     /// The PPM snapshot: `latest`, a date or a snapshot id.
     pub snapshot: Option<String>,
+    /// The kind of curated source of a curated PPM CRAN repository, if the
+    /// PPM API said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curated_mode: Option<CuratedMode>,
     pub bioc_version: Option<String>,
     /// The Bioconductor repository, e.g. `bioc` or `data/annotation`, if the
     /// URL is one Bioconductor repository and not the root of a mirror.
@@ -173,6 +254,7 @@ impl DetectedRepo {
             ppm_repo: None,
             distro: None,
             snapshot: None,
+            curated_mode: None,
             bioc_version: None,
             bioc_subrepo: None,
             extended_flavor: None,
@@ -196,8 +278,20 @@ impl DetectedRepo {
 /// of its extended metadata.
 fn extension_of(repo_type: RepoType) -> (bool, Option<String>) {
     match repo_type {
-        RepoType::Cran | RepoType::PpmCran => (true, Some(PPM_METADATA_URL.to_string())),
-        RepoType::PpmBioc | RepoType::Bioc => (true, Some(BIOC_METADATA_URL.to_string())),
+        RepoType::Cran
+        | RepoType::PpmCran
+        | RepoType::PpmCuratedCranExternal
+        | RepoType::PpmMixedCranExternal => (true, Some(PPM_METADATA_URL.to_string())),
+        // Extended, but from the repository's own files and the metadata
+        // embedded in rig, not from a metadata server.
+        RepoType::PpmCranExtendedOffline
+        | RepoType::PpmBiocExtendedOffline
+        | RepoType::PpmCuratedCranExtendedOffline
+        | RepoType::PpmCuratedBiocExtendedOffline
+        | RepoType::PpmMixedCranExtendedOffline => (true, None),
+        RepoType::PpmBioc | RepoType::Bioc | RepoType::PpmCuratedBiocExternal => {
+            (true, Some(BIOC_METADATA_URL.to_string()))
+        }
         _ => (false, None),
     }
 }
@@ -359,11 +453,13 @@ fn parse_bioc_version_path(url: &str) -> Option<String> {
     }
 }
 
-/// A PPM snapshot that does not move: a date or a snapshot id. `latest` is
-/// not one.
-fn is_fixed_snapshot(s: &str) -> bool {
+/// A PPM snapshot that does not move: a date, a snapshot (transaction) id,
+/// or a pinned snapshot from the Setup page of PPM, `<date>+<id>`. `latest`
+/// is not one.
+pub(crate) fn is_fixed_snapshot(s: &str) -> bool {
     lazy_static::lazy_static! {
-        static ref RE: Regex = Regex::new(r"^(\d{4}-\d{2}-\d{2}|\d+)$").unwrap();
+        static ref RE: Regex =
+            Regex::new(r"^(\d{4}-\d{2}-\d{2}(\+[A-Za-z0-9_-]+)?|\d+)$").unwrap();
     }
     RE.is_match(s)
 }
@@ -515,15 +611,100 @@ impl PpmRepo {
 struct PpmSource {
     #[serde(rename = "type")]
     source_type: i64,
+    /// Curated CRAN only: a strict source.
+    #[serde(default)]
+    strict: bool,
+    /// Curated CRAN only: a source without archived versions.
+    #[serde(default)]
+    no_archived: bool,
+}
+
+/// The kind of a curated CRAN source of PPM. It is set when the source is
+/// created and cannot be changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CuratedMode {
+    /// The default: the packages of the requirements and their
+    /// dependencies, at the CRAN snapshot of the source, at the newest
+    /// version that fits the requirements. Older versions that fit are in
+    /// the archive.
+    Default,
+    /// The same, without archived versions: only the current versions.
+    NoArchived,
+    /// The legacy kind: every version that the source ever served, and only
+    /// those, without the version requirements.
+    Strict,
+}
+
+impl CuratedMode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            CuratedMode::Default => "default",
+            CuratedMode::NoArchived => "no-archived",
+            CuratedMode::Strict => "strict",
+        }
+    }
+
+    /// The mode of a curated CRAN source, from its `strict` and
+    /// `no_archived` flags in the PPM API. A strict source keeps every
+    /// version it served, so `strict` wins.
+    pub(crate) fn from_flags(strict: bool, no_archived: bool) -> CuratedMode {
+        if strict {
+            CuratedMode::Strict
+        } else if no_archived {
+            CuratedMode::NoArchived
+        } else {
+            CuratedMode::Default
+        }
+    }
+
+    /// The mode of a curated CRAN source, from its flags in the PPM API.
+    fn of(source: &PpmSource) -> Option<CuratedMode> {
+        if source.source_type != PPM_SOURCE_CURATED_CRAN {
+            return None;
+        }
+        Some(CuratedMode::from_flags(source.strict, source.no_archived))
+    }
+}
+
+impl std::fmt::Display for CuratedMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 /// PPM source types.
 const PPM_SOURCE_CRAN: i64 = 1;
 const PPM_SOURCE_BIOC: i64 = 7;
+const PPM_SOURCE_GIT: i64 = 3;
+const PPM_SOURCE_LOCAL: i64 = 0;
+pub(crate) const PPM_SOURCE_CURATED_CRAN: i64 = 2;
+const PPM_SOURCE_CURATED_BIOC: i64 = 15;
 
 /// `sources` is not empty and every source is of type `stype`.
 fn all_of(sources: &[i64], stype: i64) -> bool {
     !sources.is_empty() && sources.iter().all(|&s| s == stype)
+}
+
+/// `sources` has exactly one CRAN or curated CRAN source, and at least one
+/// other source, all Git or local: a mixed repository. Package Manager
+/// serves every package from one source only, the first one that has it.
+fn cran_mix(sources: &[i64]) -> bool {
+    let is_cran = |s: &i64| *s == PPM_SOURCE_CRAN || *s == PPM_SOURCE_CURATED_CRAN;
+    sources.iter().filter(|s| is_cran(s)).count() == 1
+        && sources.len() > 1
+        && sources
+            .iter()
+            .filter(|s| !is_cran(s))
+            .all(|&s| s == PPM_SOURCE_GIT || s == PPM_SOURCE_LOCAL)
+}
+
+/// `sources` has a local source, and every other source is local or Git.
+fn local_and_git(sources: &[i64]) -> bool {
+    sources.contains(&PPM_SOURCE_LOCAL)
+        && sources
+            .iter()
+            .all(|&s| s == PPM_SOURCE_LOCAL || s == PPM_SOURCE_GIT)
 }
 
 /// What the PPM API said about a PPM URL.
@@ -536,20 +717,78 @@ pub struct PpmApi {
     /// The source types of repositories, by repository id. Only for the
     /// repository of the URL, or for all R repositories of a PPM root URL.
     pub sources: HashMap<i64, Vec<i64>>,
+    /// The mode of the curated CRAN source of a repository, by repository
+    /// id, for the same repositories as `sources`, if they have one.
+    pub curated_modes: HashMap<i64, CuratedMode>,
     /// The names of the repositories, of the same ones as `sources`, that
     /// serve their own extended metadata, `<base>/<name>/METADATA`.
     /// This metadata has the repository's policy: blocked versions and known
     /// vulnerabilities.
     pub own_metadata: HashSet<String>,
+    /// Whether CRAN's extended metadata (`https://ppm.r-pkg.org/v1`, or
+    /// `RIG_ALLPACKAGES_URL`) could not be reached. Then a CRAN repository
+    /// without its own metadata is `ppm-cran-extended-offline`.
+    pub cran_metadata_offline: bool,
+    /// Whether the extended metadata of Bioconductor
+    /// (`https://ppm-bioc.r-pkg.org/v1`, or `RIG_BIOC_METADATA_URL`) could
+    /// not be reached. Then a Bioconductor repository is
+    /// `ppm-bioc-extended-offline`.
+    pub bioc_metadata_offline: bool,
+}
+
+/// `rtype`, or `ppm-cran-extended-offline` for a CRAN repository that has to
+/// do without extended metadata: it has none of its own, and CRAN's cannot
+/// be reached. Or `ppm-bioc-extended-offline` for a Bioconductor repository,
+/// if the extended metadata of Bioconductor cannot be reached. The same for
+/// the curated repositories, `ppm-curated-cran-extended-offline` and
+/// `ppm-curated-bioc-extended-offline`, and for the mixed CRAN repositories,
+/// `ppm-mixed-cran-extended-offline`.
+fn offline_if_needed(rtype: RepoType, own_metadata: bool, api: &PpmApi) -> RepoType {
+    match rtype {
+        RepoType::PpmCran if !own_metadata && api.cran_metadata_offline => {
+            RepoType::PpmCranExtendedOffline
+        }
+        RepoType::PpmBioc if api.bioc_metadata_offline => RepoType::PpmBiocExtendedOffline,
+        // A curated repository without the external metadata builds the
+        // history of its packages itself.
+        RepoType::PpmCuratedCranExternal if api.cran_metadata_offline => {
+            RepoType::PpmCuratedCranExtendedOffline
+        }
+        RepoType::PpmCuratedBiocExternal if api.bioc_metadata_offline => {
+            RepoType::PpmCuratedBiocExtendedOffline
+        }
+        RepoType::PpmMixedCranExternal if api.cran_metadata_offline => {
+            RepoType::PpmMixedCranExtendedOffline
+        }
+        _ => rtype,
+    }
 }
 
 /// The type of a live (not snapshot) PPM R repository, from its sources, and
-/// whether it is a guess, because the sources are not known.
-fn ppm_repo_type(name: &str, is_bioc: bool, sources: Option<&Vec<i64>>) -> (RepoType, bool) {
+/// whether it is a guess, because the sources are not known. A repository
+/// with a CRAN source and other sources, e.g. GitHub, is a CRAN repository
+/// if it serves its own extended metadata (`own_metadata`): that has every
+/// package of the repository, and replaces CRAN's metadata.
+fn ppm_repo_type(
+    name: &str,
+    is_bioc: bool,
+    sources: Option<&Vec<i64>>,
+    own_metadata: bool,
+) -> (RepoType, bool) {
     match sources {
         // A Bioconductor repository has one source per Bioconductor release.
         Some(src) if all_of(src, PPM_SOURCE_CRAN) => (RepoType::PpmCran, false),
+        Some(src) if own_metadata && src.contains(&PPM_SOURCE_CRAN) => (RepoType::PpmCran, false),
         Some(src) if all_of(src, PPM_SOURCE_BIOC) => (RepoType::PpmBioc, false),
+        Some(src) if all_of(src, PPM_SOURCE_CURATED_CRAN) => {
+            (RepoType::PpmCuratedCranExternal, false)
+        }
+        Some(src) if all_of(src, PPM_SOURCE_CURATED_BIOC) => {
+            (RepoType::PpmCuratedBiocExternal, false)
+        }
+        Some(src) if all_of(src, PPM_SOURCE_GIT) => (RepoType::PpmGit, false),
+        Some(src) if local_and_git(src) => (RepoType::PpmLocal, false),
+        Some(src) if cran_mix(src) => (RepoType::PpmMixedCranExternal, false),
         Some(_) => (RepoType::PpmOther, false),
         None if is_bioc => (RepoType::PpmBioc, true),
         None if name == "cran" => (RepoType::PpmCran, true),
@@ -564,7 +803,10 @@ fn ppm_repo_list(base: &str, repos: &[PpmRepo], api: &PpmApi) -> Vec<PpmRepoInfo
         .iter()
         .filter(|r| r.is_r())
         .map(|r| {
-            let (repo_type, guessed) = ppm_repo_type(&r.name, r.is_bioc(), api.sources.get(&r.id));
+            let own = api.own_metadata.contains(&r.name);
+            let (repo_type, guessed) =
+                ppm_repo_type(&r.name, r.is_bioc(), api.sources.get(&r.id), own);
+            let repo_type = offline_if_needed(repo_type, own, api);
             let (extensible, metadata) = ppm_extension_of(base, &r.name, repo_type, api);
             PpmRepoInfo {
                 name: r.name.clone(),
@@ -639,21 +881,33 @@ fn classify_ppm(url: &str, api: &PpmApi) -> Result<DetectedRepo, Box<dyn Error>>
         None => name == "bioconductor",
     };
 
+    let sources = repo.and_then(|r| api.sources.get(&r.id));
+    let own = api.own_metadata.contains(name);
+    let (rtype, guessed) = ppm_repo_type(name, is_bioc, sources, own);
+
+    // A fixed snapshot of a curated repository is still a curated
+    // repository, see `crate::repos::curated`: its `PACKAGES` and
+    // `archive.rds` at that transaction are the curated set. Any other
+    // repository at a fixed snapshot is a plain CRAN-like repository.
+    // No snapshot is the same as `latest`.
+    let curated = matches!(
+        rtype,
+        RepoType::PpmCuratedCranExternal | RepoType::PpmCuratedBiocExternal
+    );
     match path.snapshot.as_deref() {
-        Some(s) if s != "latest" => {
+        Some(s) if s != "latest" && !(curated && is_fixed_snapshot(s)) => {
             let mut d = mk(RepoType::PpmSnapshot);
             if !is_fixed_snapshot(s) {
                 d.notes.push(format!("Unknown PPM snapshot: '{}'", s));
             }
             return Ok(d);
         }
-        // No snapshot is the same as `latest`.
         _ => {}
     }
 
-    let sources = repo.and_then(|r| api.sources.get(&r.id));
-    let (rtype, guessed) = ppm_repo_type(name, is_bioc, sources);
+    let rtype = offline_if_needed(rtype, own, api);
     let mut d = mk(rtype);
+    d.curated_mode = repo.and_then(|r| api.curated_modes.get(&r.id).copied());
     if rtype == RepoType::PpmCran {
         (d.extensible, d.metadata) = ppm_extension_of(&base, name, rtype, api);
     }
@@ -674,8 +928,18 @@ pub(crate) fn describe(url: &str, rtype: RepoType) -> DetectedRepo {
     let mut d = DetectedRepo::new(&url, rtype);
     match rtype {
         RepoType::PpmCran
+        | RepoType::PpmCranExtendedOffline
         | RepoType::PpmBioc
+        | RepoType::PpmBiocExtendedOffline
+        | RepoType::PpmCuratedCranExternal
+        | RepoType::PpmCuratedBiocExternal
+        | RepoType::PpmCuratedCranExtendedOffline
+        | RepoType::PpmCuratedBiocExtendedOffline
+        | RepoType::PpmMixedCranExternal
+        | RepoType::PpmMixedCranExtendedOffline
         | RepoType::PpmOther
+        | RepoType::PpmGit
+        | RepoType::PpmLocal
         | RepoType::PpmSnapshot
         | RepoType::Ppm => {
             let (base, rest) = split_ppm_url(&url, None);
@@ -783,11 +1047,17 @@ async fn ppm_api(client: &reqwest::Client, url: &str) -> PpmApi {
         async move { get_json::<Vec<PpmSource>>(client, &surl).await }
     }))
     .await;
-    let sources = wanted
-        .iter()
-        .zip(found)
-        .filter_map(|(r, s)| s.map(|s| (r.id, s.iter().map(|s| s.source_type).collect())))
-        .collect();
+    let mut curated_modes = HashMap::new();
+    let mut sources = HashMap::new();
+    for (r, s) in wanted.iter().zip(found) {
+        let Some(s) = s else {
+            continue;
+        };
+        if let Some(mode) = s.iter().find_map(CuratedMode::of) {
+            curated_modes.insert(r.id, mode);
+        }
+        sources.insert(r.id, s.iter().map(|s| s.source_type).collect());
+    }
 
     let found = future::join_all(wanted.iter().map(|r| {
         let murl = format!("{}/{}/METADATA", base, r.name);
@@ -805,53 +1075,92 @@ async fn ppm_api(client: &reqwest::Client, url: &str) -> PpmApi {
         base: Some(base),
         repos: Some(repos),
         sources,
+        curated_modes,
         own_metadata,
+        cran_metadata_offline: false,
+        bioc_metadata_offline: false,
     }
 }
 
+/// Whether the extended metadata at `url`, of `what` (e.g. `CRAN`), cannot
+/// be reached, from its `probe`.
+fn metadata_offline(what: &str, url: &str, probe: &UrlProbe) -> bool {
+    if matches!(probe.status, Some(200..=299)) {
+        return false;
+    }
+    debug!(
+        "{} extended metadata at {} is not available ({}), PPM {} repositories \
+         without their own metadata are offline",
+        what,
+        url,
+        probe
+            .error
+            .clone()
+            .or_else(|| probe.status.map(|s| format!("HTTP {}", s)))
+            .unwrap_or_default(),
+        what
+    );
+    true
+}
+
 /// Detect the type of the repository at `url`.
-#[tokio::main]
-pub async fn detect_repo_type(url: &str) -> Result<DetectedRepo, Box<dyn Error>> {
-    let url = normalize_url(url);
-    let bioc_version = match latest_bioc_release() {
-        Some(v) => v,
-        None => bail!("Cannot determine the current Bioconductor version"),
-    };
-    let paths = probe_paths(&bioc_version);
+pub fn detect_repo_type(url: &str) -> Result<DetectedRepo, Box<dyn Error>> {
+    crate::utils::block_on(async move {
+        let url = normalize_url(url);
+        let bioc_version = match latest_bioc_release() {
+            Some(v) => v,
+            None => bail!("Cannot determine the current Bioconductor version"),
+        };
+        let paths = probe_paths(&bioc_version);
 
-    if url.to_lowercase().starts_with("file://") {
-        return Ok(classify(&url, &probe_files(&url, &paths)?));
-    }
-    if Url::parse(&url).is_err() {
-        bail!("Invalid repository URL: {}", url);
-    }
-
-    let client = http_client_builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .unwrap_or_else(|_| http_client());
-    let client = &client;
-    let probes = future::join_all(paths.iter().map(|p| {
-        let purl = format!("{}/{}", url, p);
-        async move {
-            let r = probe_url(client, &purl).await;
-            Probe {
-                status: redirected_away(&purl, r.final_url.as_deref())
-                    .then_some(404)
-                    .or(r.status),
-                repository_type: r.repository_type,
-            }
+        if url.to_lowercase().starts_with("file://") {
+            return Ok(classify(&url, &probe_files(&url, &paths)?));
         }
-    }))
-    .await;
-    let probes = probes_from_vec(probes);
+        if Url::parse(&url).is_err() {
+            bail!("Invalid repository URL: {}", url);
+        }
 
-    if probes.is_ppm() {
-        let api = ppm_api(client, &url).await;
-        classify_ppm(&url, &api)
-    } else {
-        Ok(classify(&url, &probes))
-    }
+        let client = http_client_builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .unwrap_or_else(|_| http_client());
+        let client = &client;
+        let probes = future::join_all(paths.iter().map(|p| {
+            let purl = format!("{}/{}", url, p);
+            async move {
+                let r = probe_url(client, &purl).await;
+                Probe {
+                    status: redirected_away(&purl, r.final_url.as_deref())
+                        .then_some(404)
+                        .or(r.status),
+                    repository_type: r.repository_type,
+                }
+            }
+        }))
+        .await;
+        let probes = probes_from_vec(probes);
+
+        if probes.is_ppm() {
+            // Whether CRAN's extended metadata can be reached decides between
+            // `ppm-cran` and `ppm-cran-extended-offline`, and the same for
+            // Bioconductor's and `ppm-bioc`. Asked at the same time as the
+            // API, Bioconductor's for the current release.
+            let cran_metadata = MetadataFeed::cran().allpackages_url;
+            let bioc_metadata = MetadataFeed::bioc(&bioc_version).allpackages_url;
+            let (mut api, cran_probe, bioc_probe) = future::join3(
+                ppm_api(client, &url),
+                probe_url(client, &cran_metadata),
+                probe_url(client, &bioc_metadata),
+            )
+            .await;
+            api.cran_metadata_offline = metadata_offline("CRAN", &cran_metadata, &cran_probe);
+            api.bioc_metadata_offline =
+                metadata_offline("Bioconductor", &bioc_metadata, &bioc_probe);
+            classify_ppm(&url, &api)
+        } else {
+            Ok(classify(&url, &probes))
+        }
+    })
 }
 
 #[cfg(test)]
@@ -946,7 +1255,10 @@ mod tests {
                 repo(6, "snapshot", "R"),
             ]),
             sources,
+            curated_modes: HashMap::new(),
             own_metadata: HashSet::new(),
+            cran_metadata_offline: false,
+            bioc_metadata_offline: false,
         }
     }
 
@@ -954,6 +1266,9 @@ mod tests {
     fn test_snapshot_segment() {
         assert!(is_fixed_snapshot("2026-04-27"));
         assert!(is_fixed_snapshot("123456"));
+        assert!(is_fixed_snapshot("2026-12-11+MTY6Njk7NTQxQTdDNTk"));
+        assert!(is_fixed_snapshot("2026-12-11+qpaS1KXL"));
+        assert!(!is_fixed_snapshot("2026-12-11+"));
         assert!(!is_fixed_snapshot("latest"));
         assert!(!is_fixed_snapshot("jammy"));
     }
@@ -1154,12 +1469,37 @@ mod tests {
         assert!(d.extensible);
         assert_eq!(d.metadata.as_deref(), Some("https://p3m.dev/cran"));
 
-        // Only a CRAN repository uses its own metadata, for now.
-        let mut other = p3m_api(Some(vec![PPM_SOURCE_CRAN, 3]));
+        // A repository with CRAN and other sources, with its own metadata,
+        // is a CRAN repository, with that metadata.
+        let mut other = p3m_api(Some(vec![3, PPM_SOURCE_CRAN]));
         other.own_metadata.insert("all".to_string());
         let d = classify_ppm("https://p3m.dev/all/latest", &other).unwrap();
-        assert_eq!(d.repo_type, RepoType::PpmOther);
+        assert_eq!(d.repo_type, RepoType::PpmCran);
+        assert!(d.extensible);
+        assert_eq!(d.metadata.as_deref(), Some("https://p3m.dev/all"));
+
+        // But not without a CRAN source: only Git sources make a Git
+        // repository.
+        let mut git = p3m_api(Some(vec![PPM_SOURCE_GIT]));
+        git.own_metadata.insert("all".to_string());
+        let d = classify_ppm("https://p3m.dev/all/latest", &git).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmGit);
         assert_eq!(d.metadata, None);
+
+        // Local sources, possibly with Git sources, make a local
+        // repository.
+        let local = p3m_api(Some(vec![PPM_SOURCE_LOCAL]));
+        let d = classify_ppm("https://p3m.dev/all/latest", &local).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmLocal);
+        assert_eq!(d.metadata, None);
+        let mixed = p3m_api(Some(vec![PPM_SOURCE_GIT, PPM_SOURCE_LOCAL]));
+        let d = classify_ppm("https://p3m.dev/all/latest", &mixed).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmLocal);
+
+        // But not with other sources.
+        let other = p3m_api(Some(vec![PPM_SOURCE_LOCAL, PPM_SOURCE_BIOC]));
+        let d = classify_ppm("https://p3m.dev/all/latest", &other).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmOther);
 
         // And the same for the repositories of a PPM root.
         let d = classify_ppm("https://p3m.dev", &api).unwrap();
@@ -1168,16 +1508,225 @@ mod tests {
     }
 
     #[test]
+    fn test_classify_ppm_cran_offline() {
+        // Without CRAN's extended metadata, a CRAN repository is offline.
+        let mut api = p3m_api(Some(vec![PPM_SOURCE_CRAN]));
+        api.cran_metadata_offline = true;
+        let d = classify_ppm("https://p3m.dev/cran/__linux__/jammy/latest", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmCranExtendedOffline);
+        assert!(d.extensible);
+        assert_eq!(d.metadata, None);
+        assert_eq!(d.ppm_base.as_deref(), Some("https://p3m.dev"));
+        assert_eq!(d.ppm_repo.as_deref(), Some("cran"));
+
+        // Its own metadata does not need CRAN's.
+        api.own_metadata.insert("cran".to_string());
+        let d = classify_ppm("https://p3m.dev/cran/latest", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmCran);
+        assert_eq!(d.metadata.as_deref(), Some("https://p3m.dev/cran"));
+
+        // Other repositories and snapshots are not affected.
+        let d = classify_ppm("https://p3m.dev/cran/2026-04-27", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmSnapshot);
+        let mut bioc = p3m_api(Some(vec![PPM_SOURCE_BIOC]));
+        bioc.cran_metadata_offline = true;
+        let d = classify_ppm("https://p3m.dev/bioconductor/latest", &bioc).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmBioc);
+
+        // The repositories of a PPM root, too.
+        let mut api = p3m_api(Some(vec![PPM_SOURCE_CRAN]));
+        api.cran_metadata_offline = true;
+        let d = classify_ppm("https://p3m.dev", &api).unwrap();
+        let cran = d.ppm_repos.iter().find(|r| r.name == "cran").unwrap();
+        assert_eq!(cran.repo_type, RepoType::PpmCranExtendedOffline);
+        assert_eq!(cran.metadata, None);
+    }
+
+    #[test]
+    fn test_classify_ppm_bioc_offline() {
+        // Without Bioconductor's extended metadata, a Bioconductor
+        // repository is offline.
+        let mut api = p3m_api(Some(vec![PPM_SOURCE_BIOC]));
+        api.bioc_metadata_offline = true;
+        let d = classify_ppm("https://p3m.dev/bioconductor/latest", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmBiocExtendedOffline);
+        assert!(d.extensible);
+        assert_eq!(d.metadata, None);
+        assert_eq!(d.ppm_base.as_deref(), Some("https://p3m.dev"));
+        assert_eq!(d.ppm_repo.as_deref(), Some("bioconductor"));
+
+        // A release URL keeps its release.
+        let d = classify_ppm(
+            "https://p3m.dev/bioconductor/__linux__/noble/latest/packages/3.22",
+            &api,
+        )
+        .unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmBiocExtendedOffline);
+        assert_eq!(d.bioc_version.as_deref(), Some("3.22"));
+
+        // A single Bioconductor repository is CRAN-like anyway.
+        let d = classify_ppm(
+            "https://p3m.dev/bioconductor/latest/packages/3.22/bioc",
+            &api,
+        )
+        .unwrap();
+        assert_eq!(d.bioc_subrepo.as_deref(), Some("bioc"));
+        assert!(!d.extensible);
+
+        // Snapshots and CRAN repositories are not affected.
+        let d = classify_ppm("https://p3m.dev/bioconductor/2025-11-01", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmSnapshot);
+        let mut cran = p3m_api(Some(vec![PPM_SOURCE_CRAN]));
+        cran.bioc_metadata_offline = true;
+        let d = classify_ppm("https://p3m.dev/cran/latest", &cran).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmCran);
+
+        // The repositories of a PPM root, too.
+        let d = classify_ppm("https://p3m.dev", &api).unwrap();
+        let bioc = d
+            .ppm_repos
+            .iter()
+            .find(|r| r.name == "bioconductor")
+            .unwrap();
+        assert_eq!(bioc.repo_type, RepoType::PpmBiocExtendedOffline);
+        assert_eq!(bioc.metadata, None);
+    }
+
+    #[test]
+    fn test_describe_bioc_offline() {
+        let d = describe(
+            "https://ppm.acme.com/bioc/latest/packages/3.21/",
+            RepoType::PpmBiocExtendedOffline,
+        );
+        assert_eq!(d.ppm_base.as_deref(), Some("https://ppm.acme.com"));
+        assert_eq!(d.ppm_repo.as_deref(), Some("bioc"));
+        assert_eq!(d.bioc_version.as_deref(), Some("3.21"));
+        assert!(d.extensible);
+        assert_eq!(d.metadata, None);
+        assert_eq!(
+            "ppm-bioc-extended-offline".parse::<RepoType>().unwrap(),
+            RepoType::PpmBiocExtendedOffline
+        );
+    }
+
+    #[test]
+    fn test_describe_offline() {
+        let d = describe(
+            "https://ppm.acme.com/cran/__linux__/noble/latest/",
+            RepoType::PpmCranExtendedOffline,
+        );
+        assert_eq!(d.url, "https://ppm.acme.com/cran/__linux__/noble/latest");
+        assert_eq!(d.ppm_base.as_deref(), Some("https://ppm.acme.com"));
+        assert_eq!(d.ppm_repo.as_deref(), Some("cran"));
+        assert_eq!(d.distro.as_deref(), Some("noble"));
+        assert!(d.extensible);
+        assert_eq!(d.metadata, None);
+        assert_eq!(
+            "ppm-cran-extended-offline".parse::<RepoType>().unwrap(),
+            RepoType::PpmCranExtendedOffline
+        );
+    }
+
+    #[test]
+    fn test_classify_ppm_mixed_cran() {
+        for sources in [
+            vec![PPM_SOURCE_GIT, PPM_SOURCE_CRAN],
+            vec![PPM_SOURCE_LOCAL, PPM_SOURCE_CURATED_CRAN],
+            vec![PPM_SOURCE_GIT, PPM_SOURCE_LOCAL, PPM_SOURCE_CRAN],
+        ] {
+            let api = p3m_api(Some(sources.clone()));
+            let d = classify_ppm("https://p3m.dev/all/latest", &api).unwrap();
+            assert_eq!(d.repo_type, RepoType::PpmMixedCranExternal, "{:?}", sources);
+            assert!(d.extensible);
+            assert_eq!(d.metadata.as_deref(), Some(PPM_METADATA_URL));
+
+            // Without CRAN's extended metadata it is offline.
+            let mut api = p3m_api(Some(sources.clone()));
+            api.cran_metadata_offline = true;
+            let d = classify_ppm("https://p3m.dev/all/latest", &api).unwrap();
+            assert_eq!(d.repo_type, RepoType::PpmMixedCranExtendedOffline);
+            assert!(d.extensible);
+            assert_eq!(d.metadata, None);
+
+            // Bioconductor's does not matter.
+            let mut api = p3m_api(Some(sources.clone()));
+            api.bioc_metadata_offline = true;
+            let d = classify_ppm("https://p3m.dev/all/latest", &api).unwrap();
+            assert_eq!(d.repo_type, RepoType::PpmMixedCranExternal);
+        }
+
+        // With its own metadata it is a CRAN repository, as before.
+        let mut api = p3m_api(Some(vec![PPM_SOURCE_GIT, PPM_SOURCE_CRAN]));
+        api.own_metadata.insert("all".to_string());
+        let d = classify_ppm("https://p3m.dev/all/latest", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmCran);
+
+        for t in [
+            RepoType::PpmMixedCranExternal,
+            RepoType::PpmMixedCranExtendedOffline,
+        ] {
+            assert_eq!(t.as_str().parse::<RepoType>().unwrap(), t);
+        }
+    }
+
+    #[test]
     fn test_classify_ppm_other() {
-        let api = p3m_api(Some(vec![PPM_SOURCE_CRAN, 3]));
+        let api = p3m_api(Some(vec![PPM_SOURCE_CRAN, PPM_SOURCE_BIOC]));
         let d = classify_ppm("https://p3m.dev/all/latest", &api).unwrap();
         assert_eq!(d.repo_type, RepoType::PpmOther);
         assert!(!d.extensible);
-
-        // Curated CRAN has a source type of its own.
-        let api = p3m_api(Some(vec![2]));
-        let d = classify_ppm("https://p3m.dev/cran/latest", &api).unwrap();
+        // Two CRAN sources are not a mixed repository either.
+        let api = p3m_api(Some(vec![
+            PPM_SOURCE_CRAN,
+            PPM_SOURCE_CURATED_CRAN,
+            PPM_SOURCE_GIT,
+        ]));
+        let d = classify_ppm("https://p3m.dev/all/latest", &api).unwrap();
         assert_eq!(d.repo_type, RepoType::PpmOther);
+
+        // Curated CRAN and Bioconductor have source types of their own.
+        let api = p3m_api(Some(vec![PPM_SOURCE_CURATED_CRAN]));
+        let d = classify_ppm("https://p3m.dev/cran/latest", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmCuratedCranExternal);
+        assert!(d.extensible);
+        assert_eq!(d.metadata.as_deref(), Some(PPM_METADATA_URL));
+        let api = p3m_api(Some(vec![PPM_SOURCE_CURATED_BIOC]));
+        let d = classify_ppm("https://p3m.dev/bioconductor/latest", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmCuratedBiocExternal);
+        assert_eq!(d.metadata.as_deref(), Some(BIOC_METADATA_URL));
+
+        // A mix of curated and Git sources is not curated, it is mixed.
+        let api = p3m_api(Some(vec![PPM_SOURCE_CURATED_CRAN, PPM_SOURCE_GIT]));
+        let d = classify_ppm("https://p3m.dev/cran/latest", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmMixedCranExternal);
+
+        // Without the external metadata a curated repository is offline.
+        let mut api = p3m_api(Some(vec![PPM_SOURCE_CURATED_CRAN]));
+        api.cran_metadata_offline = true;
+        let d = classify_ppm("https://p3m.dev/cran/latest", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmCuratedCranExtendedOffline);
+        assert!(d.extensible);
+        assert_eq!(d.metadata, None);
+        let mut api = p3m_api(Some(vec![PPM_SOURCE_CURATED_BIOC]));
+        api.bioc_metadata_offline = true;
+        let d = classify_ppm("https://p3m.dev/bioconductor/latest", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmCuratedBiocExtendedOffline);
+        assert!(d.extensible);
+        // Only the metadata of its own kind matters.
+        let mut api = p3m_api(Some(vec![PPM_SOURCE_CURATED_CRAN]));
+        api.bioc_metadata_offline = true;
+        let d = classify_ppm("https://p3m.dev/cran/latest", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmCuratedCranExternal);
+
+        // The type names round trip.
+        for t in [
+            RepoType::PpmCuratedCranExternal,
+            RepoType::PpmCuratedBiocExternal,
+            RepoType::PpmCuratedCranExtendedOffline,
+            RepoType::PpmCuratedBiocExtendedOffline,
+        ] {
+            assert_eq!(t.as_str().parse::<RepoType>().unwrap(), t);
+        }
     }
 
     #[test]
@@ -1226,6 +1775,78 @@ mod tests {
     }
 
     #[test]
+    fn test_classify_ppm_curated_snapshot() {
+        // A curated repository at a fixed transaction is still curated.
+        let mut api = p3m_api(Some(vec![PPM_SOURCE_CURATED_CRAN]));
+        api.curated_modes = HashMap::from([(2, CuratedMode::Strict)]);
+        for (url, snapshot) in [
+            ("https://p3m.dev/cran/63", "63"),
+            ("https://p3m.dev/cran/__linux__/jammy/63", "63"),
+            (
+                "https://p3m.dev/cran/2026-12-11+MTY6Njk7NTQxQTdDNTk",
+                "2026-12-11+MTY6Njk7NTQxQTdDNTk",
+            ),
+        ] {
+            let d = classify_ppm(url, &api).unwrap();
+            assert_eq!(d.repo_type, RepoType::PpmCuratedCranExternal, "{}", url);
+            assert_eq!(d.snapshot.as_deref(), Some(snapshot), "{}", url);
+            assert_eq!(d.curated_mode, Some(CuratedMode::Strict), "{}", url);
+            assert!(d.extensible);
+        }
+        // At `latest`, too.
+        let d = classify_ppm("https://p3m.dev/cran/latest", &api).unwrap();
+        assert_eq!(d.curated_mode, Some(CuratedMode::Strict));
+        // Offline, too.
+        api.cran_metadata_offline = true;
+        let d = classify_ppm("https://p3m.dev/cran/63", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmCuratedCranExtendedOffline);
+
+        // Curated Bioconductor.
+        let api = p3m_api(Some(vec![PPM_SOURCE_CURATED_BIOC]));
+        let d = classify_ppm("https://p3m.dev/bioconductor/63", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmCuratedBiocExternal);
+        assert_eq!(d.curated_mode, None);
+
+        // An unknown snapshot is not.
+        let api = p3m_api(Some(vec![PPM_SOURCE_CURATED_CRAN]));
+        let d = classify_ppm("https://p3m.dev/cran/foo", &api).unwrap();
+        assert_eq!(d.repo_type, RepoType::PpmSnapshot);
+    }
+
+    #[test]
+    fn test_curated_mode() {
+        let src = |t, strict, no_archived| PpmSource {
+            source_type: t,
+            strict,
+            no_archived,
+        };
+        let of = |t, strict, no_archived| CuratedMode::of(&src(t, strict, no_archived));
+        assert_eq!(
+            of(PPM_SOURCE_CURATED_CRAN, false, false),
+            Some(CuratedMode::Default)
+        );
+        assert_eq!(
+            of(PPM_SOURCE_CURATED_CRAN, true, false),
+            Some(CuratedMode::Strict)
+        );
+        assert_eq!(
+            of(PPM_SOURCE_CURATED_CRAN, false, true),
+            Some(CuratedMode::NoArchived)
+        );
+        assert_eq!(of(PPM_SOURCE_CRAN, false, true), None);
+        assert_eq!(CuratedMode::from_flags(true, true), CuratedMode::Strict);
+        assert_eq!(
+            CuratedMode::from_flags(false, true),
+            CuratedMode::NoArchived
+        );
+        assert_eq!(CuratedMode::from_flags(false, false), CuratedMode::Default);
+        let json = r#"[{"id":16,"type":2,"strict":true},{"id":15,"type":2,"no_archived":true}]"#;
+        let srcs: Vec<PpmSource> = serde_json::from_str(json).unwrap();
+        assert_eq!(CuratedMode::of(&srcs[0]), Some(CuratedMode::Strict));
+        assert_eq!(CuratedMode::of(&srcs[1]), Some(CuratedMode::NoArchived));
+    }
+
+    #[test]
     fn test_classify_ppm_root() {
         let mut api = p3m_api(None);
         api.sources = HashMap::from([
@@ -1235,6 +1856,7 @@ mod tests {
         ]);
         let d = classify_ppm("https://p3m.dev", &api).unwrap();
         assert_eq!(d.repo_type, RepoType::Ppm);
+        // Without its own metadata, a CRAN and Git repository is mixed.
         assert!(!d.guessed);
         assert!(d.extensible);
         // `pypi` is left out.
@@ -1246,7 +1868,7 @@ mod tests {
         assert_eq!(
             types,
             vec![
-                ("all", RepoType::PpmOther, false),
+                ("all", RepoType::PpmMixedCranExternal, false),
                 ("cran", RepoType::PpmCran, false),
                 ("bioconductor", RepoType::PpmBioc, false),
                 // No sources for this one: a guess from the name.

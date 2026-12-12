@@ -52,20 +52,27 @@ Each command's help lives in one Markdown file, `src/help/<command-path>.md`
 paragraph** before the first heading is the short summary (clap's `about`, shown
 in `-h` and the parent command's subcommand list) and everything from the
 `## Description` heading onward is the long help (`long_about`, shown in
-`--help`). The dev-only `xtask` crate renders both parts to colored ANSI and
-writes `ABOUT_*` / `HELP_*` `&str` constants to the committed
-`src/help-generated.in`, which `src/args.rs` includes and passes to
-`.about(...)` / `.long_about(...)`. Edit the Markdown, then regenerate with
-`make help` (`cargo xtask gen-help`); never hand-edit `src/help-generated.in`.
-CI runs `cargo xtask gen-help --check` to catch stale output. The same Markdown
+`--help`). At build time, the build script of the `rig-help` workspace crate
+(`rig-help/build.rs`, renderer in `rig-help/build/render.rs`) renders both
+parts to colored ANSI `ABOUT_*` / `HELP_*` `&str` constants, which
+`src/args.rs` imports (`use rig_help::*`) and passes to `.about(...)` /
+`.long_about(...)`. rig depends on `rig-help` both as a normal and as a build
+dependency, because `build.rs` includes `src/args.rs` to generate the shell
+completions. Edit the Markdown, then run `make help`, which rewraps the prose
+(`cargo xtask fmt-help`); the next `cargo build` picks up the change. The
+renderer keeps the source line breaks, so
+`fmt-help` fills paragraphs and list items to 75 visible columns (backticks,
+link brackets and targets, and emphasis markers do not count; list
+indentation does), and leaves headings, code blocks and tables alone. CI runs
+`cargo xtask fmt-help --check` to catch unwrapped files. The same Markdown
 files are consumed by `website/gen-cli-reference.sh` for the web reference.
 
 You may use **Markdown links** in help files, e.g. to point at a guide page or
 another command. The web CLI reference renders them as real links, while
-`--help` shows only the link *text* (the xtask ANSI renderer drops the URL). So
+`--help` shows only the link *text* (the ANSI renderer drops the URL). So
 wrapping words that are already in the prose, e.g. `[user mode](...)`, adds a
 link on the website without changing the terminal output at all —
-`src/help-generated.in` stays byte-for-byte identical. Because all help prose is
+the rendered help constants stay byte-for-byte identical. Because all help prose is
 rendered inside `website/reference/`, write link targets relative to that
 directory: `../<page>.qmd` for a guide page (e.g.
 `../admin-vs-user-mode.qmd`, `../faq.qmd`, `../install.qmd`), `<cmd>.qmd` for a
@@ -210,6 +217,14 @@ The project produces two artifacts:
 2. `libriglib.a` static library - used by the macOS menu bar app
 
 Shell completions (bash, zsh, fish, elvish, PowerShell) are auto-generated during build via `build.rs`.
+
+`build.rs` also downloads the current CRAN and Bioconductor (3.10 and later)
+`ALLPACKAGES.zst` metadata with `curl` and builds the compressed copy that
+rig embeds (`src/repos/allpackages_embed/`), so a build needs network
+access the first time. The downloads are cached in
+`target/allpackages-download/`, shared by all builds, so later builds work
+offline; set `RIG_ALLPACKAGES_REFRESH=1` (and touch a source file) or
+`cargo clean` to download them again.
 
 ## Key Dependencies
 

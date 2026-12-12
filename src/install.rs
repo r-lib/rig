@@ -1551,8 +1551,7 @@ pub fn install_packages(
         }
     });
 
-    let rt = tokio::runtime::Runtime::new()?;
-    let result = rt.block_on(install_package_tree_with_progress(
+    let result = crate::utils::block_on(install_package_tree_with_progress(
         packages,
         library_path,
         r_binary,

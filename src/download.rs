@@ -12,7 +12,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 use std::time::SystemTime;
 
-use filetime::FileTime;
 use log::debug;
 use reqwest::StatusCode;
 
@@ -123,95 +122,97 @@ pub fn write_etag_file(path: &Path, etag: Option<&str>) {
 /// `None` if the server does not send one, or cannot be reached: then
 /// `rig add devel`/`rig add next` simply reinstall, and the actual download
 /// reports any network problem.
-#[tokio::main]
-pub async fn get_etag_(url: &str) -> Option<String> {
-    let client = http_client();
-    let resp = match crate::auth::head(&client, url).send().await {
-        Ok(resp) => resp,
-        Err(err) => {
-            debug!("Cannot get the ETag of {}: {}", url, err);
+pub fn get_etag_(url: &str) -> Option<String> {
+    crate::utils::block_on(async move {
+        let client = http_client();
+        let resp = match crate::auth::head(&client, url).send().await {
+            Ok(resp) => resp,
+            Err(err) => {
+                debug!("Cannot get the ETag of {}: {}", url, err);
+                return None;
+            }
+        };
+        if !resp.status().is_success() {
+            debug!("Cannot get the ETag of {}: HTTP {}", url, resp.status());
             return None;
         }
-    };
-    if !resp.status().is_success() {
-        debug!("Cannot get the ETag of {}: HTTP {}", url, resp.status());
-        return None;
-    }
-    let etag = resp
-        .headers()
-        .get("etag")
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string());
-    debug!("ETag of {} is {:?}", url, etag);
-    etag
+        let etag = resp
+            .headers()
+            .get("etag")
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.to_string());
+        debug!("ETag of {} is {:?}", url, etag);
+        etag
+    })
 }
 
-#[tokio::main]
-pub async fn download_file(
+pub fn download_file(
     client: &reqwest::Client,
     url: &str,
     opath: &OsStr,
 ) -> Result<(), Box<dyn Error>> {
-    let mut path = opath.to_os_string();
-    path.push(".tmp");
-    let path = Path::new(&path);
-    let resp = crate::auth::get(client, url).send().await;
-    let resp = match resp {
-        Ok(resp) => resp,
-        Err(err) => {
-            bail!("HTTP error at {}: {}", url, err)
-        }
-    };
-    if !resp.status().is_success() {
-        let unexpected = UnexpectedStatus {
-            url: url.to_string(),
-            status: resp.status(),
-            retry_after: None,
-            rate_limit: None,
-            body: error_body(resp).await,
-        };
-        bail!("HTTP error at {}: {}", url, unexpected.reason())
-    }
-
-    // If dirname(path) is / then this is None
-    let dir = Path::new(&path).parent();
-    if let Some(dir) = dir {
-        if let Err(err) = std::fs::create_dir_all(dir) {
-            let dir = dir.to_str().unwrap_or("???");
-            bail!("Cannot create directory {}: {}", dir, err)
-        };
-    };
-    let file = File::create(path);
-    let mut file = match file {
-        Ok(file) => file,
-        Err(err) => {
-            bail!("Cannot create file '{}': {}", path.display(), err)
-        }
-    };
-    let mut stream = resp.bytes_stream();
-
-    while let Some(item) = stream.next().await {
-        let chunk = match item {
-            Ok(chunk) => chunk,
+    crate::utils::block_on(async move {
+        let mut path = opath.to_os_string();
+        path.push(".tmp");
+        let path = Path::new(&path);
+        let resp = crate::auth::get(client, url).send().await;
+        let resp = match resp {
+            Ok(resp) => resp,
             Err(err) => {
                 bail!("HTTP error at {}: {}", url, err)
             }
         };
-        if let Err(err) = file.write(&chunk) {
-            bail!("Failed to write to file {}: {}", path.display(), err)
+        if !resp.status().is_success() {
+            let unexpected = UnexpectedStatus {
+                url: url.to_string(),
+                status: resp.status(),
+                retry_after: None,
+                rate_limit: None,
+                body: error_body(resp).await,
+            };
+            bail!("HTTP error at {}: {}", url, unexpected.reason())
+        }
+
+        // If dirname(path) is / then this is None
+        let dir = Path::new(&path).parent();
+        if let Some(dir) = dir {
+            if let Err(err) = std::fs::create_dir_all(dir) {
+                let dir = dir.to_str().unwrap_or("???");
+                bail!("Cannot create directory {}: {}", dir, err)
+            };
         };
-    }
+        let file = File::create(path);
+        let mut file = match file {
+            Ok(file) => file,
+            Err(err) => {
+                bail!("Cannot create file '{}': {}", path.display(), err)
+            }
+        };
+        let mut stream = resp.bytes_stream();
 
-    if let Err(err) = std::fs::rename(Path::new(&path), Path::new(&opath)) {
-        bail!(
-            "Failed to rename downloaded file {} to {}: {}",
-            path.display(),
-            Path::new(&opath).display(),
-            err
-        )
-    };
+        while let Some(item) = stream.next().await {
+            let chunk = match item {
+                Ok(chunk) => chunk,
+                Err(err) => {
+                    bail!("HTTP error at {}: {}", url, err)
+                }
+            };
+            if let Err(err) = file.write(&chunk) {
+                bail!("Failed to write to file {}: {}", path.display(), err)
+            };
+        }
 
-    Ok(())
+        if let Err(err) = std::fs::rename(Path::new(&path), Path::new(&opath)) {
+            bail!(
+                "Failed to rename downloaded file {} to {}: {}",
+                path.display(),
+                Path::new(&opath).display(),
+                err
+            )
+        };
+
+        Ok(())
+    })
 }
 
 pub fn download_json_sync(urls: Vec<String>) -> Result<Vec<serde_json::Value>, Box<dyn Error>> {
@@ -532,7 +533,7 @@ async fn download_if_newer_quiet(
 
     match resp.status() {
         StatusCode::NOT_MODIFIED => {
-            filetime::set_file_mtime(local_path, FileTime::now())?;
+            crate::utils::set_file_mtime(local_path, SystemTime::now())?;
             Ok((false, None))
         }
 
@@ -641,17 +642,18 @@ async fn download_if_newer_retrying(
     }
 }
 
-#[tokio::main]
-pub async fn download_if_newer__(
+pub fn download_if_newer__(
     url: &str,
     local_path: &PathBuf,
     client: Option<&reqwest::Client>,
 ) -> Result<(bool, Option<String>), Box<dyn Error>> {
-    let client_ = match client {
-        Some(c) => c,
-        None => &http_client(),
-    };
-    download_if_newer(client_, url, local_path, None).await
+    crate::utils::block_on(async move {
+        let client_ = match client {
+            Some(c) => c,
+            None => &http_client(),
+        };
+        download_if_newer(client_, url, local_path, None).await
+    })
 }
 
 pub fn download_if_newer_(
@@ -791,13 +793,12 @@ pub fn fetch_optional_if_modified_(
     fetch_optional_if_modified__(client_, url, etag)
 }
 
-#[tokio::main]
-async fn fetch_optional_if_modified__(
+fn fetch_optional_if_modified__(
     client: &reqwest::Client,
     url: &str,
     etag: Option<&str>,
 ) -> Result<ConditionalFetch, Box<dyn Error>> {
-    fetch_optional_if_modified(client, url, etag).await
+    crate::utils::block_on(async move { fetch_optional_if_modified(client, url, etag).await })
 }
 
 /// The async form of [`fetch_optional_if_modified_`], for callers that already
@@ -876,13 +877,12 @@ pub fn fetch_range_suffix_(
     fetch_range_suffix__(client_, url, from)
 }
 
-#[tokio::main]
-async fn fetch_range_suffix__(
+fn fetch_range_suffix__(
     client: &reqwest::Client,
     url: &str,
     from: u64,
 ) -> Result<RangeFetch, Box<dyn Error>> {
-    fetch_range_suffix(client, url, from).await
+    crate::utils::block_on(async move { fetch_range_suffix(client, url, from).await })
 }
 
 /// The async form of [`fetch_range_suffix_`].
@@ -1032,20 +1032,21 @@ fn probe_error_message(err: &reqwest::Error) -> String {
 }
 
 /// Probe several URLs at once, returning the results in the order of the input.
-#[tokio::main]
-pub async fn probe_urls_(urls: &[String]) -> Vec<UrlProbe> {
-    // `reqwest::Client::new()` has no timeout of its own, and one shared client
-    // means one connection pool for the repositories that share a host.
-    let client = match http_client_builder().timeout(PROBE_TIMEOUT).build() {
-        Ok(c) => c,
-        Err(_) => http_client(),
-    };
-    let client = &client;
-    future::join_all(
-        urls.iter()
-            .map(|url| async move { probe_url(client, url).await }),
-    )
-    .await
+pub fn probe_urls_(urls: &[String]) -> Vec<UrlProbe> {
+    crate::utils::block_on(async move {
+        // `reqwest::Client::new()` has no timeout of its own, and one shared client
+        // means one connection pool for the repositories that share a host.
+        let client = match http_client_builder().timeout(PROBE_TIMEOUT).build() {
+            Ok(c) => c,
+            Err(_) => http_client(),
+        };
+        let client = &client;
+        future::join_all(
+            urls.iter()
+                .map(|url| async move { probe_url(client, url).await }),
+        )
+        .await
+    })
 }
 
 /// Like `download_if_newer`, but a 404 is a normal outcome rather than an
@@ -1073,7 +1074,7 @@ async fn download_optional_if_newer(
 
     match resp.status() {
         StatusCode::NOT_MODIFIED => {
-            filetime::set_file_mtime(local_path, FileTime::now())?;
+            crate::utils::set_file_mtime(local_path, SystemTime::now())?;
             Ok(Some((false, None)))
         }
 
@@ -1101,15 +1102,16 @@ async fn download_optional_if_newer(
     }
 }
 
-#[tokio::main]
 #[allow(clippy::type_complexity)]
-async fn download_optional_if_newer__(
+fn download_optional_if_newer__(
     client: &reqwest::Client,
     url: &str,
     local_path: &PathBuf,
     etag: Option<&str>,
 ) -> Result<Option<(bool, Option<String>)>, Box<dyn Error>> {
-    download_optional_if_newer(client, url, local_path, etag).await
+    crate::utils::block_on(async move {
+        download_optional_if_newer(client, url, local_path, etag).await
+    })
 }
 
 /// Sync wrapper for `download_optional_if_newer`.
@@ -1176,14 +1178,15 @@ pub fn download_multiple_first_available_(
 }
 
 #[cfg(test)]
-#[tokio::main]
 #[allow(clippy::type_complexity)]
-async fn download_multiple_first_available__(
+fn download_multiple_first_available__(
     client: &reqwest::Client,
     downloads: Vec<(Vec<String>, PathBuf)>,
     update_older: Duration,
 ) -> Vec<Result<(bool, Option<String>), Box<dyn Error>>> {
-    download_multiple_first_available(client, downloads, update_older).await
+    crate::utils::block_on(async move {
+        download_multiple_first_available(client, downloads, update_older).await
+    })
 }
 
 /// Async implementation: download multiple files concurrently.
@@ -1246,8 +1249,7 @@ where
     Ok(())
 }
 
-#[tokio::main]
-async fn download_multiple_with_progress_async<F>(
+fn download_multiple_with_progress_async<F>(
     client: &reqwest::Client,
     downloads: Vec<(Vec<String>, PathBuf)>,
     update_older: Duration,
@@ -1256,58 +1258,62 @@ async fn download_multiple_with_progress_async<F>(
 ) where
     F: FnMut(usize, &Result<(bool, Option<String>), Box<dyn Error>>),
 {
-    let mut futures = futures::stream::iter(downloads.into_iter().enumerate().map(
-        |(idx, (urls, local_path))| {
-            let client = client.clone();
-            async move {
-                let result: Result<(bool, Option<String>), Box<dyn Error>> = async {
-                    // Check if file is up to date before attempting download
-                    if local_path.exists() {
-                        let metadata = fs::metadata(&local_path)?;
-                        let modified = metadata.modified()?;
-                        let elapsed = SystemTime::now().duration_since(modified)?;
+    crate::utils::block_on(async move {
+        let mut futures = futures::stream::iter(downloads.into_iter().enumerate().map(
+            |(idx, (urls, local_path))| {
+                let client = client.clone();
+                async move {
+                    let result: Result<(bool, Option<String>), Box<dyn Error>> = async {
+                        // Check if file is up to date before attempting download
+                        if local_path.exists() {
+                            let metadata = fs::metadata(&local_path)?;
+                            let modified = metadata.modified()?;
+                            let elapsed = SystemTime::now().duration_since(modified)?;
 
-                        if elapsed < update_older {
-                            debug!("{} is up to date, skipping download", local_path.display());
-                            return Ok((false, None));
+                            if elapsed < update_older {
+                                debug!("{} is up to date, skipping download", local_path.display());
+                                return Ok((false, None));
+                            }
                         }
+
+                        // Convert Vec<String> to Vec<&str> for download_first_available
+                        let url_refs: Vec<&str> = urls.iter().map(|s| s.as_str()).collect();
+                        download_first_available(&client, &url_refs, &local_path, None).await
                     }
+                    .await;
 
-                    // Convert Vec<String> to Vec<&str> for download_first_available
-                    let url_refs: Vec<&str> = urls.iter().map(|s| s.as_str()).collect();
-                    download_first_available(&client, &url_refs, &local_path, None).await
+                    (idx, result)
                 }
-                .await;
+            },
+        ))
+        .buffer_unordered(limit);
 
-                (idx, result)
-            }
-        },
-    ))
-    .buffer_unordered(limit);
-
-    // Process results as they complete
-    while let Some((idx, result)) = futures.next().await {
-        progress_callback(idx, &result);
-    }
+        // Process results as they complete
+        while let Some((idx, result)) = futures.next().await {
+            progress_callback(idx, &result);
+        }
+    })
 }
 
-#[tokio::main]
-async fn download_first_available__(
+fn download_first_available__(
     client: &reqwest::Client,
     urls: &[&str],
     local_path: &PathBuf,
     etag: Option<&str>,
 ) -> Result<(bool, Option<String>), Box<dyn Error>> {
-    download_first_available(client, urls, local_path, etag).await
+    crate::utils::block_on(
+        async move { download_first_available(client, urls, local_path, etag).await },
+    )
 }
 
-#[tokio::main]
-async fn download_json_(
+fn download_json_(
     client: &reqwest::Client,
     urls: Vec<String>,
 ) -> Result<Vec<serde_json::Value>, Box<dyn Error>> {
-    let resp = download_json(client, urls).await?;
-    return Ok(resp);
+    crate::utils::block_on(async move {
+        let resp = download_json(client, urls).await?;
+        Ok(resp)
+    })
 }
 
 // ------------------------------------------------------------------------

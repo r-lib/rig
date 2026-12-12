@@ -6,13 +6,10 @@ publish = false
 
 # Dev-only build tasks for rig (run with `cargo xtask <task>`). This crate is
 # never a dependency of the `rig` binary or `riglib`; it only builds when
-# invoked explicitly. Keeping the Markdown -> ANSI help renderer here means
-# `--help` does no rendering at run time; the output is committed to
-# src/help-generated.in.
+# invoked explicitly.
 
 [dependencies]
-# render the markdown help text (src/help/*.md) to the committed ANSI strings
-# in src/help-generated.in
+# parse the markdown help text (src/help/*.md) to rewrap it (fmt-help)
 pulldown-cmark = { version = "0.12", default-features = false }
 # generate the committed shim package data in src/data/rvenv-shim
 # (gen-rvenv-shim): flate2 to look inside the gzipped Meta/package.rds, sha2

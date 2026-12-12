@@ -24,9 +24,9 @@ dependencies, in one solve, so `rproj.lock` is complete -- a version picked
 for a shared package is the same whether it got pulled in as a hard or an
 optional dependency, and every group and extra is available to install
 without a new solve. A `[dependency-groups.*]` table can also
-`include-groups = [...]` other groups, pulling in their packages too; `rig proj lock` follows
-this when solving, and rejects a cycle (a group that includes itself,
-directly or through others).
+`include-groups = [...]` other groups, pulling in their packages too; `rig
+proj lock` follows this when solving, and rejects a cycle (a group that
+includes itself, directly or through others).
 
 [`rig proj sync`](#rig-proj-sync) is where a subset of this is picked for installation -- by
 default `main` plus the `dev` group, more with
@@ -38,8 +38,7 @@ Without `--r-version` rig solves for the default R version, provided the
 manifest's own `R` requirement allows it. If it does not, rig takes the
 newest installed R version that does, and failing that the current R
 release. The version it picks does not have to be installed: `rig proj lock`
-never runs R, and [`rig proj sync`](#rig-proj-sync) installs the R version the lock file
-names.
+never runs R, and [`rig proj sync`](#rig-proj-sync) installs the R version the lock file names.
 
 To always solve for the same R versions, list them in `rproj.toml`. rig
 solves for each of them, for every platform, and `--r-version` replaces the
@@ -60,7 +59,8 @@ metadata of Posit Package Manager, which has every version ever published,
 and Bioconductor, see below. rig does not use the repositories of your R
 installations, or the ones you set up with `rig repos`: a project only uses
 the repositories in its `rproj.toml`, so it locks the same way on every
-machine.
+machine. If your organization runs its own Posit Package Manager, see
+"Posit Package Manager repositories" below.
 
 Add a repository with a `[[repository]]` entry:
 
@@ -71,8 +71,9 @@ url = "https://r-lib.r-universe.dev"
 ```
 
 How rig reads a repository depends on its type. rig finds out the type from
-the server the first time it locks, and records it in `rproj.lock`, so it does
-not ask again while the URL stays the same. `type` sets the type instead:
+the server the first time it locks, and records it in `rproj.lock`, so it
+does not ask again while the URL stays the same. `type` sets the type
+instead:
 
 ```toml
 [[repository]]
@@ -81,52 +82,54 @@ url = "https://cran.example.com"
 type = "cran"
 ```
 
-* A CRAN mirror (`cran`), the CRAN and Bioconductor repositories of Posit
-  Package Manager (`ppm-cran`, `ppm-bioc`), and the root of a Bioconductor
-  mirror (`bioc`) have the same packages as the built-in CRAN and
-  Bioconductor repositories. rig reads the full package history of these
-  from <https://ppm.r-pkg.org/v1> and <https://ppm-bioc.r-pkg.org/v1>, so older
-  versions are available, too. The CRAN history also has the known
-  vulnerabilities of each version. A source package of CRAN is downloaded from
-  the mirror first, and from Posit Package Manager if the mirror does not
-  have it. A binary package is always downloaded from Posit Package Manager.
-  `extend = false` turns this off, and rig only reads the `PACKAGES` files of
-  the repository. A CRAN repository of Posit Package Manager may serve its
-  own full package history, and then rig reads that instead of
-  <https://ppm.r-pkg.org/v1>. It also says which versions the repository blocks,
-  and their known vulnerabilities. rig never locks a blocked version, and it
-  warns about a version with known vulnerabilities, see
-  [`rig audit`](audit.qmd).
-* An r-universe (`r-universe`). rig reads its `PACKAGES` files, and records
-  the git commit of each package in `rproj.lock`, from the r-universe API.
+* A CRAN mirror (`cran`) and the root of a Bioconductor mirror (`bioc`) have
+  the same packages as the built-in CRAN and Bioconductor repositories. rig
+  reads the full package history of these from <https://ppm.r-pkg.org/v1>
+  and <https://ppm-bioc.r-pkg.org/v1>, so older versions are available, too.
+  The CRAN history also has the known vulnerabilities of each version. A
+  source package of CRAN is downloaded from the mirror first, and from
+  Posit Package Manager (`p3m.dev`) if the mirror does not have it. A binary
+  package is always downloaded from `p3m.dev`. `extend = false` turns this off,
+  and rig only reads the `PACKAGES` files of the repository.
+* An r-universe (`r-universe`). rig reads its `PACKAGES` files, and records the
+  git commit of each package in `rproj.lock`, from the r-universe API.
   r-universe replaces the files of a package when its git repository
   changes. If the locked file is gone, [`rig proj sync`](#rig-proj-sync) builds the package
   from git, at the locked commit.
-* The root of a Posit Package Manager server (`ppm`) is all of its R
-  repositories, each according to its own type.
-* Anything else: a Posit Package Manager snapshot (`ppm-snapshot`), another
-  Posit Package Manager repository (`ppm-other`), a single Bioconductor
-  repository, e.g. `https://bioconductor.org/packages/3.22/bioc` (`bioc`),
-  or another CRAN-like repository (`cran-like`). rig only sees the package
-  versions in the `PACKAGES` files, usually the current version of each
-  package.
+* Anything else: a single Bioconductor repository, e.g.
+  `https://bioconductor.org/packages/3.22/bioc` (`bioc`), or another CRAN-like
+  repository (`cran-like`). rig only sees the package versions in the
+  `PACKAGES` files, usually the current version of each package.
 
-`extend = false` works for the built-in `cran` and `bioc` entries, too. CRAN
-is then the `PACKAGES` files of <https://cloud.r-project.org>, and
-Bioconductor the repositories of the Bioconductor mirror: `BioCsoft`,
-`BioCann`, `BioCexp`, `BioCworkflows` and `BioCbooks`.
+Repositories of Posit Package Manager have their own types, see "Posit
+Package Manager repositories" below.
 
-The order of the entries is the order of precedence: if two repositories
-have the same version of a package, the first one wins. The built-in
-repositories come after the entries of `rproj.toml`, Bioconductor first,
-unless they have an entry of their own. A `cran` or `bioc` entry has no `url`. It
-puts the repository at its place in the order, and `enabled = false` turns it
-off:
+`extend = false` works for the built-in `cran` and `bioc` entries, too. CRAN is
+then the `PACKAGES` files of <https://cloud.r-project.org>, and Bioconductor
+the repositories of the Bioconductor mirror: `BioCsoft`, `BioCann`, `BioCexp`,
+`BioCworkflows` and `BioCbooks`. The order of the entries is the order of
+precedence: if two repositories have the same version of a package, the
+first one wins. The built-in repositories come after the entries of
+`rproj.toml`, Bioconductor first, unless they have an entry of their own. A
+`cran` or `bioc` entry puts the repository at its place in the order, and
+`enabled = false` turns it off:
 
 ```toml
 [[repository]]
 name = "cran"
 enabled = false
+```
+
+A `cran` or `bioc` entry can also have a `url`, and a `type`, to use another server
+instead of the public one, e.g. an internal Posit Package Manager or a CRAN
+mirror. The repository keeps its name, so pins to it, `--without-repos=cran`
+and the `cran` entry of `rproj.lock` still refer to it, and `rproj.lock` records
+its URL:
+
+```toml
+[[repository]]
+name = "cran"
+url = "https://ppm.example.com/cran/latest"
 ```
 
 Pin a dependency to a repository with `repository`, and rig only takes the
@@ -157,6 +160,13 @@ repositories for one `rig proj lock` run, without editing `rproj.toml`. Both
 take a comma-separated list, and can be repeated. An item of `--with-repos`
 is the name of a repository, which turns it on if `rproj.toml` turns it off,
 or a URL or `name=URL`: an extra repository that comes before all the others.
+If the project already has a repository of that name, `cran` and `bioc`
+included, `name=URL` gives it the new URL instead, and keeps its place and
+settings. The new URL must serve the same kind of packages: `cran` can be a
+CRAN mirror, or a CRAN or curated CRAN repository of Package Manager, `bioc`
+a Bioconductor mirror, or a Bioconductor or curated Bioconductor repository
+of Package Manager. Any other repository can only be replaced by one of the
+same type, e.g. an r-universe repository by another r-universe repository.
 `--without-repos=cran,bioc` turns those two off, and a bare `--without-repos`
 turns off all repositories of the project, so only the ones in `--with-repos`
 are used. E.g. to solve from one repository instead of CRAN and
@@ -166,14 +176,21 @@ Bioconductor, and keep the project's own repositories:
 rig proj lock --without-repos=cran,bioc --with-repos https://cran.example.com
 ```
 
+Or to solve from an internal Package Manager instead of the public CRAN:
+
+```sh
+rig proj lock --with-repos cran=https://ppm.example.com/cran/latest
+```
+
 `rproj.lock` records the repositories that are on in its `[tool.rig]` table, in
 order of precedence, with the URL of the extended metadata for CRAN and
 Bioconductor, the type of the others, and `repository = "<name>"` for each
 package of a repository that is read from its `PACKAGES` files. A package
 from the full history of CRAN has no `repository`, also if it came from a
-CRAN mirror of the project. A lock solved with other repositories is solved again, and so
-is a lock with a package from another repository than its pin says. Both
-keep the pinned versions where they fit, see "Sticky lock files" below.
+CRAN mirror of the project. A lock solved with other repositories is solved
+again, and so is a lock with a package from another repository than its pin
+says. Both keep the pinned versions where they fit, see "Sticky lock files"
+below.
 
 ## Bioconductor packages
 
@@ -194,6 +211,20 @@ version = "3.24"
 ```
 
 ```toml
+[[repository]]
+name = "bioc"
+enabled = false
+```
+
+Turning off the `bioc` entry keeps the Bioconductor release, if another
+repository needs one, e.g. a (curated) Bioconductor repository of Posit
+Package Manager in its place:
+
+```toml
+[[repository]]
+name = "curated-bioc"
+url = "https://ppm.example.com/curated-bioc/latest"
+
 [[repository]]
 name = "bioc"
 enabled = false
@@ -283,8 +314,7 @@ rig proj lock --add-platform ubuntu-24.04 --add-platform linux-fedora-42
 
 Without an arch, the platform has this machine's arch if it runs the same
 OS, otherwise `aarch64` for macOS and `x86_64` for Windows and Linux. See [`rig
-system detect-platform`](system.qmd#rig-system-detect-platform) for more
-about platform strings.
+system detect-platform`](system.qmd#rig-system-detect-platform) for more about platform strings.
 
 A Linux distro/version or platform name P3M has no specific build for falls
 back to its generic manylinux build for the given arch, rather than
@@ -431,8 +461,7 @@ and they are cached side by side.
 block of an R script, instead of a project, and writes them to
 `script.R.lock`, next to the script. It takes the same options as for a
 project, and an existing `script.R.lock` is sticky in the same way. `rig run
-script.R` then installs the versions the lock file names, see [`rig
-run`](run.qmd).
+script.R` then installs the versions the lock file names, see [`rig run`](run.qmd).
 
 ## Workspaces
 
@@ -476,3 +505,168 @@ declaration, not a request. Whether a member attaches a package (`attach`) is
 still the member's own business, and is kept when the rest of the entry is
 inherited.
 
+## Posit Package Manager repositories
+
+This section is only relevant if your organization runs its own Posit
+Package Manager instance, or you add repositories of Posit Package Manager
+to `rproj.toml` by hand.
+
+If you use your own Posit Package Manager instance, set with the
+`PACKAGEMANAGER_ADDRESS` environment variable or the `ppm-address` config key,
+then a project uses all R and Bioconductor repositories of that instance by
+default, instead of the public ones. The first repository with a CRAN or
+curated CRAN source is the built-in `cran` entry, the first Bioconductor
+repository is the built-in `bioc` entry, and the other repositories are added
+under their own names. A repository called `cran` or `bioc` that is not the
+main one is called `ppm-cran` or `ppm-bioc`. `rproj.lock` records the URLs of
+these repositories, so `rig proj sync` installs from the same instance on a
+machine that does not have it configured. `--without-repos` turns off
+repositories for one command, e.g. `rig proj lock
+--without-repos=curated-cran`.
+
+rig finds out the type of a Posit Package Manager repository from the
+server, like for other repositories, and `type` in `[[repository]]` sets it
+instead. The types are:
+
+* The CRAN and Bioconductor repositories of Posit Package Manager
+  (`ppm-cran`, `ppm-bioc`) work like a CRAN or Bioconductor mirror, see
+  "Repositories" above. For a repository of your own Package Manager
+  instance, older versions and binary packages come from that repository,
+  for the public Package Manager they come from `p3m.dev`. A CRAN repository
+  of Posit Package Manager may serve its own full package history, and then
+  rig reads that instead of <https://ppm.r-pkg.org/v1>. It also says which
+  versions the repository blocks, and their known vulnerabilities. rig
+  never locks a blocked version, and it warns about a version with known
+  vulnerabilities, see [`rig audit`](audit.qmd). A Posit Package Manager repository with
+  CRAN and other sources, e.g. GitHub, is a CRAN repository (`ppm-cran`) if
+  it serves its own package history, otherwise it is a mixed repository,
+  see below. `rproj.lock` records the name of the repository for its packages
+  that do not come from CRAN.
+* A Posit Package Manager repository whose sources are all Git repositories
+  (`ppm-git`), or whose sources are local, possibly with Git sources
+  (`ppm-local`). rig uses the PPM API to learn about all package versions and
+  binaries in these repositories, and `rproj.lock` records the files of each
+  version in the snapshot that added it.
+* A CRAN repository of Posit Package Manager, when rig cannot
+  reach <https://ppm.r-pkg.org/v1> (`ppm-cran-extended-offline`). rig finds
+  this out when it detects the type, and checks again after a day. Older
+  versions are still available: rig takes the versions from the
+  repository's `src/contrib/Meta/archive.rds` and `PACKAGES` files, the
+  dependencies of the older versions from a copy of the CRAN package
+  history that is built into rig, and the dependencies of versions that are
+  newer than that copy from the snapshots of the repository. For binary
+  packages rig works out which builds Posit Package Manager has for each
+  version, and the `LinkingTo` versions each build was compiled with, and
+  asks the repository whether it has them. It keeps the answers, so this is
+  slower only the first time.
+* A Bioconductor repository of Posit Package Manager, when rig cannot
+  reach <https://ppm-bioc.r-pkg.org/v1> (`ppm-bioc-extended-offline`). This
+  works the same way, for the Bioconductor release of the R version: rig
+  takes the versions from the `PACKAGES` and `src/contrib/Meta/archive.rds`
+  files of the release's repositories (`bioc`, `data/annotation`, etc.), the
+  versions from before the release and the dependencies of the older
+  versions from a copy of the Bioconductor package history that is built
+  into rig, and the dependencies of versions that are newer than that copy
+  from the snapshots of the repository. Binary packages work as for CRAN,
+  for the packages of the `bioc` repository from Bioconductor 3.23. Posit
+  Package Manager has no binaries of the data packages and of older
+  releases.
+* A curated CRAN repository of Posit Package Manager
+  (`ppm-curated-cran-external`), or a curated Bioconductor repository
+  (`ppm-curated-bioc-external`). The package metadata comes from an external
+  source, <https://ppm.r-pkg.org/v1> or <https://ppm-bioc.r-pkg.org/v1>, so rig
+  needs to reach it. rig only uses the package versions that the curated
+  repository has: the current ones in its `PACKAGES` file, and the older ones
+  in its `src/contrib/Meta/archive.rds`, at the repository's last
+  transaction. All package files come from the curated repository. It has
+  binaries of the current versions, and Linux binaries of older CRAN
+  versions; rig installs other older versions from source.
+
+  Posit Package Manager has three kinds of curated CRAN sources: the
+  default, one without archived versions (`no_archived`), and the older
+  strict kind (`strict`). They differ in which older versions they keep, and
+  the curated repository's own `archive.rds` already says that, so rig
+  handles all three the same way. A default source keeps every older CRAN
+  version that fits its requirements, a source without archived versions
+  keeps none, and a strict source keeps the versions it served earlier,
+  even after a package was removed from it. `rproj.lock` records the kind in
+  `curated-mode`.
+
+  The URL may be at `latest`, at a transaction, e.g.
+  `https://ppm.example.com/curated/63`, or at a pinned snapshot from the
+  Setup page of Package Manager, e.g.
+  `https://ppm.example.com/curated/2026-12-11+MTY6Njk7NTQxQTdDNTk`. A
+  transaction id `N` means the last transaction of the repository up to `N`.
+  `rproj.lock` records the transaction it was solved at in `transaction`, and
+  the repository's URL at that transaction in `snapshot-url`. A repository at
+  `latest` stays at the transaction of the lock file, as long as its name and
+  URL do not change, and `rig proj lock` says when the repository has a newer
+  one. `rig proj lock --upgrade` moves it to the newest transaction.
+  `--upgrade-package` does not.
+
+  The same goes for a curated Bioconductor repository, which has a separate
+  source for each Bioconductor release, each with its own transactions.
+  Transaction ids are shared by all repositories of a Package Manager
+  instance, so `rproj.lock` records one `transaction` for all releases, the
+  newest of their transactions, and each release is at its own last
+  transaction up to it. A curated Bioconductor repository at a pinned
+  snapshot keeps the snapshot of its URL, it has no single transaction.
+* A curated CRAN or Bioconductor repository of Posit Package Manager, when
+  rig cannot reach the external metadata
+  (`ppm-curated-cran-extended-offline`, `ppm-curated-bioc-extended-offline`).
+  rig finds this out when it detects the type, and checks again after a
+  day. This works like `ppm-cran-extended-offline` and
+  `ppm-bioc-extended-offline`, with the `PACKAGES` and
+  `src/contrib/Meta/archive.rds` files of the curated repository at its
+  transaction, so rig only uses the curated package versions. The
+  dependencies of the versions that are newer than the copy of the package
+  history built into rig come from the `PACKAGES` files of the earlier
+  transactions of the repository. Binary packages are the same as for the
+  external metadata: binaries of the current versions, and Linux binaries
+  of older CRAN versions.
+* A mixed Posit Package Manager repository, with one CRAN or curated CRAN
+  source and Git or local sources, e.g. CRAN and GitHub
+  (`ppm-mixed-cran-external`). Package Manager serves each package from one
+  source only: if a Git source has a package, its CRAN versions are not in
+  the repository. rig only uses the package versions that the repository
+  has, from its `PACKAGES` and `src/contrib/Meta/archive.rds` files. The
+  metadata of the CRAN packages comes from <https://ppm.r-pkg.org/v1>, like
+  for a curated repository. For the other packages rig uses the PPM API,
+  like for `ppm-git`: it only asks about the packages whose versions are not
+  CRAN versions, and keeps the answers. All package files come from the
+  repository. `rproj.lock` has every file at a snapshot of the repository,
+  not at `latest` or in `src/contrib/Archive`, so the locked file stays the
+  same after a new release. A binary of a CRAN package is at the snapshot
+  of the day it was built, because Package Manager may have several builds
+  of a version, against different `LinkingTo` versions. Any other file is at
+  the snapshot where its version was added, from the package history of the
+  PPM API. `rproj.lock` also records the name of the repository for the
+  packages that do not come from CRAN.
+* A mixed Posit Package Manager repository, when rig cannot
+  reach <https://ppm.r-pkg.org/v1> (`ppm-mixed-cran-extended-offline`). This
+  works like `ppm-curated-cran-extended-offline`, but with the files of the
+  repository at `latest`: a transaction of a mixed repository only has the
+  packages of its Git and local sources. The dependencies of the versions
+  that are newer than the copy of the package history built into rig come
+  from the `PACKAGES` files of their snapshots, from the PPM API. The
+  binaries of CRAN packages are looked up at the snapshots of the days when
+  a version, or a version of a package that it links to, was published.
+  These are the same snapshots that `ppm-mixed-cran-external` uses, so the
+  lock file is the same, except that it does not have the hashes of the
+  binary builds.
+* The root of a Posit Package Manager server (`ppm`) is all of its R
+  repositories, each according to its own type.
+* A snapshot of a Posit Package Manager repository that is not curated
+  (`ppm-snapshot`), or another Posit Package Manager repository (`ppm-other`).
+  rig only sees the package versions in the `PACKAGES` files, usually the
+  current version of each package.
+
+A Posit Package Manager instance of your own may block package versions,
+e.g. by name, license, age or known vulnerability. Its `PACKAGES` files still
+list them, but it refuses to serve their files. So rig asks the instance
+about the packages it picks, and solves again without the blocked versions,
+for every repository type of the instance, except a CRAN repository that
+serves its own package history, which already says which versions it
+blocks. rig keeps the answers for a day. The public instance, `p3m.dev`,
+blocks nothing. Set the `ppm-blocks` [config](config.qmd) entry or `RIG_PPM_BLOCKS` to `false`
+to turn this off.

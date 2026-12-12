@@ -16,6 +16,15 @@ use std::error::Error;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::rversion::*;
 
+/// Set the modification time of a file. (`std::fs::set_times()` would do
+/// this without opening the file, but it needs Rust 1.99.)
+pub fn set_file_mtime<P: AsRef<Path>>(path: P, time: std::time::SystemTime) -> std::io::Result<()> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)?
+        .set_modified(time)
+}
+
 pub fn os(x: &str) -> OsString {
     let mut ostr = OsString::new();
     ostr.push(x);
@@ -126,8 +135,12 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), Box<dyn Error>>
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    // The process id and a counter, so that threads of the same process
+    // that write the same file at the same time use different files.
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     let mut tmp = path.as_os_str().to_os_string();
-    tmp.push(format!(".{}.tmp", std::process::id()));
+    tmp.push(format!(".{}.{}.tmp", std::process::id(), n));
     let tmp = PathBuf::from(tmp);
     if let Err(err) = std::fs::write(&tmp, bytes) {
         let _ = std::fs::remove_file(&tmp);
@@ -943,9 +956,32 @@ pub fn http_client_builder() -> reqwest::ClientBuilder {
     builder
 }
 
+/// Run a future to completion on rig's one process-wide tokio runtime.
+///
+/// Use this instead of `#[tokio::main]` or a fresh `Runtime` for any async
+/// work. A connection in the pool of [`http_client`] belongs to the runtime
+/// that opened it and dies when that runtime is dropped, but it stays in the
+/// pool. With a runtime per call, the next call takes that dead connection
+/// and fails with "error sending request" or "error decoding response body".
+/// One runtime that lives as long as the process avoids this.
+///
+/// Like `Runtime::block_on`, this panics if called from async code.
+pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .expect("failed to start the tokio runtime")
+        })
+        .block_on(future)
+}
+
 /// A shared `reqwest::Client` built via [`http_client_builder`]. The root
 /// store is only assembled once per process; clones of the returned `Client`
-/// share the same connection pool and configuration.
+/// share the same connection pool and configuration. Only use it inside
+/// [`block_on`], see there why.
 pub fn http_client() -> reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT

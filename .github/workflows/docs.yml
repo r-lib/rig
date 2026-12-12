@@ -12,6 +12,7 @@ on:
       # the site when the commands or their help prose change too.
       - 'src/**'
       - 'xtask/**'
+      - 'rig-help/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'Makefile'

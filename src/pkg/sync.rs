@@ -73,6 +73,7 @@ pub fn sc_pkg_sync(
         frozen: true,
         dry_run: args.get_flag("dry-run"),
         sysreqs: crate::sysreqs::cli_flag(args),
+        repos: crate::repos::interpret_pkg_repos_args(args)?,
         pkg_sync: Some(PkgSyncTarget {
             lock_path,
             library: args.get_one::<String>("library").cloned(),

@@ -8,10 +8,9 @@
 //! included verbatim by the documentation website, where Quarto renders them to
 //! HTML.
 //!
-//! Rendering happens here, in the dev-only `xtask` crate, at generation time;
-//! the output is committed to `src/help-generated.in`, so `--help` pays no
-//! rendering cost at run time. clap strips the ANSI on non-terminal output,
-//! exactly as it did for the previous hand-written strings.
+//! Rendering happens in the build script of the `rig-help` crate, at build
+//! time, so `--help` pays no rendering cost at run time. clap strips the ANSI
+//! on non-terminal output.
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 

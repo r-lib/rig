@@ -1000,19 +1000,20 @@
             ]
           }
         ],
-        "packages": [
-          "chromium"
-        ],
+        "packages": [],
         "post_install": [],
         "pre_install": [
           {
-            "command": "apt-get install -y software-properties-common"
+            "command": "[ $(which google-chrome) ] || [ $(which chromium) ] || apt-get install -y software-properties-common"
           },
           {
-            "command": "add-apt-repository -y ppa:xtradeb/apps"
+            "command": "[ $(which google-chrome) ] || [ $(which chromium) ] || add-apt-repository -y ppa:xtradeb/apps"
           },
           {
-            "command": "apt-get update"
+            "command": "[ $(which google-chrome) ] || [ $(which chromium) ] || apt-get update"
+          },
+          {
+            "command": "[ $(which google-chrome) ] || [ $(which chromium) ] || DEBIAN_FRONTEND='noninteractive' apt-get install -y chromium"
           }
         ]
       },
@@ -2619,15 +2620,12 @@
           }
         ],
         "packages": [
-          "gdal-devel",
-          "gdal"
+          "gdal3.4-devel",
+          "gdal3.4"
         ],
         "pre_install": [
           {
-            "command": "dnf install -y dnf-plugins-core"
-          },
-          {
-            "command": "dnf config-manager --set-enabled crb"
+            "command": "dnf install -y epel-release"
           }
         ]
       },
@@ -2642,12 +2640,12 @@
           }
         ],
         "packages": [
-          "gdal-devel",
-          "gdal"
+          "gdal3.4-devel",
+          "gdal3.4"
         ],
         "pre_install": [
           {
-            "command": "subscription-manager repos --enable codeready-builder-for-rhel-9-$(arch)-rpms"
+            "command": "dnf install -y https://dl.fedoraproject.org/pub/epel/epel-release-latest-9.noarch.rpm"
           }
         ]
       },
@@ -2662,12 +2660,12 @@
           }
         ],
         "packages": [
-          "gdal-devel",
-          "gdal"
+          "gdal3.4-devel",
+          "gdal3.4"
         ],
         "pre_install": [
           {
-            "command": "subscription-manager repos --enable codeready-builder-for-rhel-10-$(arch)-rpms"
+            "command": "dnf install -y https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.noarch.rpm"
           }
         ]
       },
@@ -6330,6 +6328,85 @@
     ],
     "patterns": [
       "\\blibbz2\\b"
+    ]
+  },
+  "libclang": {
+    "dependencies": [
+      {
+        "constraints": [
+          {
+            "distribution": "ubuntu",
+            "os": "linux"
+          },
+          {
+            "distribution": "debian",
+            "os": "linux"
+          }
+        ],
+        "packages": [
+          "libclang-dev"
+        ]
+      },
+      {
+        "constraints": [
+          {
+            "distribution": "centos",
+            "os": "linux",
+            "versions": [
+              "8"
+            ]
+          },
+          {
+            "distribution": "rockylinux",
+            "os": "linux"
+          },
+          {
+            "distribution": "redhat",
+            "os": "linux",
+            "versions": [
+              "8",
+              "9",
+              "10"
+            ]
+          },
+          {
+            "distribution": "fedora",
+            "os": "linux"
+          }
+        ],
+        "packages": [
+          "clang-devel"
+        ]
+      },
+      {
+        "constraints": [
+          {
+            "distribution": "opensuse",
+            "os": "linux"
+          },
+          {
+            "distribution": "sle",
+            "os": "linux"
+          }
+        ],
+        "packages": [
+          "clang-devel"
+        ]
+      },
+      {
+        "constraints": [
+          {
+            "distribution": "alpine",
+            "os": "linux"
+          }
+        ],
+        "packages": [
+          "clang-dev"
+        ]
+      }
+    ],
+    "patterns": [
+      "\\blibclang\\b"
     ]
   },
   "libcurl": {
@@ -14973,6 +15050,54 @@
     ],
     "patterns": [
       "\\bxz\\b"
+    ]
+  },
+  "z3": {
+    "dependencies": [
+      {
+        "constraints": [
+          {
+            "distribution": "ubuntu",
+            "os": "linux"
+          },
+          {
+            "distribution": "debian",
+            "os": "linux"
+          }
+        ],
+        "packages": [
+          "libz3-dev"
+        ]
+      },
+      {
+        "constraints": [
+          {
+            "distribution": "fedora",
+            "os": "linux"
+          },
+          {
+            "distribution": "opensuse",
+            "os": "linux"
+          }
+        ],
+        "packages": [
+          "z3-devel"
+        ]
+      },
+      {
+        "constraints": [
+          {
+            "distribution": "alpine",
+            "os": "linux"
+          }
+        ],
+        "packages": [
+          "z3-dev"
+        ]
+      }
+    ],
+    "patterns": [
+      "\\bz3\\b"
     ]
   },
   "zeromq": {

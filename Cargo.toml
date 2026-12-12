@@ -1,14 +1,15 @@
 
 [workspace]
 # `xtask` is a dev-only helper crate (build tasks, run via `cargo xtask`); it is
-# not a member's dependency and never ships in the `rig` binary. default-members
+# not a member's dependency and never ships in the `rig` binary. `rig-help`
+# renders the `--help` text from `src/help/*.md` at build time. default-members
 # is intentionally left unset so plain `cargo build`/`test` at the root operate
 # on the `rig` package only, as before.
-members = ["xtask"]
+members = ["xtask", "rig-help"]
 
 [package]
 name = "rig"
-version = "0.12.0-alpha"
+version = "0.12.1-dev"
 edition = "2021"
 authors = ["Gábor Csárdi <csardi.gabor@gmail.com>"]
 license = "MIT"
@@ -36,6 +37,8 @@ path = "src/shim/main.rs"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
+# the --help text, rendered from src/help/*.md at build time
+rig-help = { path = "rig-help" }
 # CLI
 clap = { version = "4.3.8", features = ["cargo", "color", "wrap_help"] }
 # to ignore a SIGINT (CTRL+C) when running external commands
@@ -54,12 +57,12 @@ tar = "0.4"
 xz2 = { version = "0.1", features = ["static"] }
 # zstd decompression (ALLPACKAGES.zst)
 zstd = "0.13"
+# read the embedded ALLPACKAGES data (src/repos/allpackages_embed)
+postcard = { version = "1", default-features = false, features = ["use-std"] }
 # unzip Windows binary packages
-zip = { version = "8", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 # run external commands and pipe their output
 duct = "0.13.5"
-# to set the mtime of files when downloading
-filetime = "0.2"
 futures = "0.3.17"
 # next(): async stream element reading
 futures-util = "0.3.14"
@@ -102,7 +105,7 @@ reqwest = { version = "0.13", features = [
     "multipart",
 ], default-features = false }
 # SQLite database for caching
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 # pubgrub needs a hash map with predictable iteration order
 rustc-hash = "2.1.1"
 # atomically replace the running rig binary itself, for `rig self update`
@@ -138,7 +141,7 @@ tree-sitter-r = "1.3"
 # for pubgrub
 version-ranges = "0.1.2"
 # progress bars
-indicatif = "0.17"
+indicatif = "0.18"
 reflink-copy = "0.1"
 
 [target.'cfg(not(windows))'.dependencies]
@@ -155,7 +158,7 @@ keyring = { version = "3.6", features = ["apple-native"] }
 keyring = { version = "3.6", features = ["windows-native"] }
 reqwest = { version = "0.13", features = ["native-tls"], default-features = false }
 is_elevated = "0.1.2"
-remove_dir_all = "0.7.0"
+remove_dir_all = "1.0.0"
 whoami = "1.4.1"
 winreg = "0.10"
 
@@ -170,6 +173,12 @@ openssl-probe = "0.2.1"
 keyring = { version = "3.6", features = ["async-secret-service", "crypto-rust", "async-io"] }
 
 [build-dependencies]
+# the --help text, for the shell completions (src/args.rs)
+rig-help = { path = "rig-help" }
+# build the embedded ALLPACKAGES data (src/repos/allpackages_embed)
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+serde = { version = "1.0", features = ["derive"] }
+zstd = "0.13"
 clap = { version = "4.3.8", features = ["cargo", "color"] }
 clap_complete = "4.5.1"
 lazy_static = "1.4.0"
@@ -182,3 +191,12 @@ assert_cmd = "2.0.8"
 insta = "1.35"
 predicates = "2.1.5"
 wiremock = "0.6"
+
+# The build script compresses the embedded ALLPACKAGES data with zstd
+# (src/repos/allpackages_embed/generate.rs). Build dependencies are not
+# optimized by default, and this halves the time of that step.
+[profile.dev.package.zstd-sys]
+opt-level = 3
+
+[profile.release.package.zstd-sys]
+opt-level = 3

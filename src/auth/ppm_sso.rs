@@ -22,9 +22,11 @@ use serde::Deserialize;
 use crate::output::OUTPUT;
 use crate::utils::http_client;
 
-/// The PPM instance named by `PACKAGEMANAGER_ADDRESS`, without a trailing `/`.
+/// The PPM instance named by `PACKAGEMANAGER_ADDRESS`, or the `ppm-address`
+/// key of the rig config file, without a trailing `/`. `None` if neither is
+/// set.
 pub fn ppm_address() -> Option<String> {
-    let addr = std::env::var("PACKAGEMANAGER_ADDRESS").ok()?;
+    let addr = crate::config::get_setting("PACKAGEMANAGER_ADDRESS", "ppm-address").ok()??;
     let addr = addr.trim().trim_end_matches('/');
     if addr.is_empty() {
         None
@@ -251,33 +253,35 @@ fn form_encode(pairs: &[(&str, &str)]) -> String {
         .join("&")
 }
 
-#[tokio::main]
-async fn post_form(
+fn post_form(
     url: &str,
     pairs: &[(&str, &str)],
 ) -> Result<(u16, serde_json::Value), Box<dyn Error>> {
-    let resp = http_client()
-        .post(url)
-        .header("Content-Type", "application/x-www-form-urlencoded")
-        .body(form_encode(pairs))
-        .send()
-        .await?;
-    let status = resp.status().as_u16();
-    let bytes = resp.bytes().await?;
-    let body = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
-    Ok((status, body))
+    crate::utils::block_on(async move {
+        let resp = http_client()
+            .post(url)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body(form_encode(pairs))
+            .send()
+            .await?;
+        let status = resp.status().as_u16();
+        let bytes = resp.bytes().await?;
+        let body = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+        Ok((status, body))
+    })
 }
 
 /// Whether `token` is accepted by the PPM instance at `address`.
-#[tokio::main]
-pub async fn can_authenticate(address: &str, token: &str) -> Result<bool, Box<dyn Error>> {
-    let resp = http_client()
-        .get(address)
-        .basic_auth("__token__", Some(token))
-        .send()
-        .await?;
-    let status = resp.status().as_u16();
-    Ok(status < 500 && status != 401 && status != 403)
+pub fn can_authenticate(address: &str, token: &str) -> Result<bool, Box<dyn Error>> {
+    crate::utils::block_on(async move {
+        let resp = http_client()
+            .get(address)
+            .basic_auth("__token__", Some(token))
+            .send()
+            .await?;
+        let status = resp.status().as_u16();
+        Ok(status < 500 && status != 401 && status != 403)
+    })
 }
 
 /// Exchange an identity (OIDC id) token for a PPM token.

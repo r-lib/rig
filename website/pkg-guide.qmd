@@ -6,12 +6,6 @@ title: "Managing R packages"
 package information, dependencies and dependency trees from the
 repositories, all without starting R.
 
-::: {.callout-note}
-## Experimental
-
-`rig pkg` is experimental. Its commands and output may still change.
-:::
-
 `rig pkg` operates on packages, inside a library. It is a companion to two
 other command families:
 

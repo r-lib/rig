@@ -43,11 +43,14 @@ use crate::platform::{
 };
 use crate::proj_repos::ProjRepos;
 use crate::repos::binaries::loader::{
-    BinaryTarget, ChainedBinaryLoader, CranlikeBinaryLoader, P3mBinaryLoader,
+    BinaryTarget, ChainedBinaryLoader, CranlikeBinaryLoader, P3mBinaryLoader, PpmGitBinaryLoader,
 };
+use crate::repos::binaries::offline::OfflineBinaryLoader;
 use crate::repos::binaries::{PpmStatus, MANYLINUX};
-use crate::repos::cranlike_metadata::{ensure_repos_fresh, minor_r_version};
-use crate::repos::feed::{BiocSetting, CranlikeProtocol, PkgRepo, RepoFilter, RepoId};
+use crate::repos::cranlike_metadata::{ensure_repos_fresh, minor_r_version, open_metadata_db};
+use crate::repos::feed::{
+    BiocSetting, CranlikeProtocol, CranlikeRepo, PkgRepo, RepoFilter, RepoId,
+};
 use crate::repos::interpret_repos_args::{interpret_pkg_repos_args, PkgReposArgs};
 use crate::repos::r_universe::{lookup_remotes, url_sha256, RemoteRequest};
 use crate::repos::*;
@@ -1635,7 +1638,7 @@ pub(crate) fn parse_description_paragraph<R: std::io::Read>(
 
 /// Read the project's `rproj.toml` manifest from `root`, the project
 /// directory.
-fn proj_read_manifest(root: &Path) -> Result<Rproj, Box<dyn Error>> {
+pub(crate) fn proj_read_manifest(root: &Path) -> Result<Rproj, Box<dyn Error>> {
     let path = root.join(RPROJ_MANIFEST_FILE);
     if !path.exists() {
         bail!(
@@ -2300,10 +2303,10 @@ pub(crate) fn sc_proj_solve_project_deps(
     target: Option<BinaryTarget>,
     prefer_binary: Option<usize>,
     report_status: bool,
+    repos: &ProjRepos,
 ) -> Result<(RPackageRegistry, RegistrySolution), Box<dyn Error>> {
     let roots = [SolveRoot::project(deps.clone())?];
-    let bioc_version = solve_bioc_version(&BiocSetting::default(), r_version, None);
-    let repos = ProjRepos::default();
+    let bioc_version = solve_bioc_version(&repos.bioc_setting(), r_version, None);
     let os_type = target.as_ref().map(BinaryTarget::os_type);
     sc_proj_solve_deps(
         r_version,
@@ -2315,7 +2318,7 @@ pub(crate) fn sc_proj_solve_project_deps(
         prefer_binary,
         None,
         &repos.pkg_repos(bioc_version.as_deref()),
-        &RepoFilter::default(),
+        &repos.repo_filter(bioc_version.as_deref()),
         &SolvePins::default(),
         report_status,
     )
@@ -2395,8 +2398,140 @@ pub(crate) struct SolvePins {
 /// the per-solve lines here would only be N interleaved, unlabelled copies of
 /// them. Single-target callers pass `true` and get the progress reported as
 /// each phase starts. The log file gets the messages either way.
+///
+/// A private Package Manager instance may block package versions that its
+/// metadata still lists. So after a solve rig asks the instance about the
+/// picked packages, and solves again if one of the picked versions is
+/// blocked, see [`crate::repos::blocks`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sc_proj_solve_deps(
+    r_version: &str,
+    roots: &[SolveRoot],
+    self_alias: Option<&SolveRoot>,
+    git_sources: &[ResolvedGitSource],
+    target: Option<BinaryTarget>,
+    os_type: Option<OsType>,
+    prefer_binary: Option<usize>,
+    exclude_newer: Option<&str>,
+    repos: &[PkgRepo],
+    filter: &RepoFilter,
+    pins: &SolvePins,
+    report_status: bool,
+) -> Result<(RPackageRegistry, RegistrySolution), Box<dyn Error>> {
+    let check_blocks =
+        crate::repos::blocks::enabled()? && repos.iter().any(|r| r.blocks().is_some());
+    if check_blocks {
+        // The direct dependencies are picked for sure, so ask about them
+        // before the first solve.
+        let git_names: HashSet<&str> = git_sources.iter().map(|s| s.name.as_str()).collect();
+        let mut direct: Vec<String> = roots
+            .iter()
+            .flat_map(|root| root.deps.dependencies.iter().map(|d| d.name.clone()))
+            .filter(|n| {
+                n != "R" && !BASE_PKGS.contains(&n.as_str()) && !git_names.contains(n.as_str())
+            })
+            .collect();
+        direct.sort();
+        direct.dedup();
+        crate::repos::blocks::prefetch(repos, &direct);
+    }
+    let mut round = 1;
+    loop {
+        let (reg, sol) = solve_deps_once(
+            r_version,
+            roots,
+            self_alias,
+            git_sources,
+            target.clone(),
+            os_type,
+            prefer_binary,
+            exclude_newer,
+            repos,
+            filter,
+            pins,
+            report_status,
+        )?;
+        let blocked = if check_blocks {
+            newly_blocked(&reg, &sol, repos)?
+        } else {
+            vec![]
+        };
+        if blocked.is_empty() {
+            record_r_universe_remotes(&reg, &sol);
+            return Ok((reg, sol));
+        }
+        if round >= MAX_BLOCK_ROUNDS {
+            bail!(
+                "Cannot resolve dependencies for R {}: the repository blocks {}, \
+                 and rig gave up after {} attempts",
+                r_version,
+                blocked.join(", "),
+                round
+            );
+        }
+        debug!(
+            "Solving again, the repository blocks {}",
+            blocked.join(", ")
+        );
+        round += 1;
+    }
+}
+
+/// How many times [`sc_proj_solve_deps`] solves, at most, to avoid the
+/// versions that the repositories block.
+const MAX_BLOCK_ROUNDS: usize = 5;
+
+/// Ask the private Package Manager repositories of the packages picked in
+/// `solution` about their blocked versions, and return the picked versions
+/// that are blocked, as `<package> <version>`, see
+/// [`crate::repos::blocks`]. Empty if rig knew about all of them already:
+/// then the solver did not pick a blocked version.
+fn newly_blocked(
+    reg: &RPackageRegistry,
+    solution: &RegistrySolution,
+    repos: &[PkgRepo],
+) -> Result<Vec<String>, Box<dyn Error>> {
+    use crate::repos::blocks::{cached_blocks, ensure_blocks_fresh, BlockSource};
+    let mut picked: Vec<(BlockSource, String, RPackageVersion)> = vec![];
+    for (pkg, ver) in solution.iter() {
+        let Some(repo_id) = reg.artifact_repository(pkg, ver) else {
+            continue;
+        };
+        for src in repos
+            .iter()
+            .filter(|r| r.repo_id() == repo_id)
+            .filter_map(|r| r.blocks())
+        {
+            picked.push((src, pkg.clone(), ver.version.clone()));
+        }
+    }
+    if picked.is_empty() {
+        return Ok(vec![]);
+    }
+    let wanted: Vec<(BlockSource, String)> = picked
+        .iter()
+        .map(|(src, pkg, _)| (src.clone(), pkg.clone()))
+        .collect();
+    let mut conn = open_metadata_db()?;
+    if ensure_blocks_fresh(&mut conn, &wanted) == 0 {
+        return Ok(vec![]);
+    }
+    let mut blocked: Vec<String> = vec![];
+    for (src, pkg, ver) in &picked {
+        let is_blocked = cached_blocks(&conn, &src.key(), pkg)?
+            .iter()
+            .any(|(v, _)| RPackageVersion::from_str(v).is_ok_and(|v| &v == ver));
+        let name = format!("{} {}", pkg, ver);
+        if is_blocked && !blocked.contains(&name) {
+            blocked.push(name);
+        }
+    }
+    Ok(blocked)
+}
+
+/// One solve of [`sc_proj_solve_deps`].
+#[allow(clippy::too_many_arguments)]
+fn solve_deps_once(
     r_version: &str,
     roots: &[SolveRoot],
     self_alias: Option<&SolveRoot>,
@@ -2445,6 +2580,10 @@ pub(crate) fn sc_proj_solve_deps(
         .iter()
         .filter_map(|f| f.mirror.clone().map(|m| (f.repo.clone(), m)))
         .collect();
+    let feed_names: HashMap<RepoId, String> = feeds
+        .iter()
+        .filter_map(|f| f.name.clone().map(|n| (f.repo.clone(), n)))
+        .collect();
     let r_universes: HashSet<RepoId> = cranlike
         .iter()
         .filter(|r| r.protocol == CranlikeProtocol::RUniverse)
@@ -2459,21 +2598,40 @@ pub(crate) fn sc_proj_solve_deps(
     // solver can backtrack over. Their P3M indices are fetched lazily too, one
     // request per package the solve visits. CRAN-like repositories have one
     // binary index each.
+    // A `ppm-cran-extended-offline` feed has no binary index; its binaries
+    // come from asking PPM about each build, see `OfflineBinaryLoader`.
+    // A Package Manager Git or local repository has its own loader, for the binaries
+    // in the snapshots of its versions, instead of the `latest` ones.
+    let (ppm_git, plain): (Vec<CranlikeRepo>, Vec<CranlikeRepo>) = cranlike
+        .iter()
+        .cloned()
+        .partition(|r| r.protocol == CranlikeProtocol::PpmApi && r.ppm.is_some());
     let binaries: Option<Box<dyn BinaryIndexLoader>> = target.map(|t| {
-        let p3m = Box::new(P3mBinaryLoader::new_for(t.clone(), &feeds));
-        if cranlike.is_empty() {
-            p3m as Box<dyn BinaryIndexLoader>
+        let mut loaders: Vec<Box<dyn BinaryIndexLoader>> =
+            vec![Box::new(P3mBinaryLoader::new_for(t.clone(), &feeds))];
+        if feeds.iter().any(|f| f.offline.is_some()) {
+            let offline = OfflineBinaryLoader::new_for(t.clone(), &feeds);
+            if !offline.is_empty() {
+                loaders.push(Box::new(offline));
+            }
+        }
+        if !ppm_git.is_empty() {
+            loaders.push(Box::new(PpmGitBinaryLoader::new_for(t.clone(), &ppm_git)));
+        }
+        if !plain.is_empty() {
+            loaders.push(Box::new(CranlikeBinaryLoader::new_for(t, &plain)));
+        }
+        if loaders.len() == 1 {
+            loaders.pop().unwrap()
         } else {
-            Box::new(ChainedBinaryLoader::new(vec![
-                p3m,
-                Box::new(CranlikeBinaryLoader::new_for(t, &cranlike)),
-            ]))
+            Box::new(ChainedBinaryLoader::new(loaders))
         }
     });
     let reg: RPackageRegistry = RPackageRegistry::with_loaders(Box::new(loader), binaries)
         .with_bioc_version(bioc_version)
         .with_repo_description(repos_description, pinned)
         .with_mirrors(mirrors)
+        .with_feed_names(feed_names)
         .with_r_universes(r_universes)
         .prefer_binary(prefer_binary)
         .with_preferences(pins.preferred.clone())
@@ -2533,10 +2691,7 @@ pub(crate) fn sc_proj_solve_deps(
     let solution = resolve(&reg, root_pkg, root_version);
 
     match solution {
-        Ok(sol) => {
-            record_r_universe_remotes(&reg, &sol);
-            Ok((reg, sol))
-        }
+        Ok(sol) => Ok((reg, sol)),
         Err(e) => {
             // The target goes into the message here, where the platform is
             // known, so that a batch of parallel solves can report the failure
@@ -3946,25 +4101,27 @@ pub(crate) fn proj_lock_keep_targets(
     proj_lock(root, &opts, args)
 }
 
-/// Lock the project in `root` for R `r_version` and the default platform
-/// set, at exactly the package versions of `locked_versions` (package name
+/// Lock the project in `root` for R `r_version` (or the R `rig proj lock`
+/// picks, if `None`) and the default platform set, at exactly the package versions of `locked_versions` (package name
 /// and requirement) and the git commits of `locked_git_shas`. This is how
 /// `rig proj renv import` writes `rproj.lock` with the versions of
 /// `renv.lock`. Fails if they do not resolve.
+///
+/// An import has no `--platform` or `--arch` of the machine, so there is
+/// nothing from the command line to take into account.
 pub(crate) fn proj_lock_locked_versions(
     root: &Path,
-    r_version: &str,
+    r_version: Option<&str>,
     locked_versions: Vec<(String, String)>,
     locked_git_shas: HashMap<GitSourceKey, String>,
-    args: &ArgMatches,
 ) -> Result<(), Box<dyn Error>> {
     let opts = ProjLockOptions {
-        r_versions: vec![r_version.to_string()],
+        r_versions: r_version.map(str::to_string).into_iter().collect(),
         locked_versions,
         locked_git_shas,
         ..Default::default()
     };
-    proj_lock(root, &opts, args)
+    proj_lock(root, &opts, &ArgMatches::default())
 }
 
 /// Whether the existing lock of the project in `root` still fits its
@@ -4803,6 +4960,13 @@ fn proj_lock(root: &Path, opts: &ProjLockOptions, args: &ArgMatches) -> Result<(
         &solve.merged,
         existing_lock.as_ref(),
     );
+    for (name, locked, latest) in repos.newer_curated_snapshots() {
+        OUTPUT.info(&format!(
+            "Curated repository `{}` stays at transaction {} of the lock file, \
+             it has a newer one, {}. Run `rig proj lock --upgrade` to update",
+            name, locked, latest
+        ));
+    }
 
     // `--exclude-newer` and `--prefer-binary` win over the manifest's
     // settings, `--prefer-binary=0` turns a manifest's `prefer-binary` off.
@@ -5152,6 +5316,10 @@ fn proj_lock(root: &Path, opts: &ProjLockOptions, args: &ArgMatches) -> Result<(
         targets,
     };
     relative_local_paths(&mut rproj_lock, root, &solve.relative_paths);
+    // The versions of a mixed Package Manager repository are at its
+    // `latest` snapshot or at a transaction, lock them at their own
+    // snapshots.
+    crate::repos::mixed::pin_lock(&mut rproj_lock);
     fs::write(root.join(RPROJ_LOCK_FILE), rproj_lock.to_toml()?)?;
     OUTPUT.success(&format!("Written project lockfile to {}", label));
 
@@ -6480,11 +6648,12 @@ pub(crate) fn proj_sync(
             RPROJ_LOCK_FILE
         ));
         proj_lock(root, &lock_opts, args)?;
-    } else if opts.exclude_newer.is_some() || opts.repos.is_some() {
+    } else if !opts.frozen && (opts.exclude_newer.is_some() || opts.repos.is_some()) {
         // Re-lock with the new cutoff or repositories. `proj_lock` keeps the
         // lock as it is if it was already solved with the same ones.
-        // (`--frozen` conflicts with `--exclude-newer` and the repository
-        // arguments.)
+        // (`--frozen` conflicts with `--exclude-newer`. With `--frozen` the
+        // repository arguments only change where packages are downloaded
+        // from, see below.)
         if opts.dry_run {
             OUTPUT.info("`rig proj sync` would run `rig proj lock` first");
         } else {
@@ -6495,6 +6664,13 @@ pub(crate) fn proj_sync(
     let lock_content = fs::read_to_string(&lock_path)?;
     let mut lock = RprojLock::parse(&lock_content)?;
     absolute_local_paths(&mut lock, root);
+    // `--with-repos <name>=<URL>` of a frozen sync downloads the packages of
+    // a repository of the lock file from another server. The lock file on
+    // disk does not change.
+    let unavailable = match (&opts.repos, opts.frozen) {
+        (Some(over), true) => crate::lock_repos::override_lock_repositories(&mut lock, over)?,
+        _ => vec![],
+    };
     // The lock file has canonical platform strings, so `--platform macos`
     // has to be brought into that form to match.
     let platform = opts
@@ -6564,6 +6740,7 @@ pub(crate) fn proj_sync(
         .map(|d| d.name.as_str())
         .collect();
     let (wanted, skipped) = sync_os_compatible(wanted, &roots, host_os);
+    crate::lock_repos::Unavailable::check(&unavailable, target, &wanted)?;
     let os_name = if host_os == OsType::Windows {
         "Windows"
     } else {
@@ -8997,6 +9174,7 @@ mod tests {
 
     #[test]
     fn lock_fits_an_unchanged_manifest() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         write_dplyr_project(dir.path(), &[("R", "*"), ("dplyr", "*")]);
         assert!(lock_fits_manifest(dir.path()).unwrap());
@@ -9004,6 +9182,7 @@ mod tests {
 
     #[test]
     fn lock_fits_settings_the_manifest_does_not_have() {
+        crate::proj_repos::use_public_ppm();
         // E.g. from the user config of whoever made the lock.
         let dir = tempfile::tempdir().unwrap();
         write_dplyr_project(dir.path(), &[("dplyr", "*")]);
@@ -9031,6 +9210,7 @@ mod tests {
 
     #[test]
     fn lock_does_not_fit_a_changed_manifest() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         write_dplyr_project(dir.path(), &[("dplyr", "*"), ("cli", "*")]);
         assert!(!lock_fits_manifest(dir.path()).unwrap());
@@ -9055,6 +9235,7 @@ mod tests {
 
     #[test]
     fn proj_lock_check_fails_for_a_missing_or_stale_lock() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         write_dplyr_project(dir.path(), &[("dplyr", "*")]);
         assert!(proj_lock_check(dir.path(), RPROJ_LOCK_FILE, "rig proj lock").is_ok());
@@ -9501,6 +9682,7 @@ mod tests {
 
     #[test]
     fn a_workspace_has_one_solve_root_per_member() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         two_member_workspace(dir.path());
         let solve = proj_read_solve_roots(dir.path()).unwrap();
@@ -9519,6 +9701,7 @@ mod tests {
 
     #[test]
     fn a_plain_project_has_one_synthetic_solve_root() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         write_manifest(dir.path(), &Rproj::minimal("mypkg"));
         let solve = proj_read_solve_roots(dir.path()).unwrap();
@@ -9793,6 +9976,7 @@ mod tests {
 
     #[test]
     fn a_plain_package_project_gets_a_self_alias() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         let mut manifest = Rproj::minimal("rlang");
         manifest.project.type_ = Some("package".to_string());
@@ -9808,6 +9992,7 @@ mod tests {
 
     #[test]
     fn a_workspace_has_no_self_alias() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         two_member_workspace(dir.path());
         let solve = proj_read_solve_roots(dir.path()).unwrap();
@@ -9838,6 +10023,7 @@ mod tests {
 
     #[test]
     fn the_merged_r_requirement_intersects_the_members() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         two_member_workspace(dir.path());
         let mut b = Rproj::minimal("b");
@@ -9860,6 +10046,7 @@ mod tests {
 
     #[test]
     fn compute_package_groups_unions_every_members_direct_deps() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         two_member_workspace(dir.path());
 
@@ -9910,9 +10097,8 @@ mod tests {
         std::fs::write(&file, "Package: mypkg\n").unwrap();
         let before = compute_dir_stat_digest(dir.path(), false).unwrap();
 
-        let newer =
-            filetime::FileTime::from_unix_time(filetime::FileTime::now().unix_seconds() + 3600, 0);
-        filetime::set_file_mtime(&file, newer).unwrap();
+        let newer = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+        crate::utils::set_file_mtime(&file, newer).unwrap();
 
         let after = compute_dir_stat_digest(dir.path(), false).unwrap();
         assert_ne!(before, after);

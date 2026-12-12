@@ -9,7 +9,7 @@ use crate::pkg::repo_settings;
 use crate::platform::{detect_platform, platform_to_pkg_type};
 use crate::repos::configured::configured_repos;
 use crate::repos::cranlike_metadata::{cranlike_urls, minor_r_version, package_type_to_path};
-use crate::repos::detect::RepoType;
+use crate::repos::detect::{CuratedMode, RepoType};
 use crate::repos::repo_types::resolve_repo;
 use crate::repositories::RepoFileEntry;
 
@@ -23,6 +23,9 @@ struct RepoStatus {
     /// The type of the repository, from the rig configuration, or detected.
     #[serde(rename = "type")]
     repo_type: RepoType,
+    /// The kind of a curated PPM CRAN repository.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    curated_mode: Option<CuratedMode>,
     /// Package types the R installation's `repositories` file declares.
     platforms: Vec<&'static str>,
     /// The repository serves prebuilt Linux binaries as source packages.
@@ -133,7 +136,8 @@ pub fn sc_repos_status(
                 .cloned()
                 .unwrap_or_else(|| repo.url.clone()),
             default: repo.default,
-            repo_type: repo_types[i],
+            repo_type: repo_types[i].0,
+            curated_mode: repo_types[i].1,
             platforms: declared_platforms(repo),
             linux_binaries: serves_linux_binaries(&repo.url),
             probed_url: probe.url.clone(),
@@ -163,7 +167,10 @@ pub fn sc_repos_status(
 /// a repository of that name, the same way `rig pkg` looks it up, or the
 /// detected one. Detection results are cached, and the repositories that
 /// need it are detected in parallel.
-fn repo_types(repos: &[RepoFileEntry]) -> Result<Vec<RepoType>, Box<dyn Error>> {
+/// The type of a repository, and the kind of a curated PPM CRAN repository.
+type TypeAndMode = (RepoType, Option<CuratedMode>);
+
+fn repo_types(repos: &[RepoFileEntry]) -> Result<Vec<TypeAndMode>, Box<dyn Error>> {
     let settings = repo_settings()?;
     let types = std::thread::scope(|scope| {
         let handles: Vec<_> = repos
@@ -173,21 +180,22 @@ fn repo_types(repos: &[RepoFileEntry]) -> Result<Vec<RepoType>, Box<dyn Error>> 
                     .get(&repo.name.to_lowercase())
                     .and_then(|s| s.repo_type);
                 scope.spawn(move || match declared {
-                    Some(rtype) if rtype != RepoType::Ppm => rtype,
+                    Some(rtype) if rtype != RepoType::Ppm => (rtype, None),
                     _ => {
                         let url = if repo.url == "@CRAN@" {
                             "https://cloud.r-project.org"
                         } else {
                             repo.url.as_str()
                         };
-                        resolve_repo(url, declared).repo_type
+                        let d = resolve_repo(url, declared);
+                        (d.repo_type, d.curated_mode)
                     }
                 })
             })
             .collect();
         handles
             .into_iter()
-            .map(|h| h.join().unwrap_or(RepoType::CranLike))
+            .map(|h| h.join().unwrap_or((RepoType::CranLike, None)))
             .collect()
     });
     Ok(types)
@@ -371,9 +379,13 @@ fn print_status(rows: &[RepoStatus], rver: &str, numver: &str, path: &str) {
         "-------------------------------------------------------------------------------------------",
     );
     for row in rows {
+        let rtype = match row.curated_mode {
+            Some(mode) => format!("{} ({})", row.repo_type.as_str(), mode),
+            None => row.repo_type.as_str().to_string(),
+        };
         tab.add_row(row!(
             &row.name,
-            row.repo_type.as_str(),
+            &rtype,
             format_ping(row.ping_ms),
             status_cell(row),
             platforms_cell(row),
@@ -439,6 +451,7 @@ mod tests {
             url: "https://cloud.r-project.org".to_string(),
             default: true,
             repo_type: RepoType::Cran,
+            curated_mode: None,
             platforms: vec!["source", "win.binary", "mac.binary"],
             linux_binaries: false,
             probed_url: "https://cloud.r-project.org/src/contrib/PACKAGES.gz".to_string(),

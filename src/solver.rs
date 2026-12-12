@@ -515,6 +515,14 @@ pub struct RPackageRegistry {
     // solver itself, only by the lockfile writer, which downloads source
     // packages from the mirror first.
     mirrors: HashMap<RepoId, String>,
+    // The configured repository of every feed of the solve that has one,
+    // see `MetadataFeed::name`. Only read by the lockfile writer, for the
+    // versions in `non_cran_sources`.
+    feed_names: HashMap<RepoId, String>,
+    // The versions of the CRAN feed that do not come from CRAN, according
+    // to their `PPMSource`, see `is_cran_source`. The lockfile records the
+    // feed's repository for them instead of CRAN.
+    non_cran_sources: RefCell<HashSet<(RPackageName, RPackageVersion)>>,
     // The r-universe repositories of the solve, see `with_r_universes`.
     r_universes: HashSet<RepoId>,
     // Where every artifact of an r-universe repository was built from, see
@@ -705,6 +713,13 @@ impl RPackageRegistry {
         self
     }
 
+    /// Record the names of the configured repositories of the feeds of the
+    /// solve, see [`Self::lock_repository`].
+    pub fn with_feed_names(mut self, names: HashMap<RepoId, String>) -> Self {
+        self.feed_names = names;
+        self
+    }
+
     /// Record the r-universe repositories of the solve, see
     /// [`Self::is_r_universe`].
     pub fn with_r_universes(mut self, repos: HashSet<RepoId>) -> Self {
@@ -757,6 +772,29 @@ impl RPackageRegistry {
             .borrow()
             .get(&(package.clone(), version.clone()))
             .cloned()
+    }
+
+    /// The repository of a resolved artifact, as the lock file records it:
+    /// `None` for CRAN, also for a non-repository artifact. A version of the
+    /// CRAN feed that does not come from CRAN, e.g. a GitHub package of a PPM
+    /// repository that also has CRAN, is recorded under the name of the
+    /// feed's repository.
+    pub fn lock_repository(
+        &self,
+        package: &RPackageName,
+        version: &RegistryPackageVersion,
+    ) -> Option<String> {
+        match self.artifact_repository(package, version)? {
+            RepoId::Cran => {
+                let key = (package.clone(), version.version.clone());
+                if self.non_cran_sources.borrow().contains(&key) {
+                    self.feed_names.get(&RepoId::Cran).cloned()
+                } else {
+                    None
+                }
+            }
+            repo => Some(repo.to_string()),
+        }
     }
 
     /// When a resolved artifact of a CRAN-like repository was built, if the
@@ -939,10 +977,7 @@ impl RPackageRegistry {
             more => Some(format!(
                 "These versions of {} are blocked by the repository: {}.",
                 pkg,
-                more.iter()
-                    .map(|(v, reason)| format!("{} ({})", v, reason))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                describe_blocked(more)
             )),
         }
     }
@@ -1043,6 +1078,11 @@ impl RPackageRegistry {
                             self.repositories
                                 .borrow_mut()
                                 .insert((pkg.clone(), src.clone()), repo.clone());
+                        }
+                        if !is_cran_source(package.ppm_source.as_deref()) {
+                            self.non_cran_sources
+                                .borrow_mut()
+                                .insert((pkg.clone(), package.version.clone()));
                         }
                         // The index's source row is authoritative when we have
                         // one; the source metadata's own `Id` is the
@@ -1523,8 +1563,60 @@ fn collect_requirements<'a, M: Eq + Clone + fmt::Debug + fmt::Display>(
     }
 }
 
+/// The blocked versions `blocked`, in order, with their reasons. The
+/// versions with the same reason are listed together, and a long run of
+/// them is shortened to its first and last version.
+fn describe_blocked(blocked: &[(RPackageVersion, String)]) -> String {
+    let mut groups: Vec<(&str, Vec<&RPackageVersion>)> = vec![];
+    for (v, reason) in blocked {
+        match groups.last_mut() {
+            Some((r, vs)) if *r == reason.as_str() => vs.push(v),
+            _ => groups.push((reason.as_str(), vec![v])),
+        }
+    }
+    groups
+        .iter()
+        .map(|(reason, vs)| {
+            let versions = match vs.as_slice() {
+                [first, .., last] if vs.len() > 5 => {
+                    format!("{} to {}, {} versions", first, last, vs.len())
+                }
+                _ => vs
+                    .iter()
+                    .map(|v| v.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            };
+            format!("{} ({})", versions, reason)
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn describe_blocked_groups_reasons() {
+        let v = |s: &str| RPackageVersion::from_str(s).unwrap();
+        let rule = "blocklist rule 1".to_string();
+        let blocked = vec![
+            (v("1.0"), rule.clone()),
+            (v("1.1"), rule.clone()),
+            (v("2.0"), "too new".to_string()),
+        ];
+        assert_eq!(
+            describe_blocked(&blocked),
+            "1.0, 1.1 (blocklist rule 1); 2.0 (too new)"
+        );
+        let many: Vec<_> = (0..7)
+            .map(|i| (v(&format!("1.{}", i)), rule.clone()))
+            .collect();
+        assert_eq!(
+            describe_blocked(&many),
+            "1.0 to 1.6, 7 versions (blocklist rule 1)"
+        );
+    }
+
     use super::*;
     use std::sync::{Arc, Mutex};
 
