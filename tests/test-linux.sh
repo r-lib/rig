@@ -64,7 +64,7 @@ is_retired() {
     [[ "$status" -eq 0 ]]
     [[ "$output" = "/usr/local/bin" ]]
 
-    for opt in --data --cache --download --log; do
+    for opt in --data --app-data --cache --download --log; do
 	run rig -q system dirs $opt
 	[[ "$status" -eq 0 ]]
 	echo "$output" | grep -q "^/"
