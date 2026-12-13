@@ -361,13 +361,9 @@ pub fn get_r_root() -> Result<String, Box<dyn Error>> {
 
 pub fn get_r_root_arch(arch: &str) -> Result<String, Box<dyn Error>> {
     if get_mode()? == Mode::User {
-        let base = match get_r_install_dir()? {
-            Some(dir) => dir,
-            None => {
-                let appdata = std::env::var("APPDATA")?;
-                format!("{}\\rig\\data\\r", appdata)
-            }
-        };
+        // Always set in user mode: it falls back to `r` in the data dir.
+        let base = get_r_install_dir()?
+            .ok_or_else(|| SimpleError::new("Cannot determine the R installation directory"))?;
         // User mode: all arches share the same root; arch is encoded in the directory name
         return Ok(base);
     }

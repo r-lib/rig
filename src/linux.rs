@@ -34,7 +34,10 @@ use crate::utils::*;
 pub const R_ROOT_: &str = "/opt/R";
 pub const R_VERSIONDIR: &str = "{}";
 
-// The version independent directories of admin-mode portable installations.
+// The version independent directories of admin-mode portable installations,
+// unless `RIG_DATA_DIR` / `data-dir` is set. `ADMIN_RIG_DIR` is what
+// `rig system dirs` reports as the data directory in admin mode.
+pub const ADMIN_RIG_DIR: &str = "/opt/rig";
 pub const ADMIN_LIB_DIR: &str = "/opt/rig/lib";
 pub const ADMIN_ETC_DIR: &str = "/opt/rig/etc";
 pub const ADMIN_FONTCONFIG_DIR: &str = "/opt/rig/fontconfig";
@@ -912,14 +915,8 @@ fn unhashed_lib_name(name: &str) -> Option<String> {
 }
 
 pub fn get_user_lib_dir() -> Result<PathBuf, Box<dyn Error>> {
-    match get_r_install_dir()? {
-        Some(rdir) => {
-            // `r-install-dir` is `<data>/r`; keep the libraries in a sibling.
-            let data = Path::new(&rdir)
-                .parent()
-                .ok_or_else(|| SimpleError::new("Cannot determine rig data directory"))?;
-            Ok(data.join("lib"))
-        }
+    match get_rig_data_dir()? {
+        Some(data) => Ok(Path::new(&data).join("lib")),
         None => Ok(PathBuf::from(ADMIN_LIB_DIR)),
     }
 }
@@ -2120,20 +2117,14 @@ fn check_usr_bin_sed(rver: &str) -> Result<(), Box<dyn Error>> {
 pub const CACERT_URL: &str = "https://curl.se/ca/cacert.pem";
 
 // Path to the CA certificate bundle used by portable R builds. In user mode it
-// lives in an `etc` directory next to the R installations under the rig data
-// directory, e.g. `~/.local/share/rig/etc/cacert.pem`. In admin mode (where
-// there is no separate data directory) it lives in rig's own directory, i.e.
+// lives in an `etc` directory in the rig data directory, e.g.
+// `~/.local/share/rig/etc/cacert.pem`. In admin mode (where there is no
+// data directory, unless configured) it lives in rig's own directory, i.e.
 // `/opt/rig/etc/cacert.pem`; it cannot go under `/opt/R`, because every
 // directory there is an R installation.
 fn get_user_cert_path() -> Result<PathBuf, Box<dyn Error>> {
-    match get_r_install_dir()? {
-        Some(rdir) => {
-            // `r-install-dir` is `<data>/r`; keep the bundle in a sibling `etc`.
-            let data = Path::new(&rdir)
-                .parent()
-                .ok_or_else(|| SimpleError::new("Cannot determine rig data directory"))?;
-            Ok(data.join("etc").join("cacert.pem"))
-        }
+    match get_rig_data_dir()? {
+        Some(data) => Ok(Path::new(&data).join("etc").join("cacert.pem")),
         None => Ok(Path::new(ADMIN_ETC_DIR).join("cacert.pem")),
     }
 }
@@ -2342,20 +2333,14 @@ pub const RIG_FONTS_SHA256: &str =
     "e4ea3f61675bd90761eff7e4c9864f9b3a688ed36c332beb03c87eea4c88c771";
 
 // The fontconfig directory: `fonts.conf` plus the downloaded `fonts/`. Like the
-// CA bundle this is version independent, so it lives next to the R
-// installations rather than inside one of them, i.e.
+// CA bundle this is version independent, so it lives in the rig data
+// directory rather than inside an R installation, i.e.
 // `~/.local/share/rig/fontconfig` in user mode and `/opt/rig/fontconfig` for
 // admin-mode portable installations (not `/opt/R/fontconfig`, because every
 // directory under `/opt/R` is an R installation).
 pub fn get_fontconfig_dir() -> Result<PathBuf, Box<dyn Error>> {
-    match get_r_install_dir()? {
-        Some(rdir) => {
-            // `r-install-dir` is `<data>/r`; keep the fonts in a sibling.
-            let data = Path::new(&rdir)
-                .parent()
-                .ok_or_else(|| SimpleError::new("Cannot determine rig data directory"))?;
-            Ok(data.join("fontconfig"))
-        }
+    match get_rig_data_dir()? {
+        Some(data) => Ok(Path::new(&data).join("fontconfig")),
         None => Ok(PathBuf::from(ADMIN_FONTCONFIG_DIR)),
     }
 }

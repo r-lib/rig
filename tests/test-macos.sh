@@ -80,6 +80,21 @@ teardown() {
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "/[.]local/bin$"
 
+    # the data directory holds the R installations, unless the R
+    # installation directory is set explicitly
+    run rig -q --user system dirs --data
+    echo "$output" | grep -q "/[.]local/share/rig$"
+    run rig -q --admin system dirs --data
+    [[ "$output" = "(none in admin mode)" ]]
+    run env RIG_DATA_DIR=/tmp/rig-data rig -q --user system dirs --data
+    [[ "$output" = "/tmp/rig-data" ]]
+    run env RIG_DATA_DIR=/tmp/rig-data rig -q --user system dirs --r
+    [[ "$output" = "/tmp/rig-data/r" ]]
+    run env RIG_DATA_DIR=/tmp/rig-data RIG_R_INSTALL_DIR=/tmp/rig-r rig -q --user system dirs --r
+    [[ "$output" = "/tmp/rig-r" ]]
+    run rig -q system dirs --app-data
+    echo "$output" | grep -q "/Library/Application Support/com.gaborcsardi.rig$"
+
     # the single directory and the overview agree
     run rig -q system dirs --json
     echo "$output" | grep -q "\"r_root\": \"$(rig -q system dirs --r)\""

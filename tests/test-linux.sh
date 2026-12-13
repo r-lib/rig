@@ -102,8 +102,30 @@ is_retired() {
     run rig -q --user system dirs --fonts
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "/[.]local/share/rig/fontconfig$"
+    # the R installation directory does not move the fontconfig dir
     run env RIG_R_INSTALL_DIR=/tmp/rig-r rig -q system dirs --fonts
-    [[ "$output" = "/tmp/fontconfig" ]]
+    [[ "$output" = "/opt/rig/fontconfig" ]]
+    run env RIG_R_INSTALL_DIR=/tmp/rig-r rig -q --user system dirs --fonts
+    echo "$output" | grep -q "/[.]local/share/rig/fontconfig$"
+
+    # the data directory holds the R installations and the fontconfig dir,
+    # the R installation directory overrides the former
+    run rig -q system dirs --data
+    [[ "$output" = "/opt/rig" ]]
+    run rig -q --user system dirs --data
+    echo "$output" | grep -q "/[.]local/share/rig$"
+    run env RIG_DATA_DIR=/tmp/rig-data rig -q --user system dirs --data
+    [[ "$output" = "/tmp/rig-data" ]]
+    run env RIG_DATA_DIR=/tmp/rig-data rig -q --user system dirs --r
+    [[ "$output" = "/tmp/rig-data/r" ]]
+    run env RIG_DATA_DIR=/tmp/rig-data rig -q --user system dirs --fonts
+    [[ "$output" = "/tmp/rig-data/fontconfig" ]]
+    run env RIG_DATA_DIR=/tmp/rig-data RIG_R_INSTALL_DIR=/tmp/rig-r rig -q --user system dirs --r
+    [[ "$output" = "/tmp/rig-r" ]]
+    run env RIG_DATA_DIR=/tmp/rig-data RIG_R_INSTALL_DIR=/tmp/rig-r rig -q --user system dirs --fonts
+    [[ "$output" = "/tmp/rig-data/fontconfig" ]]
+    run rig -q system dirs --app-data
+    echo "$output" | grep -q "/[.]local/share/rig$"
 
     # the single directory and the overview agree
     run rig -q system dirs --json

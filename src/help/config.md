@@ -22,19 +22,31 @@ configuration file takes precedence over rig's built-in default.
   and `~/.local/bin` in user mode. On Windows the defaults are `C:\Program
   Files\R\bin` and `%USERPROFILE%\.local\bin`.
 
+- `data-dir` (`RIG_DATA_DIR`): rig's data directory. It holds the R
+  installations (in `r`, unless `r-install-dir` is set) and on Linux the files
+  that the portable R builds share. On Windows it holds the Rtools
+  installations as well (in `rtools`, unless `rtools-install-dir` is set).
+  Defaults to `~/.local/share/rig` (`%APPDATA%\rig\data` on Windows) in user
+  mode. In admin mode there is no data directory by default: R goes into
+  the platform's system-wide location, and the shared files on Linux into
+  `/opt/rig`. On Windows this entry only applies in user mode. This is not
+  the directory of the configuration file, see `rig config config-file-path`.
+
 - `r-install-dir` (`RIG_R_INSTALL_DIR`): the root directory of the R
   installations, i.e. the directory that holds the directories of the
   individual R versions. Defaults to the platform's system-wide location in
   admin mode (`/opt/R` on Linux, `/Library/Frameworks/R.framework` on macOS,
-  `C:\Program Files\R` on Windows), and to `~/.local/share/rig/r`
-  (`%APPDATA%\rig\data\r` on Windows) in user mode. On Windows this entry
-  only applies in user mode; the admin-mode root is fixed, because it also
-  depends on the architecture.
+  `C:\Program Files\R` on Windows), and to `r` in the data directory, i.e.
+  `~/.local/share/rig/r` (`%APPDATA%\rig\data\r` on Windows) in user mode.
+  Setting it moves only the R installations: the other files rig keeps in
+  the data directory stay there. Use `data-dir` to move all of them. On
+  Windows this entry only applies in user mode; the admin-mode root is
+  fixed, because it also depends on the architecture.
 
 - `rtools-install-dir` (`RIG_RTOOLS_INSTALL_DIR`): Windows only, the directory
   that holds the Rtools installations. Defaults to `C:\` in admin mode (so
-  Rtools 4.5 goes into `C:\rtools45`) and to `%APPDATA%\rig\data\rtools` in
-  user mode.
+  Rtools 4.5 goes into `C:\rtools45`) and to `rtools` in the data directory,
+  i.e. `%APPDATA%\rig\data\rtools`, in user mode.
 
 - `download-dir` (`RIG_DOWNLOAD_DIR`): the directory rig downloads the R (and
   on Windows the Rtools) installers into, before installing them. Defaults

@@ -1265,6 +1265,10 @@ pub fn rig_app() -> Command {
         .arg(dir_arg("r", "Print the R installation root only."))
         .arg(dir_arg("rtools", "Print the Rtools installation root only.").platform("windows"))
         .arg(dir_arg("binary", "Print the quick link directory only."))
+        .arg(dir_arg(
+            "app-data",
+            "Print rig's application data directory only.",
+        ))
         .arg(dir_arg("data", "Print rig's data directory only."))
         .arg(dir_arg("fonts", "Print the fontconfig directory only.").platform("linux"))
         .arg(dir_arg("cache", "Print rig's cache directory only."))
@@ -1281,6 +1285,7 @@ pub fn rig_app() -> Command {
             "r",
             "rtools",
             "binary",
+            "app-data",
             "data",
             "fonts",
             "cache",
@@ -5259,6 +5264,7 @@ mod tests {
             "r",
             "rtools",
             "binary",
+            "app-data",
             "data",
             "fonts",
             "cache",

@@ -541,6 +541,35 @@ pub fn get_binary_dir() -> Result<String, Box<dyn Error>> {
     Ok("C:\\Program Files\\R\\bin".to_string())
 }
 
+// The rig data directory: where rig keeps the R installations (`r`) and, on
+// Linux, the files shared by them (`lib`, `etc`, `fontconfig`). Set with
+// `RIG_DATA_DIR` or the `data-dir` config key, defaults to
+// `~/.local/share/rig` in user mode. `None` in admin mode, unless set: then
+// R goes to the platform's system-wide location and the shared files on
+// Linux into `/opt/rig`.
+//
+// This is not the platform's application data directory, that holds the
+// config file, see `crate::cache::get_app_data_dir()`.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn get_rig_data_dir() -> Result<Option<String>, Box<dyn Error>> {
+    if let Ok(val) = std::env::var("RIG_DATA_DIR") {
+        return Ok(Some(val.trim_end_matches('/').to_string()));
+    }
+
+    if let Some(val) = crate::config::get_global_config_value("data-dir")? {
+        return Ok(Some(val.trim_end_matches('/').to_string()));
+    }
+
+    if get_mode()? == Mode::User {
+        let home = std::env::var("HOME")?;
+        return Ok(Some(format!("{}/.local/share/rig", home)));
+    }
+
+    Ok(None)
+}
+
+// The R installation root. `RIG_R_INSTALL_DIR` and the `r-install-dir`
+// config key set it directly, otherwise it is `r` in the rig data directory.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn get_r_install_dir() -> Result<Option<String>, Box<dyn Error>> {
     if let Ok(val) = std::env::var("RIG_R_INSTALL_DIR") {
@@ -551,12 +580,7 @@ pub fn get_r_install_dir() -> Result<Option<String>, Box<dyn Error>> {
         return Ok(Some(val.trim_end_matches('/').to_string()));
     }
 
-    if get_mode()? == Mode::User {
-        let home = std::env::var("HOME")?;
-        return Ok(Some(format!("{}/.local/share/rig/r", home)));
-    }
-
-    Ok(None)
+    Ok(get_rig_data_dir()?.map(|dir| format!("{}/r", dir)))
 }
 
 // rig builds R paths and link targets with backslashes, so a root given
@@ -577,12 +601,28 @@ pub fn get_r_install_dir() -> Result<Option<String>, Box<dyn Error>> {
         return Ok(Some(normalize_windows_r_install_dir(&val)));
     }
 
-    if get_mode()? == Mode::User {
-        let appdata = std::env::var("APPDATA")?;
-        return Ok(Some(format!("{}\\rig\\data\\r", appdata)));
+    Ok(get_rig_data_dir()?.map(|dir| format!("{}\\r", dir)))
+}
+
+// See the Unix version above. Defaults to `%APPDATA%\rig\data` in user mode,
+// and holds the R (`r`) and Rtools (`rtools`) installations. Always `None`
+// in admin mode, where both have fixed system-wide locations.
+#[cfg(target_os = "windows")]
+pub fn get_rig_data_dir() -> Result<Option<String>, Box<dyn Error>> {
+    if get_mode()? != Mode::User {
+        return Ok(None);
     }
 
-    Ok(None)
+    if let Ok(val) = std::env::var("RIG_DATA_DIR") {
+        return Ok(Some(normalize_windows_r_install_dir(&val)));
+    }
+
+    if let Some(val) = crate::config::get_global_config_value("data-dir")? {
+        return Ok(Some(normalize_windows_r_install_dir(&val)));
+    }
+
+    let appdata = std::env::var("APPDATA")?;
+    Ok(Some(format!("{}\\rig\\data", appdata)))
 }
 
 /// The root directory for centralized `rig proj` package libraries, if
@@ -627,12 +667,7 @@ pub fn get_rtools_install_dir() -> Result<Option<String>, Box<dyn Error>> {
         return Ok(Some(val.trim_end_matches('\\').to_string()));
     }
 
-    if get_mode()? == Mode::User {
-        let appdata = std::env::var("APPDATA")?;
-        return Ok(Some(format!("{}\\rig\\data\\rtools", appdata)));
-    }
-
-    Ok(None)
+    Ok(get_rig_data_dir()?.map(|dir| format!("{}\\rtools", dir)))
 }
 
 pub fn get_concurrent_downloads() -> Result<usize, Box<dyn Error>> {

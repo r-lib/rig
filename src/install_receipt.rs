@@ -1,5 +1,5 @@
 // The install receipt (`install-receipt.json`, in the app data directory,
-// see `get_data_dir()`) that `install.sh` / `install.ps1` write after a
+// see `get_app_data_dir()`) that `install.sh` / `install.ps1` write after a
 // successful install. Its presence, with `install_method == "script"`,
 // proves rig fully owns its own binary location, which is what
 // `rig self update` and `rig self uninstall` both need before they can
@@ -41,7 +41,7 @@ pub fn gate(receipt: Option<Receipt>) -> GateResult {
 }
 
 pub fn receipt_path() -> Result<PathBuf, Box<dyn Error>> {
-    Ok(crate::cache::get_data_dir()?.join("install-receipt.json"))
+    Ok(crate::cache::get_app_data_dir()?.join("install-receipt.json"))
 }
 
 // Missing or malformed receipts both come back as `Ok(None)`: a corrupt

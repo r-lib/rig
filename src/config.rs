@@ -9,7 +9,7 @@ use simple_error::SimpleError;
 use serde_derive::Deserialize;
 use serde_derive::Serialize;
 
-use crate::cache::get_data_dir;
+use crate::cache::get_app_data_dir;
 use crate::utils::*;
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -28,7 +28,7 @@ fn rig_config_dir() -> Result<PathBuf, Box<dyn Error>> {
     if let Some(dir) = escalated_config_dir() {
         return Ok(dir);
     }
-    get_data_dir()
+    get_app_data_dir()
 }
 
 // When rig re-runs itself with `sudo` (see `escalate()`), HOME may point to

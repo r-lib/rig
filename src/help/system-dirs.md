@@ -43,6 +43,12 @@ rtools list` for the paths of the installed versions.
 The Rtools installation root is only reported on Windows. On non-Windows
 platforms `--rtools` prints nothing and is hidden.
 
+`--data` is rig's data directory, set with the `RIG_DATA_DIR` environment
+variable or the `data-dir` [configuration entry](config.qmd).
+
+`--app-data` is the platform's application data directory for rig, which
+holds the configuration file and the record of how rig was installed.
+
 The fontconfig directory is only reported on Linux, where it holds the
 `fonts.conf` and the fallback fonts that rig installs for the portable R
 builds. On non-Linux platforms `--fonts` prints nothing and is hidden.

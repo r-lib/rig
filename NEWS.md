@@ -1,5 +1,10 @@
 # rig 0.12.1-dev (development version)
 
+* New `RIG_DATA_DIR` environment variable and `data-dir` config entry to
+  set rig's data directory. `RIG_R_INSTALL_DIR` now only moves the R
+  installations, see the
+  [configuration docs](https://rig.r-lib.org/reference/config.html#configuration-entries) (#565).
+
 # rig 0.12.0
 
 ## New features
