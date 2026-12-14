@@ -301,6 +301,10 @@ pub fn ensure_unpacked(
             name
         );
     }
+    if let Err(err) = crate::install::check_package_dir(&unpacked) {
+        let _ = std::fs::remove_dir_all(&tmp);
+        bail!("{} is not a usable package: {}", archive.display(), err);
+    }
 
     // Another rig may have finished unpacking the same entry first.
     if !target.is_dir() {
