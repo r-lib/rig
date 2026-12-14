@@ -594,7 +594,10 @@ fn check_version(
             .unwrap_or_default();
         out.push(finding("blocked", reason, fixed_in));
     }
-    if let Some(date) = archived {
+    // A package CRAN archived may live on elsewhere, e.g. limma moved to
+    // Bioconductor. Only a version that came from CRAN is archived.
+    let from_cran = matching.iter().any(|r| r.from_cran);
+    if let (Some(date), true) = (archived, from_cran) {
         out.push(finding("archived", format!("archived on {}", date), None));
     }
     Some(out)
@@ -883,6 +886,7 @@ mod tests {
             sha256sum: None,
             policy,
             published: None,
+            from_cran: true,
         }
     }
 
@@ -1009,6 +1013,21 @@ mod tests {
         assert_eq!(found[0].fixed_in, None);
         assert!(found[0].fails());
         assert!(!found[1].fails());
+    }
+
+    #[test]
+    fn a_version_that_is_not_from_cran_is_not_archived() {
+        // limma was archived on CRAN, and moved to Bioconductor.
+        let bioc = |version: &str| AuditVersion {
+            from_cran: false,
+            ..row(version, None)
+        };
+        let rows = vec![row("1.0", None), bioc("3.60.0")];
+        let archived = Some("2006-01-01".to_string());
+        let found = check_version("limma", &v("3.60.0"), None, &rows, archived.clone(), None);
+        assert!(found.unwrap().is_empty());
+        let found = check_version("limma", &v("1.0"), None, &rows, archived, None).unwrap();
+        assert_eq!(found[0].issue, "archived");
     }
 
     #[test]

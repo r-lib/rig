@@ -1496,6 +1496,8 @@ pub struct AuditVersion {
     /// The day the version was published, `YYYY-MM-DD`, the ALLPACKAGES
     /// `Snapshot` field, if known.
     pub published: Option<String>,
+    /// Whether the version is from CRAN, as opposed to e.g. Bioconductor.
+    pub from_cran: bool,
 }
 
 /// A package version with a policy, see
@@ -1587,9 +1589,10 @@ impl DbSourcePackageLoader {
         let mut out = vec![];
         for row in rows {
             let (ver, sha256sum, repo_id, policy, snapshot) = row?;
-            let Some((idx, _)) = self.repo_of(repo_id) else {
+            let Some((idx, repo)) = self.repo_of(repo_id) else {
                 continue;
             };
+            let from_cran = *repo == RepoId::Cran;
             let Ok(version) = RPackageVersion::from_str(&ver) else {
                 continue;
             };
@@ -1600,6 +1603,7 @@ impl DbSourcePackageLoader {
                 sha256sum,
                 policy,
                 published: snapshot,
+                from_cran,
             });
         }
         out.sort_by(|a, b| a.version.cmp(&b.version));
