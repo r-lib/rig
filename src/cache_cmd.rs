@@ -31,10 +31,11 @@ enum CacheCategory {
     GitMirrors,
     UrlPkgs,
     Scripts,
+    Tools,
 }
 
 impl CacheCategory {
-    const ALL: [CacheCategory; 7] = [
+    const ALL: [CacheCategory; 8] = [
         CacheCategory::Built,
         CacheCategory::Packages,
         CacheCategory::Metadata,
@@ -42,6 +43,7 @@ impl CacheCategory {
         CacheCategory::GitMirrors,
         CacheCategory::UrlPkgs,
         CacheCategory::Scripts,
+        CacheCategory::Tools,
     ];
 
     fn label(self) -> &'static str {
@@ -53,6 +55,7 @@ impl CacheCategory {
             CacheCategory::GitMirrors => "Git mirrors",
             CacheCategory::UrlPkgs => "URL packages",
             CacheCategory::Scripts => "Script environments",
+            CacheCategory::Tools => "Tools",
         }
     }
 
@@ -67,6 +70,7 @@ impl CacheCategory {
             CacheCategory::GitMirrors => "git-mirrors",
             CacheCategory::UrlPkgs => "url-pkgs",
             CacheCategory::Scripts => "scripts",
+            CacheCategory::Tools => "tools",
         }
     }
 }
@@ -81,6 +85,7 @@ fn classify_entry(name: &str) -> CacheCategory {
         "git-mirrors" => CacheCategory::GitMirrors,
         "url-pkgs" => CacheCategory::UrlPkgs,
         "scripts" => CacheCategory::Scripts,
+        "tools" => CacheCategory::Tools,
         _ => CacheCategory::Metadata,
     }
 }
@@ -190,6 +195,8 @@ struct CacheInfo {
     url_pkgs_count: u64,
     scripts_size: u64,
     scripts_count: u64,
+    tools_size: u64,
+    tools_count: u64,
     total_size: u64,
     total_count: u64,
 }
@@ -220,6 +227,8 @@ pub fn sc_cache_info(args: &ArgMatches) -> Result<(), Box<dyn Error>> {
             url_pkgs_count: totals[5].count,
             scripts_size: totals[6].size,
             scripts_count: totals[6].count,
+            tools_size: totals[7].size,
+            tools_count: totals[7].count,
             total_size: total.size,
             total_count: total.count,
         };
@@ -351,6 +360,7 @@ mod tests {
         assert_eq!(classify_entry("git-mirrors"), CacheCategory::GitMirrors);
         assert_eq!(classify_entry("url-pkgs"), CacheCategory::UrlPkgs);
         assert_eq!(classify_entry("scripts"), CacheCategory::Scripts);
+        assert_eq!(classify_entry("tools"), CacheCategory::Tools);
     }
 
     fn cache_with_entries() -> tempfile::TempDir {

@@ -625,6 +625,38 @@ pub fn get_rig_data_dir() -> Result<Option<String>, Box<dyn Error>> {
     Ok(Some(format!("{}\\rig\\data", appdata)))
 }
 
+/// The directory of the tools that `rig tool install` installs, see
+/// `src/tool/`. `RIG_TOOL_DIR` and the `tool-dir` config key set it
+/// directly, otherwise it is `tools` in the rig data directory.
+///
+/// `rig tool` only works in user mode for now, so in admin mode this is an
+/// error, whatever the overrides say.
+pub fn get_tool_dir() -> Result<PathBuf, Box<dyn Error>> {
+    if get_mode()? != Mode::User {
+        bail!(
+            "`rig tool` needs user mode for now. Switch to user mode with \
+             `rig system user-mode`, or run this command with `--user`."
+        );
+    }
+
+    if let Ok(val) = std::env::var("RIG_TOOL_DIR") {
+        if !val.is_empty() {
+            return Ok(PathBuf::from(val));
+        }
+    }
+
+    if let Some(val) = crate::config::get_global_config_value("tool-dir")? {
+        if !val.is_empty() {
+            return Ok(PathBuf::from(val));
+        }
+    }
+
+    match get_rig_data_dir()? {
+        Some(dir) => Ok(Path::new(&dir).join("tools")),
+        None => bail!("Cannot find the rig data directory for the tools"),
+    }
+}
+
 /// The root directory for centralized `rig proj` package libraries, if
 /// configured. `None` means no override: each project's library stays at
 /// its default, in-project location.

@@ -550,7 +550,7 @@ fn build_r_libs(library_path: &Path, current: Option<&str>) -> String {
 /// Every other platform's reflink only works file by file, so elsewhere `dst`
 /// is built up directory by directory, reflinking (falling back to a hard
 /// link, falling back to a plain copy) one file at a time; see [`link_file`].
-fn link_package_tree(src: &Path, dst: &Path) -> Result<(), Box<dyn Error>> {
+pub(crate) fn link_package_tree(src: &Path, dst: &Path) -> Result<(), Box<dyn Error>> {
     if cfg!(target_os = "macos") && reflink_copy::reflink(src, dst).is_ok() {
         return Ok(());
     }
