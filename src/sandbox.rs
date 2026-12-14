@@ -17,7 +17,7 @@ use std::error::Error;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use log::{debug, warn};
+use log::debug;
 
 use crate::output::OUTPUT;
 
@@ -115,7 +115,6 @@ impl Sandbox {
                 if WARNED.set(()).is_ok() {
                     let msg = format!("Building packages without a sandbox: {}", err);
                     OUTPUT.warn(&msg);
-                    warn!("{}", msg);
                 } else {
                     debug!("Building without a sandbox: {}", err);
                 }

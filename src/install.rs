@@ -1115,6 +1115,8 @@ where
         .status()
         .await
         .map_err(|err| format!("cannot run {}: {}", r_binary, err))?;
+    // Close the Landlock ruleset. Off Linux, `Sandbox` holds nothing to close.
+    #[allow(clippy::drop_non_drop)]
     drop(sandbox);
 
     if status.success() {
