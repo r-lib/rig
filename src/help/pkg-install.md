@@ -11,6 +11,30 @@ needs can be installed with it, at versions that work together. `--dry-run`
 runs the resolution and reports what it would install, without installing
 anything.
 
+## Package versions
+
+A package from the repositories is given as `<package>` or
+`<package>@<version>`. The version is a version requirement, the same as for
+[`rig proj add`](proj.qmd#rig-proj-add), and rig installs the newest version that satisfies it:
+
+```
+rig pkg install dplyr
+rig pkg install dplyr@1.1.0
+rig pkg install 'dplyr@= 1.1.0'
+rig pkg install 'cli@>= 3.6' 'rlang@>= 1.0, < 2.0'
+```
+
+* `^1.2.3` is *compatible with* 1.2.3, i.e. `>= 1.2.3, < 2.0.0`.
+* `1.2.3`, a bare version, means the same as `^1.2.3`. It is *not* an exact
+  version: `dplyr@1.1.0` may install dplyr 1.1.4.
+* `= 1.2.3` (or `== 1.2.3`) is exactly version 1.2.3.
+* `~1.2.3` is `>= 1.2.3, < 1.3.0`.
+* `>= 1.2`, `> 1.2`, `<= 2.0` and `< 2.0` are a single bound.
+* `>= 1.0, < 2.0`: a comma means *and*, so both bounds hold.
+
+Quote a requirement that contains a space or a `>`, `<` or `=` character, because
+these are meaningful to most shells.
+
 ## Repositories
 
 rig installs from the repositories configured for the R version, i.e. the
