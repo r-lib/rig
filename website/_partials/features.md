@@ -37,7 +37,7 @@
   all your R versions. Add your own CRAN-like repositories, e.g. an
   internal CRAN mirror or an r-universe, and turn repositories on and off
   for each R version. rig remembers the setup.
-* [`rig pkg`](pkg-guide.qmd) (experimental) installs, removes and lists
+* [`rig pkg`](pkg-guide.qmd) installs, removes and lists
   packages in a library, and looks up package info, dependencies and
   dependency trees from the repositories, all without running R. It also
   searches CRAN, and finds problems in a library, e.g. missing or too old
@@ -49,7 +49,7 @@
   requirements of R packages, or print the commands to install them if
   rig cannot run them as root.
 
-**Project dependency management (experimental)**
+**Project dependency management**
 
 * [`rig proj`](proj-guide.qmd) manages an R project through an
   `rproj.toml` manifest: add or remove dependencies, resolve them with

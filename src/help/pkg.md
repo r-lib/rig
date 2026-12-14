@@ -1,4 +1,4 @@
-Manage R packages (experimental)
+Manage R packages
 
 ## Description
 

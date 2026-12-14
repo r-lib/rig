@@ -7,9 +7,11 @@
 //! `--r-version`.
 //!
 //! The data comes from the extended metadata of the repositories, see
-//! [`crate::repos::policy`]. Only a repository's own metadata has it, e.g.
-//! that of a Posit Package Manager instance, so with the default P3M
-//! metadata there is nothing to find.
+//! [`crate::repos::policy`], e.g. P3M's CRAN feed or the own metadata of a
+//! Posit Package Manager repository, and from the vulnerabilities API of
+//! Package Manager, see [`crate::repos::vulns`]. Blocked versions come from
+//! a repository's own metadata, and from the package history API of a
+//! private Package Manager instance, see [`crate::repos::blocks`].
 //!
 //! `--fix` upgrades every affected package to the nearest newer version that
 //! is not blocked and has no known vulnerabilities: in a project with
@@ -24,7 +26,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use clap::ArgMatches;
-use log::info;
+use log::debug;
 use serde::Serialize;
 use tabular::{Row, Table};
 
@@ -197,7 +199,6 @@ fn audit_main(
     let scope = audit_scope(args, library_only)?;
     if let Some(cutoff) = &scope.cutoff {
         let msg = format!("Only upgrading to package versions published by {}", cutoff);
-        info!("{}", msg);
         OUTPUT.info(&msg);
     }
     let report = run_audit(&scope)?;
@@ -448,6 +449,20 @@ fn library_subjects(
 /// Check every subject of `scope`.
 fn run_audit(scope: &Scope) -> Result<Report, Box<dyn Error>> {
     OUTPUT.status("Checking packages against the repositories");
+    // The blocked versions of private Package Manager repositories are
+    // looked up per package, see `crate::repos::blocks`.
+    for (idx, repos) in scope.repos.iter().enumerate() {
+        let mut packages: Vec<String> = scope
+            .subjects
+            .iter()
+            .filter(|s| s.repos == idx)
+            .map(|s| s.package.clone())
+            .filter(|p| p != "R" && !BASE_PKGS.contains(&p.as_str()))
+            .collect();
+        packages.sort();
+        packages.dedup();
+        crate::repos::blocks::prefetch(repos, &packages);
+    }
     let loaders: Vec<DbSourcePackageLoader> = scope
         .repos
         .iter()
@@ -579,7 +594,10 @@ fn check_version(
             .unwrap_or_default();
         out.push(finding("blocked", reason, fixed_in));
     }
-    if let Some(date) = archived {
+    // A package CRAN archived may live on elsewhere, e.g. limma moved to
+    // Bioconductor. Only a version that came from CRAN is archived.
+    let from_cran = matching.iter().any(|r| r.from_cran);
+    if let (Some(date), true) = (archived, from_cran) {
         out.push(finding("archived", format!("archived on {}", date), None));
     }
     Some(out)
@@ -650,7 +668,6 @@ fn print_report(report: &Report, fix_cmd: Option<&str>) {
             "Not in any repository, not checked: {}.",
             report.not_checked.join(", ")
         );
-        info!("{}", msg);
         OUTPUT.info(&msg);
     }
 
@@ -845,7 +862,7 @@ fn run_fix(
 
 /// Run the rig command `argv` in this process.
 fn run_rig(argv: &[String], mainargs: &ArgMatches) -> Result<(), Box<dyn Error>> {
-    info!("Running {}", argv.join(" "));
+    debug!("Running {}", argv.join(" "));
     let mut argv = argv.to_vec();
     if mainargs.get_flag("json") {
         argv.insert(1, "--json".to_string());
@@ -869,6 +886,7 @@ mod tests {
             sha256sum: None,
             policy,
             published: None,
+            from_cran: true,
         }
     }
 
@@ -995,6 +1013,21 @@ mod tests {
         assert_eq!(found[0].fixed_in, None);
         assert!(found[0].fails());
         assert!(!found[1].fails());
+    }
+
+    #[test]
+    fn a_version_that_is_not_from_cran_is_not_archived() {
+        // limma was archived on CRAN, and moved to Bioconductor.
+        let bioc = |version: &str| AuditVersion {
+            from_cran: false,
+            ..row(version, None)
+        };
+        let rows = vec![row("1.0", None), bioc("3.60.0")];
+        let archived = Some("2006-01-01".to_string());
+        let found = check_version("limma", &v("3.60.0"), None, &rows, archived.clone(), None);
+        assert!(found.unwrap().is_empty());
+        let found = check_version("limma", &v("1.0"), None, &rows, archived, None).unwrap();
+        assert_eq!(found[0].issue, "archived");
     }
 
     #[test]

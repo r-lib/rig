@@ -21,7 +21,6 @@ use std::error::Error;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use log::warn;
 use serde::{Deserialize, Serialize};
 use simple_error::SimpleError;
 
@@ -36,15 +35,16 @@ use crate::install::{
     REMOTE_REF_FIELD, REMOTE_REPO_FIELD, REMOTE_SHA_FIELD, REMOTE_SUBDIR_FIELD, REMOTE_TYPE_FIELD,
     REMOTE_URL_FIELD, REMOTE_USERNAME_FIELD, REPO_BUILT_FIELD,
 };
+use crate::output::OUTPUT;
 use crate::pkgsource::lock::LockSource;
 use crate::proj::BASE_PKGS;
 use crate::repos::cranlike_metadata::minor_r_version;
 use crate::repos::detect::RepoType;
-use crate::repos::feed::RepoId;
 use crate::rvenv::RPROJ_LOCK_FILE;
 use crate::solver::{RPackageRegistry, RegistrySolution};
+use crate::utils::is_r_package_name;
 
-pub const RPROJ_LOCK_VERSION: usize = 7;
+pub const RPROJ_LOCK_VERSION: usize = 8;
 
 /// The last lockfile version that names platforms by their P3M target
 /// (`macos-arm64`, `jammy-x86_64`) instead of their canonical platform string
@@ -57,6 +57,12 @@ const RPROJ_LOCK_VERSION_P3M_PLATFORMS: usize = 5;
 /// entry that names the commit (or archive sha256) and subdir, see
 /// [`LockSource`]. rig still reads it, see [`RprojLock::parse`].
 const RPROJ_LOCK_VERSION_METADATA_SOURCES: usize = 6;
+
+/// The last lockfile version that spells the generic glibc Linux platform
+/// `<arch>-unknown-linux-gnu`, instead of
+/// `<arch>-unknown-linux-gnu-manylinux_2_28`, the spelling of Tidyup 12. rig
+/// still reads it, see [`RprojLock::parse`].
+const RPROJ_LOCK_VERSION_PLAIN_GNU: usize = 7;
 
 // `rproj.toml`: the project/package manifest (see the design doc). This is the
 // *requirements* file a human edits, as opposed to `rproj.lock` (the solved
@@ -290,7 +296,7 @@ impl Author {
             .filter_map(|args| match parse_person_call(args) {
                 Ok(author) => Some(author),
                 Err(err) => {
-                    warn!("Skipping unparseable Authors@R person(): {}", err);
+                    OUTPUT.warn(&format!("Skipping unparseable Authors@R person(): {}", err));
                     None
                 }
             })
@@ -800,11 +806,12 @@ pub struct Group {
 /// One `[[repository]]`. Array order is precedence (first = highest).
 ///
 /// An entry is a CRAN-like package repository at `url`, or one of the two
-/// built-in repositories, which have no `url`: CRAN, named
-/// [`CRAN_REPOSITORY_NAME`], and Bioconductor, named
-/// [`BIOC_REPOSITORY_NAME`]. Both are on without an entry, an entry turns
-/// one off with `enabled = false`, pins Bioconductor's `version`, or puts the
-/// built-in repository at its place in the order. `explicit = true` makes a
+/// built-in repositories: CRAN, named [`CRAN_REPOSITORY_NAME`], and
+/// Bioconductor, named [`BIOC_REPOSITORY_NAME`]. Both are on without an
+/// entry, an entry turns one off with `enabled = false`, pins
+/// Bioconductor's `version`, puts the built-in repository at its place in
+/// the order, or gives it a `url`, e.g. of an internal Package Manager, that
+/// is used instead of the public one. `explicit = true` makes a
 /// repository serve only the dependencies pinned to it with
 /// `{ repository = "<name>" }`. `type` gives the type of a repository with a
 /// `url`, it is detected if not given, and `extend = false` turns off the
@@ -1092,10 +1099,11 @@ impl Rproj {
     }
 
     /// Check the `[[repository]]` entries: the built-in
-    /// [`CRAN_REPOSITORY_NAME`] and [`BIOC_REPOSITORY_NAME`] entries have no
-    /// `url`, only the Bioconductor entry has a `version`, every other entry
-    /// has a `url` and no `version` or `enabled`. Names are unique. A
-    /// dependency with a `repository` pin has no git, URL or local source.
+    /// [`CRAN_REPOSITORY_NAME`] and [`BIOC_REPOSITORY_NAME`] entries may have
+    /// a `url`, only the Bioconductor entry has a `version`, every other entry
+    /// has a `url` and no `version` or `enabled`. No `url` has a password.
+    /// Names are unique. A dependency with a `repository` pin has no git,
+    /// URL or local source.
     /// Whether the pinned repository exists is checked later, see
     /// [`crate::proj_repos::ProjRepos`]: in a workspace the repositories are
     /// the root's.
@@ -1106,19 +1114,18 @@ impl Rproj {
                 bail!("`[[repository]]` `{}` appears more than once", repo.name);
             }
             seen.push(&repo.name);
+            if repo
+                .url
+                .as_deref()
+                .is_some_and(crate::auth::url_has_password)
+            {
+                bail!(
+                    "the `url` of `[[repository]]` `{}` must not include a password, \
+                     see `rig auth --help` for other ways to give one",
+                    repo.name
+                );
+            }
             if repo.is_builtin() {
-                if repo.url.is_some() {
-                    bail!(
-                        "`[[repository]]` `{}` is a built-in repository, it cannot have a `url`",
-                        repo.name
-                    );
-                }
-                if repo.repo_type.is_some() {
-                    bail!(
-                        "`[[repository]]` `{}` is a built-in repository, it cannot have a `type`",
-                        repo.name
-                    );
-                }
                 if repo.is_cran() && repo.version.is_some() {
                     bail!(
                         "`[[repository]]` `{}` cannot have a `version`, only the `{}` entry can",
@@ -1129,17 +1136,6 @@ impl Rproj {
             } else {
                 if repo.url.is_none() {
                     bail!("`[[repository]]` `{}` needs a `url`", repo.name);
-                }
-                if repo
-                    .url
-                    .as_deref()
-                    .is_some_and(crate::auth::url_has_password)
-                {
-                    bail!(
-                        "the `url` of `[[repository]]` `{}` must not include a password, \
-                         see `rig auth --help` for other ways to give one",
-                        repo.name
-                    );
                 }
                 if repo.version.is_some() || repo.enabled.is_some() {
                     bail!(
@@ -1351,10 +1347,10 @@ impl Rproj {
             .as_array()
             .and_then(|list| list.iter().map(|v| v.as_str().map(String::from)).collect());
         fields.unwrap_or_else(|| {
-            warn!(
+            OUTPUT.warn(&format!(
                 "Ignoring `{}` in `[tool.rig]`, it must be a list of DESCRIPTION field names",
                 DESCRIPTION_FIELD_ORDER_KEY
-            );
+            ));
             vec![]
         })
     }
@@ -1419,12 +1415,12 @@ impl Rproj {
     pub fn merge_config_needs(&mut self, needs: &[(String, String)]) {
         for (group_name, value) in needs.iter() {
             if DESCRIPTION_DEP_GROUPS.contains(&group_name.as_str()) {
-                warn!(
+                OUTPUT.warn(&format!(
                     "Config/Needs/{} is merged into the `{}` dependency group, \
                      which `rig proj export` writes as a DESCRIPTION dependency \
                      field, not as Config/Needs/{}",
                     group_name, group_name, group_name
-                );
+                ));
             }
             let group = self
                 .dependency_groups
@@ -1450,13 +1446,13 @@ impl Rproj {
     pub fn merge_optional_dependencies(&mut self, needs: &[(String, String)]) {
         for (group_name, value) in needs.iter() {
             if DESCRIPTION_DEP_GROUPS.contains(&group_name.as_str()) {
-                warn!(
+                OUTPUT.warn(&format!(
                     "Config/Needs/Optional/{} is merged into the `{}` \
                      dependency group, which `rig proj export` writes as a \
                      DESCRIPTION dependency field, not as \
                      Config/Needs/Optional/{}",
                     group_name, group_name, group_name
-                );
+                ));
             }
             let group = self
                 .optional_dependencies
@@ -2741,10 +2737,10 @@ fn config_needs_entry(entry: &str) -> (String, Dependency) {
     let name = match pak_ref_name(entry) {
         Some(name) => name,
         None => {
-            warn!(
+            OUTPUT.warn(&format!(
                 "Cannot tell which package `{}` refers to, keeping it as is",
                 entry
-            );
+            ));
             entry.to_string()
         }
     };
@@ -2773,6 +2769,18 @@ pub(crate) fn pak_ref_name(entry: &str) -> Option<String> {
         }
     }
 
+    // A GitHub/GitLab reference with a subdirectory, e.g.
+    // `apache/arrow/r@apache-arrow-15.0.2` or `gitlab::group/project/-/pkg`,
+    // names the repository, not the subdirectory, like pak does: the last
+    // path component would be `r` or `pkg` here.
+    if let Ok(crate::pkgsource::PkgSource::Remote(r)) = crate::pkgsource::parse_pkg_source(entry) {
+        if r.subdir.is_some() {
+            let last = r.git.trim_end_matches('/').rsplit('/').next()?;
+            let last = last.strip_suffix(".git").unwrap_or(last);
+            return is_r_package_name(last).then(|| last.to_string());
+        }
+    }
+
     let (type_, ref_) = match entry.split_once("::") {
         Some((type_, ref_)) => (Some(type_), ref_),
         None => (None, entry),
@@ -2798,17 +2806,6 @@ pub(crate) fn pak_ref_name(entry: &str) -> Option<String> {
     } else {
         None
     }
-}
-
-/// Whether `name` is a valid R package name: a letter, then letters, digits
-/// and dots.
-fn is_r_package_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    match chars.next() {
-        Some(first) if first.is_ascii_alphabetic() => {}
-        _ => return false,
-    }
-    chars.all(|c| c.is_ascii_alphanumeric() || c == '.')
 }
 
 /// Write comma-joined `items` (each already formatted, e.g.
@@ -3152,6 +3149,26 @@ pub struct LockRepository {
     pub extend: Option<bool>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub explicit: bool,
+    /// The kind of a curated PPM CRAN repository, if known.
+    #[serde(
+        rename = "curated-mode",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub curated_mode: Option<crate::repos::detect::CuratedMode>,
+    /// The transaction of a curated PPM CRAN repository that the lock was
+    /// solved at. If the `url` is at `latest`, locking again keeps this
+    /// transaction, as long as the name and URL are the same, until
+    /// `rig proj lock --upgrade`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transaction: Option<i64>,
+    /// The URL of a curated PPM CRAN repository at `transaction`.
+    #[serde(
+        rename = "snapshot-url",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub snapshot_url: Option<String>,
 }
 
 impl LockRepository {
@@ -3525,9 +3542,7 @@ impl RprojLockTarget {
                 groups: vec![],
                 extra_groups: vec![],
                 is_project: false,
-                repository: repository
-                    .filter(|r| *r != RepoId::Cran)
-                    .map(|r| r.to_string()),
+                repository: registry.lock_repository(k, v),
                 system_requirements,
                 os_type: registry.os_type(k, &v.version),
             });
@@ -3553,16 +3568,19 @@ impl RprojLock {
     /// Parse the text of `rproj.lock`, after checking its version, see
     /// [`RprojLock::check_version`].
     ///
-    /// Version 5 and 6 lockfiles are read too. Version 5 spells platforms
+    /// Version 5, 6 and 7 lockfiles are read too. Version 5 spells platforms
     /// differently, and they are brought into their canonical spelling here,
-    /// in memory. Both versions keep what is needed to install a remote
-    /// package in its `metadata`, and its `sources` are rebuilt from that,
-    /// see [`RprojLock::upgrade_remote_sources`]. The next `rig proj lock`
-    /// writes the current version.
+    /// in memory. Versions 5 to 7 spell the generic glibc Linux platform
+    /// without its glibc version, see
+    /// [`RprojLock::upgrade_manylinux_platforms`]. Versions 5 and 6 keep
+    /// what is needed to install a remote package in its `metadata`, and its
+    /// `sources` are rebuilt from that, see
+    /// [`RprojLock::upgrade_remote_sources`]. The next `rig proj lock` writes
+    /// the current version.
     pub fn parse(text: &str) -> Result<RprojLock, Box<dyn Error>> {
         let found: RprojLockVersion = toml::from_str(text)?;
-        if found.version == RPROJ_LOCK_VERSION_P3M_PLATFORMS
-            || found.version == RPROJ_LOCK_VERSION_METADATA_SOURCES
+        if (RPROJ_LOCK_VERSION_P3M_PLATFORMS..=RPROJ_LOCK_VERSION_PLAIN_GNU)
+            .contains(&found.version)
         {
             let mut lock: RprojLock = toml::from_str(text)?;
             if found.version == RPROJ_LOCK_VERSION_P3M_PLATFORMS {
@@ -3577,7 +3595,10 @@ impl RprojLock {
                     );
                 }
             }
-            lock.upgrade_remote_sources();
+            lock.upgrade_manylinux_platforms();
+            if found.version <= RPROJ_LOCK_VERSION_METADATA_SOURCES {
+                lock.upgrade_remote_sources();
+            }
             lock.version = RPROJ_LOCK_VERSION;
             return Ok(lock);
         }
@@ -3610,6 +3631,29 @@ impl RprojLock {
             let source = LockSource::from_remote(remote_type, url, sha, get(REMOTE_SUBDIR_FIELD));
             if let Some(source) = source {
                 package.sources = vec![source.to_string()];
+            }
+        }
+    }
+
+    /// Rewrite the generic glibc Linux platform of every target and package,
+    /// `<arch>-unknown-linux-gnu`, into its current spelling,
+    /// `<arch>-unknown-linux-gnu-manylinux_2_28`.
+    fn upgrade_manylinux_platforms(&mut self) {
+        let upgrade = |platform: &mut String| {
+            for arch in ["x86_64", "aarch64"] {
+                if *platform == format!("{}-unknown-linux-gnu", arch) {
+                    *platform = format!(
+                        "{}-unknown-linux-gnu-{}",
+                        arch,
+                        crate::repos::binaries::MANYLINUX
+                    );
+                }
+            }
+        };
+        for target in &mut self.targets {
+            upgrade(&mut target.platform);
+            for package in &mut target.packages {
+                upgrade(&mut package.platform);
             }
         }
     }
@@ -5434,6 +5478,56 @@ foo = "bar"
         assert_eq!(m.r_versions().unwrap(), Some(vec!["4.4.1".to_string()]));
     }
 
+    /// A version 7 lockfile spells the generic glibc Linux platform without
+    /// its glibc version, and is read with the current spelling.
+    #[test]
+    fn reads_a_version_7_lockfile() {
+        let lock = RprojLock {
+            version: RPROJ_LOCK_VERSION_PLAIN_GNU,
+            tool: Default::default(),
+            targets: [
+                ("x86_64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"),
+                (
+                    "aarch64-unknown-linux-gnu-ubuntu-24.04",
+                    "aarch64-unknown-linux-gnu",
+                ),
+            ]
+            .iter()
+            .map(|(target, package)| RprojLockTarget {
+                r_version: "4.6".to_string(),
+                platform: target.to_string(),
+                direct_dependencies: vec![],
+                bioc_version: None,
+                packages: vec![RprojLockPackage {
+                    platform: package.to_string(),
+                    ..sample_package()
+                }],
+            })
+            .collect(),
+        };
+        let text = toml::to_string_pretty(&lock).unwrap();
+        let parsed = RprojLock::parse(&text).unwrap();
+        assert_eq!(parsed.version, RPROJ_LOCK_VERSION);
+        let platforms: Vec<(&str, &str)> = parsed
+            .targets
+            .iter()
+            .map(|t| (t.platform.as_str(), t.packages[0].platform.as_str()))
+            .collect();
+        assert_eq!(
+            platforms,
+            vec![
+                (
+                    "x86_64-unknown-linux-gnu-manylinux_2_28",
+                    "x86_64-unknown-linux-gnu-manylinux_2_28"
+                ),
+                (
+                    "aarch64-unknown-linux-gnu-ubuntu-24.04",
+                    "aarch64-unknown-linux-gnu-manylinux_2_28"
+                ),
+            ]
+        );
+    }
+
     /// A version 5 lockfile names platforms by their P3M target, and is read
     /// with canonical platform strings.
     #[test]
@@ -5467,7 +5561,10 @@ foo = "bar"
             platforms,
             vec![
                 ("aarch64-apple-darwin", "aarch64-apple-darwin"),
-                ("x86_64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"),
+                (
+                    "x86_64-unknown-linux-gnu-manylinux_2_28",
+                    "x86_64-unknown-linux-gnu-manylinux_2_28"
+                ),
                 ("source", "source"),
             ]
         );
@@ -6086,6 +6183,7 @@ foo = "bar"
 
     #[test]
     fn bioc_repository_entry_is_checked() {
+        crate::proj_repos::use_public_ppm();
         let parse = |text: &str| -> Rproj {
             let m: Rproj = toml::from_str(&format!(
                 "[project]\nname = \"p\"\nversion = \"1.0.0\"\n{}",
@@ -6109,11 +6207,15 @@ foo = "bar"
                 .enabled
         );
 
-        // The built-in CRAN entry: no `url` or `version`, `enabled` is fine.
+        // The built-in CRAN entry: no `version`, `enabled` and `url` are
+        // fine, a password in the `url` is not.
         let cran_off = parse("[[repository]]\nname = \"cran\"\nenabled = false\n");
         assert!(cran_off.check_repositories().is_ok());
-        let cran_url = parse("[[repository]]\nname = \"cran\"\nurl = \"https://x\"\n");
-        assert!(cran_url.check_repositories().is_err());
+        let cran_url =
+            parse("[[repository]]\nname = \"cran\"\nurl = \"https://x\"\ntype = \"ppm-cran\"\n");
+        assert!(cran_url.check_repositories().is_ok());
+        let cran_pw = parse("[[repository]]\nname = \"cran\"\nurl = \"https://u:pw@x\"\n");
+        assert!(cran_pw.check_repositories().is_err());
         let cran_version = parse("[[repository]]\nname = \"CRAN\"\nversion = \"1\"\n");
         assert!(cran_version.check_repositories().is_err());
         let explicit =
@@ -6126,8 +6228,9 @@ foo = "bar"
         );
         assert!(twice.check_repositories().is_err());
 
-        let with_url = parse("[[repository]]\nname = \"bioc\"\nurl = \"https://x\"\n");
-        assert!(with_url.check_repositories().is_err());
+        let with_url =
+            parse("[[repository]]\nname = \"bioc\"\nurl = \"https://x\"\nversion = \"3.22\"\n");
+        assert!(with_url.check_repositories().is_ok());
         let no_url = parse("[[repository]]\nname = \"other\"\n");
         assert!(no_url.check_repositories().is_err());
         let url_version =
@@ -6147,7 +6250,7 @@ foo = "bar"
         assert!(text.contains("type = \"r-universe\""), "{}", text);
         assert_eq!(toml::from_str::<Rproj>(&text).unwrap(), typed);
         let builtin_type = parse("[[repository]]\nname = \"cran\"\ntype = \"cran\"\n");
-        assert!(builtin_type.check_repositories().is_err());
+        assert!(builtin_type.check_repositories().is_ok());
         let bad_type = toml::from_str::<Rproj>(
             "[project]\nname = \"p\"\nversion = \"1.0.0\"\n\
              [[repository]]\nname = \"x\"\nurl = \"https://x\"\ntype = \"nope\"\n",
@@ -6346,6 +6449,18 @@ foo = "bar"
             ),
             ("owner/foo.tar@main", Some("foo.tar")),
             ("data.table=foo/bar", Some("data.table")),
+            // https://github.com/r-lib/rig/issues/527: a subdirectory
+            // names the repository, not the subdirectory.
+            ("apache/arrow/r", Some("arrow")),
+            ("apache/arrow/r@apache-arrow-15.0.2", Some("arrow")),
+            ("github::apache/arrow/r@apache-arrow-15.0.2", Some("arrow")),
+            (
+                "posit-dev/shinychat/pkg-r@fc50706f914290bceba5ccf6712a83af38e00ede",
+                Some("shinychat"),
+            ),
+            ("gitlab::group/project/-/pkg@main", Some("project")),
+            ("rstudio/pins-r", None),
+            ("pins=rstudio/pins-r", Some("pins")),
         ];
         for (entry, want) in cases {
             assert_eq!(pak_ref_name(entry).as_deref(), want, "{}", entry);
@@ -6407,7 +6522,7 @@ foo = "bar"
             ),
             (
                 "r-lib/usethis/subdir",
-                "subdir",
+                "usethis",
                 DepTable {
                     git: Some("https://github.com/r-lib/usethis.git".to_string()),
                     subdir: Some("subdir".to_string()),

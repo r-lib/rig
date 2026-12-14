@@ -6,8 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::ArgMatches;
-use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
-use log::{debug, error, info, warn};
+use log::debug;
 use pubgrub::resolve;
 use rayon::prelude::*;
 use simple_error::SimpleError;
@@ -29,7 +28,7 @@ use crate::install::{
     REMOTE_LINKINGTO_FIELD, REMOTE_SHA_FIELD, REMOTE_SUBDIR_FIELD, REMOTE_TYPE_FIELD,
 };
 use crate::library::get_library_path;
-use crate::output::{ExitStatusError, ReportedError, OUTPUT};
+use crate::output::{Context, ExitStatusError, ReportedError, OUTPUT};
 use crate::pkg::default_r_feeds;
 use crate::pkg::deps::{
     dep_count, print_deps_json, print_deps_recursive, print_header, type_list, walk_deps,
@@ -44,11 +43,14 @@ use crate::platform::{
 };
 use crate::proj_repos::ProjRepos;
 use crate::repos::binaries::loader::{
-    BinaryTarget, ChainedBinaryLoader, CranlikeBinaryLoader, P3mBinaryLoader,
+    BinaryTarget, ChainedBinaryLoader, CranlikeBinaryLoader, P3mBinaryLoader, PpmGitBinaryLoader,
 };
+use crate::repos::binaries::offline::OfflineBinaryLoader;
 use crate::repos::binaries::{PpmStatus, MANYLINUX};
-use crate::repos::cranlike_metadata::{ensure_repos_fresh, minor_r_version};
-use crate::repos::feed::{BiocSetting, CranlikeProtocol, PkgRepo, RepoFilter, RepoId};
+use crate::repos::cranlike_metadata::{ensure_repos_fresh, minor_r_version, open_metadata_db};
+use crate::repos::feed::{
+    BiocSetting, CranlikeProtocol, CranlikeRepo, PkgRepo, RepoFilter, RepoId,
+};
 use crate::repos::interpret_repos_args::{interpret_pkg_repos_args, PkgReposArgs};
 use crate::repos::r_universe::{lookup_remotes, url_sha256, RemoteRequest};
 use crate::repos::*;
@@ -67,6 +69,10 @@ use crate::rvenv::{
     RVENV_CFG_FILE, RVENV_DIR, RVENV_SHIM_DIR,
 };
 use crate::rversion::OsVersion;
+use crate::scan_deps::{
+    check_manifest, scan_project, summarize, CheckReport, DepType, ScanConfig, ScanResult,
+    ScannedPackage,
+};
 use crate::script_meta::{script_lock_env, script_lock_path};
 use crate::solver::*;
 use crate::textfmt::{dcf_field_to_text, reflow};
@@ -107,6 +113,7 @@ pub fn sc_proj(args: &ArgMatches, mainargs: &ArgMatches) -> Result<(), Box<dyn E
         Some(("add", s)) => sc_proj_add(s, args, mainargs),
         Some(("remove", s)) => sc_proj_remove(s, args, mainargs),
         Some(("deps", s)) => sc_proj_deps(s, args, mainargs),
+        Some(("scan", s)) => sc_proj_scan(s, args, mainargs),
         Some(("tree", s)) => sc_proj_tree(s, args, mainargs),
         Some(("lock", s)) => sc_proj_lock(s, args, mainargs),
         Some(("sync", s)) => sc_proj_sync(s, args, mainargs),
@@ -151,6 +158,28 @@ fn sc_proj_init(
     if let Some(n) = args.get_one::<usize>("prefer-binary") {
         manifest.set_prefer_binary(*n);
     }
+
+    // Scan before writing anything, so that an invalid --scan-exclude
+    // pattern does not leave a half-created project behind.
+    let scan_messages = if args.get_flag("scan") {
+        let exclude: Vec<String> = args
+            .get_many::<String>("scan-exclude")
+            .unwrap_or_default()
+            .cloned()
+            .collect();
+        if !exclude.is_empty() {
+            set_scan_exclude(&mut manifest, &exclude);
+        }
+        let config = ScanConfig::from_manifest(&manifest)?;
+        let result = scan_project(&root, &config.scan_options(Some(&manifest)))?;
+        report_scan_problems(&result);
+        let pkgs = summarize(&result.hits);
+        let report = check_manifest(&pkgs, &manifest);
+        Some(apply_scan_report(&mut manifest, None, &report, false)?)
+    } else {
+        None
+    };
+
     let manifest_path = root.join(RPROJ_MANIFEST_FILE);
     fs::write(&manifest_path, manifest.to_toml()?)?;
 
@@ -160,15 +189,71 @@ fn sc_proj_init(
     for path in &created {
         let name = path.strip_prefix(&root).unwrap_or(path).to_string_lossy();
         OUTPUT.success(&format!("Created {}", name));
-        info!("Created {}", name);
     }
-    OUTPUT.info(&format!(
-        "Project set up for R {}. Next: add dependencies to {}, \
-         then run `rig proj lock` and `rig proj sync`.",
-        rver, RPROJ_MANIFEST_FILE
-    ));
+    match scan_messages {
+        Some(messages) => {
+            if messages.is_empty() {
+                OUTPUT.info("The scan found no packages to add.");
+            }
+            for msg in messages.iter() {
+                OUTPUT.success(msg);
+            }
+            OUTPUT.info(&format!(
+                "Project set up for R {}. Next: check the dependencies in {}, \
+                 then run `rig proj lock` and `rig proj sync`.",
+                rver, RPROJ_MANIFEST_FILE
+            ));
+        }
+        None => {
+            OUTPUT.info(&format!(
+                "Project set up for R {}. Next: add dependencies to {}, \
+                 then run `rig proj lock` and `rig proj sync`.",
+                rver, RPROJ_MANIFEST_FILE
+            ));
+            if has_r_files(&root) {
+                OUTPUT.info(
+                    "Found R files. Run `rig proj scan --fix` to add the packages \
+                     they use to the dependencies.",
+                );
+            }
+        }
+    }
 
     Ok(())
+}
+
+/// Whether `root` or its `R` subdirectory has R code, for the hint of
+/// `rig proj init` without `--scan`.
+fn has_r_files(root: &Path) -> bool {
+    [root.to_path_buf(), root.join("R")].iter().any(|dir| {
+        fs::read_dir(dir)
+            .map(|entries| {
+                entries.flatten().any(|e| {
+                    let name = e.file_name().to_string_lossy().to_lowercase();
+                    name.ends_with(".r") || name.ends_with(".rmd") || name.ends_with(".qmd")
+                })
+            })
+            .unwrap_or(false)
+    })
+}
+
+/// Set `exclude` in the `[tool.rig.scan]` table of a manifest.
+fn set_scan_exclude(manifest: &mut Rproj, exclude: &[String]) {
+    let rig = manifest.tool.entry("rig".to_string()).or_default();
+    let scan = rig
+        .entry("scan".to_string())
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    if let Some(table) = scan.as_table_mut() {
+        table.insert(
+            "exclude".to_string(),
+            toml::Value::Array(
+                exclude
+                    .iter()
+                    .map(|e| toml::Value::String(e.clone()))
+                    .collect(),
+            ),
+        );
+    }
 }
 
 /// Fail if any of the project files we are about to write is already there,
@@ -193,8 +278,6 @@ pub fn check_project_conflicts(root: &Path) -> Result<(), Box<dyn Error>> {
         names.join(", "),
         if names.len() == 1 { "s" } else { "" }
     );
-    OUTPUT.error(&msg);
-    error!("{}", msg);
     bail!("{}", msg);
 }
 
@@ -223,7 +306,6 @@ pub fn init_rvenv_files(root: &Path, manifest_path: &Path) -> Result<(), Box<dyn
     for path in &created {
         let name = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
         OUTPUT.success(&format!("Created {}", name));
-        info!("Created {}", name);
     }
     Ok(())
 }
@@ -250,14 +332,11 @@ pub(crate) fn resolve_project_r_version(args: &ArgMatches) -> Result<String, Box
                 "No default R version, using the current release (R {}).",
                 rv
             ));
-            info!("No default R version, using the current release (R {})", rv);
             Ok(rv)
         }
         None => {
             let msg = "Cannot determine R version. Install R with `rig add`, \
                        or set the version with --r-version.";
-            OUTPUT.error(msg);
-            error!("{}", msg);
             bail!("{}", msg)
         }
     }
@@ -268,7 +347,10 @@ fn resolve_release_r_version(args: &ArgMatches) -> Option<String> {
     let platform = match get_platform(args) {
         Ok(p) => p,
         Err(err) => {
-            info!("Cannot detect platform to resolve R release: {}", err);
+            OUTPUT.warn(&format!(
+                "Cannot detect platform to resolve R release: {}",
+                err
+            ));
             return None;
         }
     };
@@ -276,7 +358,7 @@ fn resolve_release_r_version(args: &ArgMatches) -> Option<String> {
     match resolve_versions(vec!["release".to_string()], &platform, &arch) {
         Ok(vers) => vers.first().and_then(|v| v.version.clone()),
         Err(err) => {
-            info!("Cannot resolve the current R release: {}", err);
+            OUTPUT.warn(&format!("Cannot resolve the current R release: {}", err));
             None
         }
     }
@@ -335,8 +417,6 @@ fn sc_proj_import(
              remove it first.",
             RPROJ_MANIFEST_FILE
         );
-        OUTPUT.error(&msg);
-        error!("{}", msg);
         bail!("{}", msg);
     }
 
@@ -363,7 +443,6 @@ fn sc_proj_import(
                 "{} does not exist, creating a new one",
                 RPROJ_MANIFEST_FILE
             ));
-            info!("{} does not exist, creating a new one", RPROJ_MANIFEST_FILE);
             Rproj::minimal(&pkg.name)
         }
         None => Rproj::minimal(&pkg.name),
@@ -502,7 +581,6 @@ fn sc_proj_import(
                                 entry
                             );
                             OUTPUT.warn(&msg);
-                            info!("{}", msg);
                         }
                     }
                 }
@@ -526,7 +604,6 @@ fn sc_proj_import(
                             entry
                         );
                         OUTPUT.warn(&msg);
-                        info!("{}", msg);
                     }
                 },
                 Ok(crate::pkgsource::PkgSource::Cran)
@@ -538,7 +615,6 @@ fn sc_proj_import(
                         entry
                     );
                     OUTPUT.warn(&msg);
-                    info!("{}", msg);
                 }
             }
         }
@@ -655,7 +731,6 @@ fn sc_proj_import(
         )
     };
     OUTPUT.success(&msg);
-    info!("{}", msg);
 
     // A full import also rewrites the project's `DESCRIPTION` from the new
     // manifest, like `rig proj export --force`, so that the two files start
@@ -668,7 +743,6 @@ fn sc_proj_import(
         write_description_to(&description, &manifest)?;
         let msg = format!("Rewrote DESCRIPTION from {}", RPROJ_MANIFEST_FILE);
         OUTPUT.success(&msg);
-        info!("{}", msg);
     }
 
     // A full import sets up a whole project, not just its manifest, so it
@@ -680,14 +754,12 @@ fn sc_proj_import(
         if crate::rvenv::update_rbuildignore(&root)? {
             let msg = format!("Updated {}", crate::rvenv::RBUILDIGNORE_FILE);
             OUTPUT.success(&msg);
-            info!("{}", msg);
         }
         // R packages should not commit `rproj.lock`, see
         // `root_gitignore_block()`.
         if crate::rvenv::set_package_gitignore(&root)? {
             let msg = format!("Updated {}", crate::rvenv::RVENV_GITIGNORE_FILE);
             OUTPUT.success(&msg);
-            info!("{}", msg);
         }
     }
 
@@ -707,8 +779,6 @@ fn sc_proj_export(
 
     if path.exists() && !force && !description_is_rig_generated(path) {
         let msg = format!("{} already exists, use --force to overwrite", output);
-        OUTPUT.error(&msg);
-        error!("{}", msg);
         bail!("{}", msg);
     }
 
@@ -720,7 +790,6 @@ fn sc_proj_export(
 
     let msg = format!("Exported {} to {}", RPROJ_MANIFEST_FILE, output);
     OUTPUT.success(&msg);
-    info!("{}", msg);
     Ok(())
 }
 
@@ -1022,11 +1091,7 @@ fn sc_proj_add(
     // in the last one does not leave the earlier ones added.
     let mut specs: Vec<AddSpec> = Vec::new();
     for spec in args.get_many::<String>("package").unwrap_or_default() {
-        specs.push(parse_add_arg(spec, &root).map_err(|err| {
-            OUTPUT.error(&err.to_string());
-            error!("{}", err);
-            err
-        })?);
+        specs.push(parse_add_arg(spec, &root)?);
     }
 
     let mut messages: Vec<String> = Vec::new();
@@ -1088,7 +1153,6 @@ fn sc_proj_add(
     }
     for msg in messages.iter() {
         OUTPUT.success(msg);
-        info!("{}", msg);
     }
 
     if args.get_flag("no-lock") {
@@ -1108,8 +1172,7 @@ fn sc_proj_add(
                 "Could not resolve the dependencies, {} unchanged",
                 RPROJ_MANIFEST_FILE
             );
-            OUTPUT.error(&msg);
-            error!("{}", msg);
+            return Err(err).context(msg);
         }
         return Err(err);
     }
@@ -1174,8 +1237,6 @@ fn sc_proj_remove(
                 .collect::<Vec<_>>()
                 .join(", ")
         );
-        OUTPUT.error(&msg);
-        error!("{}", msg);
         bail!("{}", msg);
     }
 
@@ -1194,7 +1255,6 @@ fn sc_proj_remove(
     }
     for msg in messages.iter() {
         OUTPUT.success(msg);
-        info!("{}", msg);
     }
 
     if args.get_flag("no-lock") {
@@ -1212,8 +1272,7 @@ fn sc_proj_remove(
                 "Could not resolve the dependencies, {} unchanged",
                 RPROJ_MANIFEST_FILE
             );
-            OUTPUT.error(&msg);
-            error!("{}", msg);
+            return Err(err).context(msg);
         }
         return Err(err);
     }
@@ -1225,6 +1284,323 @@ fn sc_proj_remove(
     proj_sync(&root, &ProjSyncOptions::default(), args)
 }
 
+/// Show where a package is used: the first file, and how many more.
+fn scan_files_label(pkg: &ScannedPackage) -> String {
+    match pkg.files.len() {
+        0 => String::new(),
+        1 => pkg.files[0].clone(),
+        n => format!("{} (+{} more)", pkg.files[0], n - 1),
+    }
+}
+
+/// Warn about the files and calls the scan could not handle.
+fn report_scan_problems(result: &ScanResult) {
+    for problem in result.problems.iter() {
+        let location = match problem.line {
+            Some(line) => format!("{}:{}: ", problem.path, line),
+            None if problem.path.is_empty() => String::new(),
+            None => format!("{}: ", problem.path),
+        };
+        let msg = format!("{}{}", location, problem.message);
+        OUTPUT.warn(&msg);
+    }
+}
+
+/// Add the missing and misplaced packages of a scan to the manifest, and,
+/// if `prune`, remove the unused ones. Each edit is mirrored onto `doc`,
+/// the original document of the manifest, if there is one, see
+/// `sc_proj_add`. Returns the messages for the user.
+fn apply_scan_report(
+    manifest: &mut Rproj,
+    mut doc: Option<&mut DocumentMut>,
+    report: &CheckReport,
+    prune: bool,
+) -> Result<Vec<String>, Box<dyn Error>> {
+    let mut messages = Vec::new();
+    let additions = report
+        .missing
+        .iter()
+        .map(|p| (p, p.dep_type == DepType::Dev))
+        .chain(report.misplaced.iter().map(|p| (p, false)));
+    for (pkg, dev) in additions {
+        let name = pkg.package.as_str();
+        manifest.add_dependency(name, "*", dev);
+        let (path, value): (&[&str], _) = if dev {
+            (
+                &["dependency-groups", "dev"],
+                manifest
+                    .dependency_groups
+                    .get("dev")
+                    .and_then(|g| g.dependencies.get(name)),
+            )
+        } else {
+            (&["dependencies"], manifest.dependencies.get(name))
+        };
+        let value = value.expect("just inserted by add_dependency above");
+        if let Some(doc) = doc.as_deref_mut() {
+            Rproj::doc_set_dependency(doc, path, name, value)?;
+        }
+        let table = if dev {
+            "[dependency-groups.dev]"
+        } else {
+            "[dependencies]"
+        };
+        messages.push(format!(
+            "Added {} to {} (used in {})",
+            name,
+            table,
+            scan_files_label(pkg)
+        ));
+    }
+    if prune {
+        for name in report.unused.iter() {
+            manifest.dependencies.remove(name);
+            if let Some(doc) = doc.as_deref_mut() {
+                Rproj::doc_remove_dependency(doc, name);
+            }
+            messages.push(format!("Removed {} from [dependencies] (not used)", name));
+        }
+    }
+    Ok(messages)
+}
+
+/// Find the packages that the project's code uses: `rig proj scan`.
+fn sc_proj_scan(
+    args: &ArgMatches,
+    projargs: &ArgMatches,
+    mainargs: &ArgMatches,
+) -> Result<(), Box<dyn Error>> {
+    let json = args.get_flag("json") || projargs.get_flag("json") || mainargs.get_flag("json");
+    let check = args.get_flag("check");
+    let fix = args.get_flag("fix");
+
+    let root = match args.get_one::<String>("path") {
+        Some(path) => {
+            let path = PathBuf::from(path);
+            if !path.is_dir() {
+                bail!("Not a directory: {}", path.display());
+            }
+            path
+        }
+        None => {
+            let cwd = std::env::current_dir()?;
+            find_project_root(&cwd).unwrap_or(cwd)
+        }
+    };
+
+    let manifest = if root.join(RPROJ_MANIFEST_FILE).exists() {
+        Some(proj_read_manifest(&root)?)
+    } else {
+        None
+    };
+    if (check || fix) && manifest.is_none() {
+        let msg = format!(
+            "No {} in {}, create a project from the files with `rig proj init --scan`",
+            RPROJ_MANIFEST_FILE,
+            root.display()
+        );
+        let error: Box<dyn Error> = msg.into();
+        return if check {
+            Err(Box::new(ExitStatusError { status: 2, error }))
+        } else {
+            Err(error)
+        };
+    }
+
+    let result = (|| -> Result<_, Box<dyn Error>> {
+        let config = match &manifest {
+            Some(m) => ScanConfig::from_manifest(m)?,
+            None => ScanConfig::default(),
+        };
+        scan_project(&root, &config.scan_options(manifest.as_ref()))
+    })();
+    let result = match result {
+        Ok(r) => r,
+        Err(error) if check => return check_exit_status(Err(error)),
+        Err(error) => return Err(error),
+    };
+    let pkgs = summarize(&result.hits);
+
+    if !check && !fix {
+        if json {
+            let out = serde_json::json!({
+                "packages": pkgs,
+                "hits": result.hits,
+                "problems": result.problems,
+            });
+            println!("{}", serde_json::to_string_pretty(&out)?);
+            return Ok(());
+        }
+        report_scan_problems(&result);
+        print_scan(&pkgs, &result, args.get_flag("files"));
+        return Ok(());
+    }
+
+    let mut manifest = manifest.expect("checked above");
+    let report = check_manifest(&pkgs, &manifest);
+
+    if check {
+        let strict = args.get_flag("strict");
+        if json {
+            let out = serde_json::json!({
+                "missing": report.missing,
+                "misplaced": report.misplaced,
+                "unused": report.unused,
+                "problems": result.problems,
+            });
+            println!("{}", serde_json::to_string_pretty(&out)?);
+        } else {
+            report_scan_problems(&result);
+            print_scan_check(&report);
+        }
+        if report.is_clean(strict) {
+            return Ok(());
+        }
+        let msg = format!(
+            "The dependencies in {} do not match the scan",
+            RPROJ_MANIFEST_FILE
+        );
+        return Err(check_failed(msg));
+    }
+
+    // --fix
+    report_scan_problems(&result);
+    let prune = args.get_flag("prune");
+    let path = root.join(RPROJ_MANIFEST_FILE);
+    let original = fs::read_to_string(&path)?;
+    let mut doc: DocumentMut = original.parse()?;
+    let messages = apply_scan_report(&mut manifest, Some(&mut doc), &report, prune)?;
+
+    if !prune && !report.unused.is_empty() {
+        OUTPUT.info(&format!(
+            "Not used, but kept in [dependencies]: {}. Use --prune to remove them.",
+            report.unused.join(", ")
+        ));
+    }
+    if messages.is_empty() {
+        OUTPUT.info(&format!(
+            "{} is up to date with the scan",
+            RPROJ_MANIFEST_FILE
+        ));
+        return Ok(());
+    }
+
+    if args.get_flag("dry-run") {
+        for msg in messages.iter() {
+            OUTPUT.println(&format!("Would do: {}", msg));
+        }
+        return Ok(());
+    }
+
+    fs::write(&path, doc.to_string())?;
+    for msg in messages.iter() {
+        OUTPUT.success(msg);
+    }
+
+    if args.get_flag("no-lock") {
+        OUTPUT.info(&format!(
+            "Next: run `rig proj lock` to update {}.",
+            RPROJ_LOCK_FILE
+        ));
+        return Ok(());
+    }
+
+    if let Err(err) = proj_lock(&root, &ProjLockOptions::default(), args) {
+        fs::write(&path, original)?;
+        let msg = format!(
+            "Could not resolve the dependencies, {} unchanged",
+            RPROJ_MANIFEST_FILE
+        );
+        return Err(err).context(msg);
+    }
+
+    if args.get_flag("no-sync") {
+        return Ok(());
+    }
+
+    proj_sync(&root, &ProjSyncOptions::default(), args)
+}
+
+/// The table of `rig proj scan`, and with `--files`, every use.
+fn print_scan(pkgs: &[ScannedPackage], result: &ScanResult, files: bool) {
+    if pkgs.is_empty() {
+        OUTPUT.info("The scan found no packages.");
+        return;
+    }
+    let mut tab: Table = Table::new("{:<}   {:<}   {:<}");
+    tab.add_row(row!("Package", "Type", "Used in"));
+    tab.add_heading("-------------------------------------------------------");
+    for pkg in pkgs {
+        tab.add_row(row!(
+            &pkg.package,
+            pkg.dep_type.to_string(),
+            scan_files_label(pkg)
+        ));
+    }
+    print!("{}", tab);
+
+    if files {
+        for pkg in pkgs {
+            println!();
+            println!("{}", OUTPUT.heading(&pkg.package));
+            for hit in result.hits.iter().filter(|h| h.package == pkg.package) {
+                let code = if hit.code.is_empty() {
+                    "(implied by the file)"
+                } else {
+                    hit.code.as_str()
+                };
+                println!("  {}:{}:{}  {}", hit.path, hit.line, hit.column, code);
+            }
+        }
+    }
+}
+
+/// The report of `rig proj scan --check`.
+fn print_scan_check(report: &CheckReport) {
+    if report.missing.is_empty() && report.misplaced.is_empty() && report.unused.is_empty() {
+        OUTPUT.success(&format!(
+            "The dependencies in {} match the scan",
+            RPROJ_MANIFEST_FILE
+        ));
+        return;
+    }
+    // One message per kind of problem, with the packages in it, so that
+    // e.g. a GitHub Actions annotation lists them as well.
+    if !report.missing.is_empty() {
+        let mut msg = format!("Used, but not in {}:", RPROJ_MANIFEST_FILE);
+        for pkg in report.missing.iter() {
+            msg.push_str(&format!(
+                "\n  {} ({}, used in {})",
+                pkg.package,
+                pkg.dep_type,
+                scan_files_label(pkg)
+            ));
+        }
+        OUTPUT.error(&msg);
+    }
+    if !report.misplaced.is_empty() {
+        let mut msg = "Used outside of dev code, but only a dev dependency:".to_string();
+        for pkg in report.misplaced.iter() {
+            msg.push_str(&format!(
+                "\n  {} (used in {})",
+                pkg.package,
+                scan_files_label(pkg)
+            ));
+        }
+        OUTPUT.error(&msg);
+    }
+    if !report.unused.is_empty() {
+        let mut msg = "In [dependencies], but not used:".to_string();
+        for name in report.unused.iter() {
+            msg.push_str(&format!("\n  {}", name));
+        }
+        OUTPUT.warn(&msg);
+    }
+    if !report.missing.is_empty() || !report.misplaced.is_empty() {
+        OUTPUT.info("Run `rig proj scan --fix` to add the missing dependencies.");
+    }
+}
+
 /// Read a `DESCRIPTION` file (or any single-paragraph DCF file) and return
 /// its one paragraph.
 fn read_description_paragraph(
@@ -1234,12 +1610,8 @@ fn read_description_paragraph(
     if !quiet {
         OUTPUT.status(&format!("Reading dependencies from {}", input));
     }
-    info!("Reading dependencies from {}", input);
-    let df: File = File::open(input).map_err(|e| {
-        OUTPUT.error(&format!("Cannot read {}: {}", input, e));
-        error!("Cannot read {}: {}", input, e);
-        e
-    })?;
+    debug!("Reading dependencies from {}", input);
+    let df: File = File::open(input).map_err(|e| format!("Cannot read {}: {}", input, e))?;
     parse_description_paragraph(df)
 }
 
@@ -1253,14 +1625,10 @@ pub(crate) fn parse_description_paragraph<R: std::io::Read>(
     let desc = parse_dcf_reader(reader)?;
 
     if desc.is_empty() {
-        OUTPUT.error("Empty DESCRIPTION file");
-        error!("Empty DESCRIPTION file");
         bail!("Empty DESCRIPTION file");
     }
 
     if desc.len() > 1 {
-        OUTPUT.error("Invalid DESCRIPTION file, empty lines are not allowed");
-        error!("Invalid DESCRIPTION file, empty lines are not allowed");
         bail!("Invalid DESCRIPTION file, empty lines are not allowed");
     }
 
@@ -1270,27 +1638,19 @@ pub(crate) fn parse_description_paragraph<R: std::io::Read>(
 
 /// Read the project's `rproj.toml` manifest from `root`, the project
 /// directory.
-fn proj_read_manifest(root: &Path) -> Result<Rproj, Box<dyn Error>> {
+pub(crate) fn proj_read_manifest(root: &Path) -> Result<Rproj, Box<dyn Error>> {
     let path = root.join(RPROJ_MANIFEST_FILE);
     if !path.exists() {
-        OUTPUT.error(&format!(
+        bail!(
             "{} not found, run `rig proj init` first",
             RPROJ_MANIFEST_FILE
-        ));
-        error!("{} not found", RPROJ_MANIFEST_FILE);
-        bail!("{} not found", RPROJ_MANIFEST_FILE);
+        );
     }
 
-    let manifest: Rproj = toml::from_str(&fs::read_to_string(path)?).map_err(|e| {
-        OUTPUT.error(&format!("Cannot parse {}: {}", RPROJ_MANIFEST_FILE, e));
-        error!("Cannot parse {}: {}", RPROJ_MANIFEST_FILE, e);
-        e
-    })?;
+    let manifest: Rproj = toml::from_str(&fs::read_to_string(path)?)
+        .map_err(|e| format!("Cannot parse {}: {}", RPROJ_MANIFEST_FILE, e))?;
     if let Err(e) = manifest.check_repositories() {
-        let msg = format!("Invalid {}: {}", RPROJ_MANIFEST_FILE, e);
-        OUTPUT.error(&msg);
-        error!("{}", msg);
-        bail!(ReportedError(msg));
+        bail!("Invalid {}: {}", RPROJ_MANIFEST_FILE, e);
     }
     Ok(manifest)
 }
@@ -1318,7 +1678,6 @@ pub(crate) fn proj_read_manifest_deps(
         "Reading dependencies from {}",
         RPROJ_MANIFEST_FILE
     ));
-    info!("Reading dependencies from {}", RPROJ_MANIFEST_FILE);
     let manifest = proj_read_manifest(root)?;
 
     let deps = manifest.to_dep_version_specs(dev)?;
@@ -1347,7 +1706,6 @@ fn proj_read_manifest_deps_with_remotes(
         "Reading dependencies from {}",
         RPROJ_MANIFEST_FILE
     ));
-    info!("Reading dependencies from {}", RPROJ_MANIFEST_FILE);
     let manifest = proj_read_manifest(root)?;
 
     let deps = manifest.to_dep_version_specs(dev)?;
@@ -1453,7 +1811,6 @@ pub(crate) fn proj_read_solve_roots(root: &Path) -> Result<ProjectSolve, Box<dyn
                 "Reading dependencies from {}",
                 RPROJ_MANIFEST_FILE
             ));
-            info!("Reading dependencies from {}", RPROJ_MANIFEST_FILE);
             let deps = manifest.to_dep_version_specs(true)?;
             let group_roots = manifest.main_and_group_roots()?;
             let extra_roots = manifest.optional_dependency_roots();
@@ -1501,7 +1858,6 @@ pub(crate) fn proj_read_solve_roots(root: &Path) -> Result<ProjectSolve, Box<dyn
         dirs.len(),
         if dirs.len() == 1 { "member" } else { "members" }
     ));
-    info!("Reading dependencies from {} workspace members", dirs.len());
 
     let mut roots: Vec<SolveRoot> = vec![];
     let mut merged = PackageDependencies {
@@ -1530,7 +1886,6 @@ pub(crate) fn proj_read_solve_roots(root: &Path) -> Result<ProjectSolve, Box<dyn
                 RPROJ_MANIFEST_FILE
             );
             OUTPUT.warn(&msg);
-            info!("{}", msg);
         }
         let name = member.project.name.clone();
         git_deps.extend(member.git_dependencies(dir));
@@ -1867,7 +2222,7 @@ pub(crate) fn proj_binary_target_quiet(
     let spec = platform;
     let platform = match platform {
         Some(p) if p == "source" => {
-            info!("Solving for source packages only");
+            debug!("Solving for source packages only");
             return Ok((None, None));
         }
         Some(p) => parse_platform_string(p)?,
@@ -1885,21 +2240,18 @@ pub(crate) fn proj_binary_target_quiet(
     let target = match BinaryTarget::detect(&platform, r_version) {
         Ok(target) => target,
         Err(err) => {
-            // The error itself is reported by the download layer and again by
-            // main, so this only adds the way out.
-            OUTPUT.error(
+            debug!("Cannot look up binary package targets: {}", err);
+            return Err(err).context(
                 "Cannot look up binary package targets. \
                 Use --platform source to solve for source packages only.",
             );
-            error!("Cannot look up binary package targets: {}", err);
-            return Err(err);
         }
     };
 
     let requested = || spec.cloned().unwrap_or_else(|| platform_string(&platform));
     let note = match &target {
         Some(target) => {
-            info!("Solving for binary target {}", target.name());
+            debug!("Solving for binary target {}", target.name());
             // A specific distro P3M has no build for (or not for this arch)
             // gets the generic glibc build, see `PpmStatus::ppm_platform`. A
             // plain glibc Linux platform asks for exactly that.
@@ -1930,7 +2282,6 @@ impl TargetNote {
             TargetNote::NoBinaries(name) => {
                 let msg = format!("No binary packages for {}, using source packages", name);
                 OUTPUT.warn(&msg);
-                info!("{}", msg);
             }
             TargetNote::Generic { requested, target } => {
                 let msg = format!(
@@ -1938,7 +2289,6 @@ impl TargetNote {
                     requested, target
                 );
                 OUTPUT.info(&msg);
-                info!("{}", msg);
             }
         }
     }
@@ -1953,10 +2303,10 @@ pub(crate) fn sc_proj_solve_project_deps(
     target: Option<BinaryTarget>,
     prefer_binary: Option<usize>,
     report_status: bool,
+    repos: &ProjRepos,
 ) -> Result<(RPackageRegistry, RegistrySolution), Box<dyn Error>> {
     let roots = [SolveRoot::project(deps.clone())?];
-    let bioc_version = solve_bioc_version(&BiocSetting::default(), r_version, None);
-    let repos = ProjRepos::default();
+    let bioc_version = solve_bioc_version(&repos.bioc_setting(), r_version, None);
     let os_type = target.as_ref().map(BinaryTarget::os_type);
     sc_proj_solve_deps(
         r_version,
@@ -1968,7 +2318,7 @@ pub(crate) fn sc_proj_solve_project_deps(
         prefer_binary,
         None,
         &repos.pkg_repos(bioc_version.as_deref()),
-        &RepoFilter::default(),
+        &repos.repo_filter(bioc_version.as_deref()),
         &SolvePins::default(),
         report_status,
     )
@@ -2048,6 +2398,11 @@ pub(crate) struct SolvePins {
 /// the per-solve lines here would only be N interleaved, unlabelled copies of
 /// them. Single-target callers pass `true` and get the progress reported as
 /// each phase starts. The log file gets the messages either way.
+///
+/// A private Package Manager instance may block package versions that its
+/// metadata still lists. So after a solve rig asks the instance about the
+/// picked packages, and solves again if one of the picked versions is
+/// blocked, see [`crate::repos::blocks`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sc_proj_solve_deps(
     r_version: &str,
@@ -2063,7 +2418,134 @@ pub(crate) fn sc_proj_solve_deps(
     pins: &SolvePins,
     report_status: bool,
 ) -> Result<(RPackageRegistry, RegistrySolution), Box<dyn Error>> {
-    info!("Solving dependencies");
+    let check_blocks =
+        crate::repos::blocks::enabled()? && repos.iter().any(|r| r.blocks().is_some());
+    if check_blocks {
+        // The direct dependencies are picked for sure, so ask about them
+        // before the first solve.
+        let git_names: HashSet<&str> = git_sources.iter().map(|s| s.name.as_str()).collect();
+        let mut direct: Vec<String> = roots
+            .iter()
+            .flat_map(|root| root.deps.dependencies.iter().map(|d| d.name.clone()))
+            .filter(|n| {
+                n != "R" && !BASE_PKGS.contains(&n.as_str()) && !git_names.contains(n.as_str())
+            })
+            .collect();
+        direct.sort();
+        direct.dedup();
+        crate::repos::blocks::prefetch(repos, &direct);
+    }
+    let mut round = 1;
+    loop {
+        let (reg, sol) = solve_deps_once(
+            r_version,
+            roots,
+            self_alias,
+            git_sources,
+            target.clone(),
+            os_type,
+            prefer_binary,
+            exclude_newer,
+            repos,
+            filter,
+            pins,
+            report_status,
+        )?;
+        let blocked = if check_blocks {
+            newly_blocked(&reg, &sol, repos)?
+        } else {
+            vec![]
+        };
+        if blocked.is_empty() {
+            record_r_universe_remotes(&reg, &sol);
+            return Ok((reg, sol));
+        }
+        if round >= MAX_BLOCK_ROUNDS {
+            bail!(
+                "Cannot resolve dependencies for R {}: the repository blocks {}, \
+                 and rig gave up after {} attempts",
+                r_version,
+                blocked.join(", "),
+                round
+            );
+        }
+        debug!(
+            "Solving again, the repository blocks {}",
+            blocked.join(", ")
+        );
+        round += 1;
+    }
+}
+
+/// How many times [`sc_proj_solve_deps`] solves, at most, to avoid the
+/// versions that the repositories block.
+const MAX_BLOCK_ROUNDS: usize = 5;
+
+/// Ask the private Package Manager repositories of the packages picked in
+/// `solution` about their blocked versions, and return the picked versions
+/// that are blocked, as `<package> <version>`, see
+/// [`crate::repos::blocks`]. Empty if rig knew about all of them already:
+/// then the solver did not pick a blocked version.
+fn newly_blocked(
+    reg: &RPackageRegistry,
+    solution: &RegistrySolution,
+    repos: &[PkgRepo],
+) -> Result<Vec<String>, Box<dyn Error>> {
+    use crate::repos::blocks::{cached_blocks, ensure_blocks_fresh, BlockSource};
+    let mut picked: Vec<(BlockSource, String, RPackageVersion)> = vec![];
+    for (pkg, ver) in solution.iter() {
+        let Some(repo_id) = reg.artifact_repository(pkg, ver) else {
+            continue;
+        };
+        for src in repos
+            .iter()
+            .filter(|r| r.repo_id() == repo_id)
+            .filter_map(|r| r.blocks())
+        {
+            picked.push((src, pkg.clone(), ver.version.clone()));
+        }
+    }
+    if picked.is_empty() {
+        return Ok(vec![]);
+    }
+    let wanted: Vec<(BlockSource, String)> = picked
+        .iter()
+        .map(|(src, pkg, _)| (src.clone(), pkg.clone()))
+        .collect();
+    let mut conn = open_metadata_db()?;
+    if ensure_blocks_fresh(&mut conn, &wanted) == 0 {
+        return Ok(vec![]);
+    }
+    let mut blocked: Vec<String> = vec![];
+    for (src, pkg, ver) in &picked {
+        let is_blocked = cached_blocks(&conn, &src.key(), pkg)?
+            .iter()
+            .any(|(v, _)| RPackageVersion::from_str(v).is_ok_and(|v| &v == ver));
+        let name = format!("{} {}", pkg, ver);
+        if is_blocked && !blocked.contains(&name) {
+            blocked.push(name);
+        }
+    }
+    Ok(blocked)
+}
+
+/// One solve of [`sc_proj_solve_deps`].
+#[allow(clippy::too_many_arguments)]
+fn solve_deps_once(
+    r_version: &str,
+    roots: &[SolveRoot],
+    self_alias: Option<&SolveRoot>,
+    git_sources: &[ResolvedGitSource],
+    target: Option<BinaryTarget>,
+    os_type: Option<OsType>,
+    prefer_binary: Option<usize>,
+    exclude_newer: Option<&str>,
+    repos: &[PkgRepo],
+    filter: &RepoFilter,
+    pins: &SolvePins,
+    report_status: bool,
+) -> Result<(RPackageRegistry, RegistrySolution), Box<dyn Error>> {
+    debug!("Solving dependencies");
 
     // `r_version` may be a symbolic, installed R name (e.g. "devel", "next")
     // rather than a numeric version: resolve it before it reaches package
@@ -2098,6 +2580,10 @@ pub(crate) fn sc_proj_solve_deps(
         .iter()
         .filter_map(|f| f.mirror.clone().map(|m| (f.repo.clone(), m)))
         .collect();
+    let feed_names: HashMap<RepoId, String> = feeds
+        .iter()
+        .filter_map(|f| f.name.clone().map(|n| (f.repo.clone(), n)))
+        .collect();
     let r_universes: HashSet<RepoId> = cranlike
         .iter()
         .filter(|r| r.protocol == CranlikeProtocol::RUniverse)
@@ -2112,21 +2598,40 @@ pub(crate) fn sc_proj_solve_deps(
     // solver can backtrack over. Their P3M indices are fetched lazily too, one
     // request per package the solve visits. CRAN-like repositories have one
     // binary index each.
+    // A `ppm-cran-extended-offline` feed has no binary index; its binaries
+    // come from asking PPM about each build, see `OfflineBinaryLoader`.
+    // A Package Manager Git or local repository has its own loader, for the binaries
+    // in the snapshots of its versions, instead of the `latest` ones.
+    let (ppm_git, plain): (Vec<CranlikeRepo>, Vec<CranlikeRepo>) = cranlike
+        .iter()
+        .cloned()
+        .partition(|r| r.protocol == CranlikeProtocol::PpmApi && r.ppm.is_some());
     let binaries: Option<Box<dyn BinaryIndexLoader>> = target.map(|t| {
-        let p3m = Box::new(P3mBinaryLoader::new_for(t.clone(), &feeds));
-        if cranlike.is_empty() {
-            p3m as Box<dyn BinaryIndexLoader>
+        let mut loaders: Vec<Box<dyn BinaryIndexLoader>> =
+            vec![Box::new(P3mBinaryLoader::new_for(t.clone(), &feeds))];
+        if feeds.iter().any(|f| f.offline.is_some()) {
+            let offline = OfflineBinaryLoader::new_for(t.clone(), &feeds);
+            if !offline.is_empty() {
+                loaders.push(Box::new(offline));
+            }
+        }
+        if !ppm_git.is_empty() {
+            loaders.push(Box::new(PpmGitBinaryLoader::new_for(t.clone(), &ppm_git)));
+        }
+        if !plain.is_empty() {
+            loaders.push(Box::new(CranlikeBinaryLoader::new_for(t, &plain)));
+        }
+        if loaders.len() == 1 {
+            loaders.pop().unwrap()
         } else {
-            Box::new(ChainedBinaryLoader::new(vec![
-                p3m,
-                Box::new(CranlikeBinaryLoader::new_for(t, &cranlike)),
-            ]))
+            Box::new(ChainedBinaryLoader::new(loaders))
         }
     });
     let reg: RPackageRegistry = RPackageRegistry::with_loaders(Box::new(loader), binaries)
         .with_bioc_version(bioc_version)
         .with_repo_description(repos_description, pinned)
         .with_mirrors(mirrors)
+        .with_feed_names(feed_names)
         .with_r_universes(r_universes)
         .prefer_binary(prefer_binary)
         .with_preferences(pins.preferred.clone())
@@ -2138,7 +2643,7 @@ pub(crate) fn sc_proj_solve_deps(
         if report_status {
             OUTPUT.status("Registering git/GitHub/URL package sources");
         }
-        info!("Registering git/GitHub/URL package sources");
+        debug!("Registering git/GitHub/URL package sources");
         register_git_sources(&reg, git_sources);
     }
 
@@ -2164,7 +2669,7 @@ pub(crate) fn sc_proj_solve_deps(
     if report_status {
         OUTPUT.status("Downloading binary package metadata");
     }
-    info!("Downloading binary package metadata");
+    debug!("Downloading binary package metadata");
     // A root is a local directory, or synthetic, so there is no binary index
     // to fetch for it, however many members depend on it. Same for a
     // git/URL/path-sourced package (`git_sources`, despite the name, covers
@@ -2186,10 +2691,7 @@ pub(crate) fn sc_proj_solve_deps(
     let solution = resolve(&reg, root_pkg, root_version);
 
     match solution {
-        Ok(sol) => {
-            record_r_universe_remotes(&reg, &sol);
-            Ok((reg, sol))
-        }
+        Ok(sol) => Ok((reg, sol)),
         Err(e) => {
             // The target goes into the message here, where the platform is
             // known, so that a batch of parallel solves can report the failure
@@ -2203,7 +2705,7 @@ pub(crate) fn sc_proj_solve_deps(
             );
             // Parallel callers print the one failure that aborts the command
             // themselves; N copies of the same report would say less, not more.
-            error!("{}", msg);
+            debug!("{}", msg);
             if report_status {
                 report_solve_failure(&msg);
                 bail!(ReportedError(msg))
@@ -2259,7 +2761,6 @@ fn record_r_universe_remotes(reg: &RPackageRegistry, solution: &RegistrySolution
                     req.package, req.version, req.repo_url
                 );
                 OUTPUT.warn(&msg);
-                warn!("{}", msg);
             }
         }
     }
@@ -2706,7 +3207,6 @@ fn warn_unknown_upgrade_packages(
                 name
             );
             OUTPUT.warn(&msg);
-            info!("{}", msg);
         }
     }
 }
@@ -3469,9 +3969,7 @@ fn sc_proj_lock(
 fn proj_lock_check(root: &Path, label: &str, update: &str) -> Result<(), Box<dyn Error>> {
     // Not a project at all, so there is nothing to be out of date.
     if !root.join(RPROJ_MANIFEST_FILE).exists() {
-        let msg = format!("No {} found in {}", RPROJ_MANIFEST_FILE, root.display());
-        OUTPUT.error(&msg);
-        bail!(ReportedError(msg));
+        bail!("No {} found in {}", RPROJ_MANIFEST_FILE, root.display());
     }
     let msg = if !root.join(RPROJ_LOCK_FILE).exists() {
         format!("No {} found, create it with `{}`", label, update)
@@ -3481,16 +3979,14 @@ fn proj_lock_check(root: &Path, label: &str, update: &str) -> Result<(), Box<dyn
         OUTPUT.info(&format!("{} is up to date", label));
         return Ok(());
     };
-    OUTPUT.error(&msg);
     Err(check_failed(msg))
 }
 
 /// The error of a `--check` that found something out of date: exit status 1.
-/// `msg` must have been shown already.
 fn check_failed(msg: String) -> Box<dyn Error> {
     Box::new(ExitStatusError {
         status: 1,
-        error: Box::new(ReportedError(msg)),
+        error: msg.into(),
     })
 }
 
@@ -3605,25 +4101,27 @@ pub(crate) fn proj_lock_keep_targets(
     proj_lock(root, &opts, args)
 }
 
-/// Lock the project in `root` for R `r_version` and the default platform
-/// set, at exactly the package versions of `locked_versions` (package name
+/// Lock the project in `root` for R `r_version` (or the R `rig proj lock`
+/// picks, if `None`) and the default platform set, at exactly the package versions of `locked_versions` (package name
 /// and requirement) and the git commits of `locked_git_shas`. This is how
 /// `rig proj renv import` writes `rproj.lock` with the versions of
 /// `renv.lock`. Fails if they do not resolve.
+///
+/// An import has no `--platform` or `--arch` of the machine, so there is
+/// nothing from the command line to take into account.
 pub(crate) fn proj_lock_locked_versions(
     root: &Path,
-    r_version: &str,
+    r_version: Option<&str>,
     locked_versions: Vec<(String, String)>,
     locked_git_shas: HashMap<GitSourceKey, String>,
-    args: &ArgMatches,
 ) -> Result<(), Box<dyn Error>> {
     let opts = ProjLockOptions {
-        r_versions: vec![r_version.to_string()],
+        r_versions: r_version.map(str::to_string).into_iter().collect(),
         locked_versions,
         locked_git_shas,
         ..Default::default()
     };
-    proj_lock(root, &opts, args)
+    proj_lock(root, &opts, &ArgMatches::default())
 }
 
 /// Whether the existing lock of the project in `root` still fits its
@@ -3805,7 +4303,6 @@ pub(crate) fn proj_lock_root() -> Result<PathBuf, Box<dyn Error>> {
         if workspace != cwd {
             let msg = format!("Using the workspace at {}", workspace.display());
             OUTPUT.info(&msg);
-            info!("{}", msg);
         }
         return Ok(workspace);
     }
@@ -4204,7 +4701,7 @@ pub(crate) fn proj_lock_r_version(
         if allowed(&rv) {
             return Ok(rv);
         }
-        info!(
+        debug!(
             "The default R ({}) does not satisfy the project's R {}",
             rv,
             r_requirement(req)
@@ -4227,7 +4724,6 @@ pub(crate) fn proj_lock_r_version(
             r_requirement(req)
         );
         OUTPUT.info(&msg);
-        info!("{}", msg);
         return Ok(rv.original);
     }
 
@@ -4242,7 +4738,6 @@ pub(crate) fn proj_lock_r_version(
                 r_requirement(req)
             );
             OUTPUT.info(&msg);
-            info!("{}", msg);
             Ok(rv)
         }
         _ => {
@@ -4250,8 +4745,6 @@ pub(crate) fn proj_lock_r_version(
                 "No R version satisfies the project's R {}, specify one with --r-version.",
                 r_requirement(req)
             );
-            OUTPUT.error(&msg);
-            error!("{}", msg);
             bail!("{}", msg)
         }
     }
@@ -4305,7 +4798,7 @@ fn lock_platform_specs(opts: &ProjLockOptions, manifest: Option<&[String]>) -> V
         vec![
             None,
             Some("x86_64-w64-mingw32".to_string()),
-            Some("x86_64-unknown-linux-gnu".to_string()),
+            Some("x86_64-unknown-linux-gnu-manylinux_2_28".to_string()),
             Some("aarch64-apple-darwin".to_string()),
             Some("source".to_string()),
         ]
@@ -4358,7 +4851,6 @@ fn proj_lock(root: &Path, opts: &ProjLockOptions, args: &ArgMatches) -> Result<(
             names
         );
         OUTPUT.info(&msg);
-        info!("{}", msg);
     }
 
     // Each R version has to satisfy the manifest's own `R` requirement,
@@ -4416,7 +4908,7 @@ fn proj_lock(root: &Path, opts: &ProjLockOptions, args: &ArgMatches) -> Result<(
                 // Not worth a warning: with the default platform set, "this
                 // machine" routinely resolves to the same target as one of
                 // the three fixed platforms.
-                info!("Skipping duplicate target R {} / {}", key.0, key.1);
+                debug!("Skipping duplicate target R {} / {}", key.0, key.1);
                 continue;
             }
 
@@ -4468,6 +4960,13 @@ fn proj_lock(root: &Path, opts: &ProjLockOptions, args: &ArgMatches) -> Result<(
         &solve.merged,
         existing_lock.as_ref(),
     );
+    for (name, locked, latest) in repos.newer_curated_snapshots() {
+        OUTPUT.info(&format!(
+            "Curated repository `{}` stays at transaction {} of the lock file, \
+             it has a newer one, {}. Run `rig proj lock --upgrade` to update",
+            name, locked, latest
+        ));
+    }
 
     // `--exclude-newer` and `--prefer-binary` win over the manifest's
     // settings, `--prefer-binary=0` turns a manifest's `prefer-binary` off.
@@ -4490,7 +4989,6 @@ fn proj_lock(root: &Path, opts: &ProjLockOptions, args: &ArgMatches) -> Result<(
     if let Some(cutoff) = &lock_options.exclude_newer {
         let msg = format!("Ignoring package versions published after {}", cutoff);
         OUTPUT.info(&msg);
-        info!("{}", msg);
     }
     // The cutoff can choose between the Bioconductor releases of an R version.
     let bioc = repos.bioc_setting();
@@ -4600,7 +5098,6 @@ fn proj_lock(root: &Path, opts: &ProjLockOptions, args: &ArgMatches) -> Result<(
     let label = opts.lockfile_label.as_deref().unwrap_or(RPROJ_LOCK_FILE);
     if to_solve.is_empty() && reused.len() == existing_count {
         OUTPUT.success(&format!("{} is already up to date", label));
-        info!("{} is already up to date, nothing to solve", label);
         return Ok(());
     }
 
@@ -4638,7 +5135,6 @@ fn proj_lock(root: &Path, opts: &ProjLockOptions, args: &ArgMatches) -> Result<(
         let source_only = solve_targets.iter().all(|t| t.target.is_none());
         if opts.prefer_binary.is_some_and(|n| n > 0) && source_only {
             OUTPUT.warn("There are no binary packages to prefer, ignoring --prefer-binary");
-            info!("Ignoring --prefer-binary: solving for source packages only");
         }
 
         // The solves below run in parallel, so each one printing its own status
@@ -4759,7 +5255,7 @@ fn proj_lock(root: &Path, opts: &ProjLockOptions, args: &ArgMatches) -> Result<(
                 constraint: format_constraints(&d.constraints),
             })
             .collect();
-        info!("Solved dependencies for R {} / {}", rver, platform_key);
+        debug!("Solved dependencies for R {} / {}", rver, platform_key);
 
         summaries.push(TargetSolution {
             r_version: rver.clone(),
@@ -4820,9 +5316,12 @@ fn proj_lock(root: &Path, opts: &ProjLockOptions, args: &ArgMatches) -> Result<(
         targets,
     };
     relative_local_paths(&mut rproj_lock, root, &solve.relative_paths);
+    // The versions of a mixed Package Manager repository are at its
+    // `latest` snapshot or at a transaction, lock them at their own
+    // snapshots.
+    crate::repos::mixed::pin_lock(&mut rproj_lock);
     fs::write(root.join(RPROJ_LOCK_FILE), rproj_lock.to_toml()?)?;
     OUTPUT.success(&format!("Written project lockfile to {}", label));
-    info!("Written project lockfile to {}", label);
 
     Ok(())
 }
@@ -4871,11 +5370,9 @@ impl PolicyNotes {
 
     pub fn print(&self) {
         for msg in &self.blocked {
-            info!("{}", msg);
             OUTPUT.info(msg);
         }
         for msg in &self.vulnerable {
-            info!("{}", msg);
             OUTPUT.warn(msg);
         }
         if !self.vulnerable.is_empty() {
@@ -4921,7 +5418,7 @@ fn solution_rows(
         // that a version an ordinary constraint pushed back is not reported as
         // if the flag had done it.
         let held_back_from = registry.held_back_from(pkg, ver).map(|latest| {
-            info!(
+            debug!(
                 "Held {} back to {} for a binary package, latest is {}",
                 pkg, ver.version, latest
             );
@@ -5255,8 +5752,6 @@ fn rvenv_r_installation(
             arch,
             add_args[1..].join(" ")
         );
-        OUTPUT.info(&msg);
-        info!("{}", msg);
         bail!("{}", msg);
     }
     if !install {
@@ -5267,8 +5762,6 @@ fn rvenv_r_installation(
             arch,
             add_args[1..].join(" ")
         );
-        OUTPUT.error(&msg);
-        error!("{}", msg);
         bail!("{}", msg);
     }
 
@@ -5284,8 +5777,6 @@ fn rvenv_r_installation(
                 "Installed R {} ({}), but cannot find it now",
                 r_version, arch
             );
-            OUTPUT.error(&msg);
-            error!("{}", msg);
             bail!("{}", msg)
         }
     }
@@ -5309,10 +5800,6 @@ fn install_r_with_rig_add(r_version: &str, arch: &str) -> Result<(), Box<dyn Err
         "R {} ({}) is not installed, installing it now",
         r_version, arch
     ));
-    info!(
-        "R {} ({}) is not installed, installing it now",
-        r_version, arch
-    );
     // In admin mode `rig add` escalates by re-running the whole current
     // command line with sudo (gsudo on Windows), so everything after the R
     // installation would run as root too, e.g. installing the packages into
@@ -5377,8 +5864,6 @@ fn install_r_with_rig_add_process(r_version: &str, arch: &str) -> Result<(), Box
     let status = cmd.status()?;
     if !status.success() {
         let msg = format!("Failed to install R {} ({})", r_version, arch);
-        OUTPUT.error(&msg);
-        error!("{}", msg);
         bail!("{}", msg);
     }
     Ok(())
@@ -5414,7 +5899,6 @@ pub(crate) fn requested_r_installation(
                 r_add_args(r_version, &arch)[1..].join(" ")
             );
             OUTPUT.info(&msg);
-            info!("{}", msg);
             return Ok(None);
         }
         None => {
@@ -5703,8 +6187,6 @@ fn select_sync_target<'a>(
                 available.join(", ")
             }
         );
-        OUTPUT.error(&msg);
-        error!("{}", msg);
         bail!("{}", msg);
     }
 
@@ -6098,7 +6580,6 @@ fn sync_check_result(opts: &ProjSyncOptions, stale: &[String]) -> Result<(), Box
         "The project environment is out of date: {}. Run `rig proj sync` to update it",
         stale.join("; ")
     );
-    OUTPUT.error(&msg);
     Err(check_failed(msg))
 }
 
@@ -6131,8 +6612,6 @@ pub(crate) fn proj_sync(
     // `rig pkg sync` installs the lock file as it is, it never locks.
     if opts.pkg_sync.is_some() && !lock_path.is_file() {
         let msg = format!("Lock file {} does not exist", lock_path.display());
-        OUTPUT.error(&msg);
-        error!("{}", msg);
         bail!("{}", msg);
     }
     if opts.locked {
@@ -6144,8 +6623,6 @@ pub(crate) fn proj_sync(
                 "No {} found, run `rig proj lock` first (without --frozen)",
                 RPROJ_LOCK_FILE
             );
-            OUTPUT.error(&msg);
-            error!("{}", msg);
             bail!("{}", msg);
         }
         if opts.dry_run {
@@ -6158,8 +6635,7 @@ pub(crate) fn proj_sync(
                     RPROJ_LOCK_FILE,
                     root.display()
                 );
-                OUTPUT.error(&msg);
-                bail!(ReportedError(msg));
+                bail!("{}", msg);
             }
             OUTPUT.info(&format!(
                 "No {}, `rig proj sync` would run `rig proj lock` first",
@@ -6171,13 +6647,13 @@ pub(crate) fn proj_sync(
             "No {}, running `rig proj lock` first",
             RPROJ_LOCK_FILE
         ));
-        info!("No {}, running `rig proj lock` first", RPROJ_LOCK_FILE);
         proj_lock(root, &lock_opts, args)?;
-    } else if opts.exclude_newer.is_some() || opts.repos.is_some() {
+    } else if !opts.frozen && (opts.exclude_newer.is_some() || opts.repos.is_some()) {
         // Re-lock with the new cutoff or repositories. `proj_lock` keeps the
         // lock as it is if it was already solved with the same ones.
-        // (`--frozen` conflicts with `--exclude-newer` and the repository
-        // arguments.)
+        // (`--frozen` conflicts with `--exclude-newer`. With `--frozen` the
+        // repository arguments only change where packages are downloaded
+        // from, see below.)
         if opts.dry_run {
             OUTPUT.info("`rig proj sync` would run `rig proj lock` first");
         } else {
@@ -6188,6 +6664,13 @@ pub(crate) fn proj_sync(
     let lock_content = fs::read_to_string(&lock_path)?;
     let mut lock = RprojLock::parse(&lock_content)?;
     absolute_local_paths(&mut lock, root);
+    // `--with-repos <name>=<URL>` of a frozen sync downloads the packages of
+    // a repository of the lock file from another server. The lock file on
+    // disk does not change.
+    let unavailable = match (&opts.repos, opts.frozen) {
+        (Some(over), true) => crate::lock_repos::override_lock_repositories(&mut lock, over)?,
+        _ => vec![],
+    };
     // The lock file has canonical platform strings, so `--platform macos`
     // has to be brought into that form to match.
     let platform = opts
@@ -6217,8 +6700,6 @@ pub(crate) fn proj_sync(
                     inst.describe()
                 );
                 if inst.explicit {
-                    OUTPUT.error(&msg);
-                    error!("{}", msg);
                     bail!("{}", msg);
                 }
                 None
@@ -6246,7 +6727,6 @@ pub(crate) fn proj_sync(
                     fallback.r_version
                 );
                 OUTPUT.info(&msg);
-                info!("{}", msg);
             }
             fallback
         }
@@ -6260,6 +6740,7 @@ pub(crate) fn proj_sync(
         .map(|d| d.name.as_str())
         .collect();
     let (wanted, skipped) = sync_os_compatible(wanted, &roots, host_os);
+    crate::lock_repos::Unavailable::check(&unavailable, target, &wanted)?;
     let os_name = if host_os == OsType::Windows {
         "Windows"
     } else {
@@ -6268,7 +6749,6 @@ pub(crate) fn proj_sync(
     for name in &skipped.incompatible {
         let msg = format!("Skipping {}, it does not work on {}", name, os_name);
         OUTPUT.info(&msg);
-        info!("{}", msg);
     }
     if !skipped.unneeded.is_empty() {
         let msg = format!(
@@ -6283,7 +6763,6 @@ pub(crate) fn proj_sync(
             skipped.unneeded.join(", ")
         );
         OUTPUT.info(&msg);
-        info!("{}", msg);
     }
     let wanted: &[RprojLockPackage] = &wanted;
 
@@ -6314,8 +6793,6 @@ pub(crate) fn proj_sync(
                 RPROJ_MANIFEST_FILE,
                 root.display()
             );
-            OUTPUT.error(&msg);
-            error!("{}", msg);
             bail!("{}", msg);
         }
         if opts.dry_run {
@@ -6437,7 +6914,6 @@ pub(crate) fn proj_sync(
                     library_path.display()
                 );
                 OUTPUT.warn(&msg);
-                info!("{}", msg);
             }
         }
 
@@ -6476,7 +6952,7 @@ pub(crate) fn proj_sync(
         } else {
             let written = rvenv_sync(root, &cfg, repos, target.bioc_version.as_deref())?;
             if written.is_empty() {
-                info!(
+                debug!(
                     "Project environment for R {} ({}) is already up to date",
                     r_name,
                     r_binary.display()
@@ -6484,7 +6960,7 @@ pub(crate) fn proj_sync(
             } else {
                 for path in &written {
                     let path = path.strip_prefix(root).unwrap_or(path);
-                    info!("Updated {}", path.display());
+                    debug!("Updated {}", path.display());
                 }
                 OUTPUT.success(&format!(
                     "Updated the project environment for R {} ({})",
@@ -6569,7 +7045,7 @@ pub(crate) fn proj_sync(
                         RPROJ_LOCK_FILE,
                         names
                     ));
-                    info!("Removed {} from {}", names, library_path.display());
+                    debug!("Removed {} from {}", names, library_path.display());
                 }
                 if !failed.is_empty() {
                     bail!("Failed to remove {}", failed.join(", "));
@@ -6606,7 +7082,7 @@ pub(crate) fn proj_sync(
                 library_path.display()
             ));
         }
-        info!("Nothing to install in {}", library_path.display());
+        debug!("Nothing to install in {}", library_path.display());
         return sync_check_result(opts, &stale);
     }
 
@@ -6631,7 +7107,6 @@ pub(crate) fn proj_sync(
 
     // Download only the packages that are actually going to be installed
     OUTPUT.status("Downloading packages");
-    info!("Downloading packages");
     let to_download: Vec<RprojLockPackage> = todo.iter().map(|p| (*p).clone()).collect();
     download_lockfile_packages(&to_download)?;
 
@@ -6664,12 +7139,6 @@ pub(crate) fn proj_sync(
         wanted.len(),
         library_path.display()
     ));
-    info!(
-        "Installing {} of {} packages to {}",
-        total_packages,
-        wanted.len(),
-        library_path.display()
-    );
 
     let installed = install_packages(packages, &library_path, r_binary, max_concurrent)?;
 
@@ -6681,7 +7150,6 @@ pub(crate) fn proj_sync(
         "Deployment complete, installed {} packages",
         installed
     ));
-    info!("Deployment complete, installed {} packages", installed);
     Ok(())
 }
 
@@ -6973,7 +7441,6 @@ fn download_r_universe_packages(
             pkg.package, pkg.version, problem, url, commit
         );
         OUTPUT.warn(&msg);
-        info!("{}", msg);
         create_parent_dir_if_needed(&checkout)?;
         crate::pkgsource::git::fetch_git_checkout(
             &url,
@@ -7068,17 +7535,6 @@ fn download_http_lockfile_packages(
         return Ok(());
     }
 
-    // Create progress bars
-    let multi_progress = MultiProgress::new();
-    let overall_pb = multi_progress.add(ProgressBar::new(total as u64));
-    overall_pb.set_style(
-        ProgressStyle::default_bar()
-            .template("{msg} [{bar:40.green/blue}] {pos}/{len} packages")
-            .unwrap()
-            .progress_chars("=>-"),
-    );
-    overall_pb.set_message("Downloading");
-
     // Track results using Cell for interior mutability
     let success_count = Cell::new(0);
     let cached_count = Cell::new(0);
@@ -7086,8 +7542,8 @@ fn download_http_lockfile_packages(
 
     // Download all packages concurrently with progress updates
     OUTPUT.status(&format!("Downloading {} packages", total));
-    info!("Downloading {} packages", total);
-    download_multiple_first_available_with_progress(
+    let overall_pb = OUTPUT.progress(total as u64, "Downloading");
+    let result = download_multiple_first_available_with_progress(
         downloads,
         Some(PACKAGE_FILE_TTL),
         None,
@@ -7095,19 +7551,20 @@ fn download_http_lockfile_packages(
             Ok((downloaded, _etag)) => {
                 if *downloaded {
                     success_count.set(success_count.get() + 1);
-                    overall_pb.println(format!("✓ Downloaded: {}", packages[idx].package));
+                    overall_pb.println(&format!("Downloaded: {}", packages[idx].package));
                 } else {
                     cached_count.set(cached_count.get() + 1);
-                    overall_pb.println(format!("✓ Cached: {}", packages[idx].package));
+                    overall_pb.println(&format!("Cached: {}", packages[idx].package));
                 }
                 overall_pb.inc(1);
             }
             Err(e) => {
                 errors.borrow_mut().push((idx, e.to_string()));
-                overall_pb.finish_and_clear();
             }
         },
-    )?;
+    );
+    overall_pb.finish();
+    result?;
 
     // Report every failure, in package order, before failing
     let mut errors = errors.into_inner();
@@ -7116,9 +7573,6 @@ fn download_http_lockfile_packages(
         .iter()
         .map(|(idx, err)| format!("Failed to download {}: {}", packages[*idx].package, err))
         .collect();
-    for msg in &messages {
-        error!("{}", msg);
-    }
     match messages.len() {
         0 => {}
         1 => bail!("{}", messages[0]),
@@ -7130,8 +7584,8 @@ fn download_http_lockfile_packages(
         }
     }
 
-    overall_pb.finish_with_message(format!(
-        "Complete: {} downloaded, {} cached",
+    OUTPUT.success(&format!(
+        "{} packages downloaded, {} already cached",
         success_count.get(),
         cached_count.get()
     ));
@@ -8076,7 +8530,7 @@ mod tests {
             vec![
                 None,
                 Some("x86_64-w64-mingw32".to_string()),
-                Some("x86_64-unknown-linux-gnu".to_string()),
+                Some("x86_64-unknown-linux-gnu-manylinux_2_28".to_string()),
                 Some("aarch64-apple-darwin".to_string()),
                 Some("source".to_string()),
                 Some("ubuntu-24.04".to_string()),
@@ -8200,7 +8654,7 @@ mod tests {
         assert_eq!(windows.arch, "x86_64");
         assert_eq!(windows.os, "mingw32");
 
-        let manylinux = parse_platform_string("x86_64-unknown-linux-gnu").unwrap();
+        let manylinux = parse_platform_string("x86_64-unknown-linux-gnu-manylinux_2_28").unwrap();
         assert_eq!(manylinux.arch, "x86_64");
         assert!(manylinux.os.starts_with("linux"));
         assert_eq!(manylinux.distro, None);
@@ -8219,7 +8673,10 @@ mod tests {
         assert_eq!(target_os_family("linux-ubuntu-24.04-x86_64"), Some("linux"));
         assert_eq!(target_os_family("aarch64-apple-darwin"), Some("macos"));
         assert_eq!(target_os_family("x86_64-w64-mingw32"), Some("windows"));
-        assert_eq!(target_os_family("x86_64-unknown-linux-gnu"), Some("linux"));
+        assert_eq!(
+            target_os_family("x86_64-unknown-linux-gnu-manylinux_2_28"),
+            Some("linux")
+        );
         assert_eq!(
             target_os_family("aarch64-unknown-linux-gnu-ubuntu-24.04"),
             Some("linux")
@@ -8717,6 +9174,7 @@ mod tests {
 
     #[test]
     fn lock_fits_an_unchanged_manifest() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         write_dplyr_project(dir.path(), &[("R", "*"), ("dplyr", "*")]);
         assert!(lock_fits_manifest(dir.path()).unwrap());
@@ -8724,6 +9182,7 @@ mod tests {
 
     #[test]
     fn lock_fits_settings_the_manifest_does_not_have() {
+        crate::proj_repos::use_public_ppm();
         // E.g. from the user config of whoever made the lock.
         let dir = tempfile::tempdir().unwrap();
         write_dplyr_project(dir.path(), &[("dplyr", "*")]);
@@ -8751,6 +9210,7 @@ mod tests {
 
     #[test]
     fn lock_does_not_fit_a_changed_manifest() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         write_dplyr_project(dir.path(), &[("dplyr", "*"), ("cli", "*")]);
         assert!(!lock_fits_manifest(dir.path()).unwrap());
@@ -8775,6 +9235,7 @@ mod tests {
 
     #[test]
     fn proj_lock_check_fails_for_a_missing_or_stale_lock() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         write_dplyr_project(dir.path(), &[("dplyr", "*")]);
         assert!(proj_lock_check(dir.path(), RPROJ_LOCK_FILE, "rig proj lock").is_ok());
@@ -8948,12 +9409,12 @@ mod tests {
         // The generic glibc target is used instead.
         let targets = vec![
             target("4.6.1", "x86_64-unknown-linux-gnu-ubuntu-22.04"),
-            target("4.6.1", "x86_64-unknown-linux-gnu"),
+            target("4.6.1", "x86_64-unknown-linux-gnu-manylinux_2_28"),
             target("4.6.1", "source"),
         ];
         for host in [&fedora, &noble] {
             let picked = select_sync_target(&targets, None, None, host).unwrap();
-            assert_eq!(picked.platform, "x86_64-unknown-linux-gnu");
+            assert_eq!(picked.platform, "x86_64-unknown-linux-gnu-manylinux_2_28");
         }
     }
 
@@ -8961,7 +9422,7 @@ mod tests {
     fn select_sync_target_prefers_this_distro_over_generic_linux() {
         let jammy = linux_host(false, Some(("ubuntu", "22.04")));
         let specific = target("4.6.1", "x86_64-unknown-linux-gnu-ubuntu-22.04");
-        let generic = target("4.6.1", "x86_64-unknown-linux-gnu");
+        let generic = target("4.6.1", "x86_64-unknown-linux-gnu-manylinux_2_28");
         for targets in [
             vec![specific.clone(), generic.clone()],
             vec![generic.clone(), specific.clone()],
@@ -8971,16 +9432,19 @@ mod tests {
         }
 
         // A higher R version still wins.
-        let targets = vec![specific, target("4.6.2", "x86_64-unknown-linux-gnu")];
+        let targets = vec![
+            specific,
+            target("4.6.2", "x86_64-unknown-linux-gnu-manylinux_2_28"),
+        ];
         let picked = select_sync_target(&targets, None, None, &jammy).unwrap();
-        assert_eq!(picked.platform, "x86_64-unknown-linux-gnu");
+        assert_eq!(picked.platform, "x86_64-unknown-linux-gnu-manylinux_2_28");
     }
 
     #[test]
     fn select_sync_target_keeps_glibc_and_musl_apart() {
         let alpine = linux_host(true, None);
         let targets = vec![
-            target("4.6.1", "x86_64-unknown-linux-gnu"),
+            target("4.6.1", "x86_64-unknown-linux-gnu-manylinux_2_28"),
             target("4.6.1", "x86_64-unknown-linux-gnu-ubuntu-22.04"),
         ];
         assert!(select_sync_target(&targets, None, None, &alpine).is_err());
@@ -9218,6 +9682,7 @@ mod tests {
 
     #[test]
     fn a_workspace_has_one_solve_root_per_member() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         two_member_workspace(dir.path());
         let solve = proj_read_solve_roots(dir.path()).unwrap();
@@ -9236,6 +9701,7 @@ mod tests {
 
     #[test]
     fn a_plain_project_has_one_synthetic_solve_root() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         write_manifest(dir.path(), &Rproj::minimal("mypkg"));
         let solve = proj_read_solve_roots(dir.path()).unwrap();
@@ -9510,6 +9976,7 @@ mod tests {
 
     #[test]
     fn a_plain_package_project_gets_a_self_alias() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         let mut manifest = Rproj::minimal("rlang");
         manifest.project.type_ = Some("package".to_string());
@@ -9525,6 +9992,7 @@ mod tests {
 
     #[test]
     fn a_workspace_has_no_self_alias() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         two_member_workspace(dir.path());
         let solve = proj_read_solve_roots(dir.path()).unwrap();
@@ -9555,6 +10023,7 @@ mod tests {
 
     #[test]
     fn the_merged_r_requirement_intersects_the_members() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         two_member_workspace(dir.path());
         let mut b = Rproj::minimal("b");
@@ -9577,6 +10046,7 @@ mod tests {
 
     #[test]
     fn compute_package_groups_unions_every_members_direct_deps() {
+        crate::proj_repos::use_public_ppm();
         let dir = tempfile::tempdir().unwrap();
         two_member_workspace(dir.path());
 
@@ -9627,9 +10097,8 @@ mod tests {
         std::fs::write(&file, "Package: mypkg\n").unwrap();
         let before = compute_dir_stat_digest(dir.path(), false).unwrap();
 
-        let newer =
-            filetime::FileTime::from_unix_time(filetime::FileTime::now().unix_seconds() + 3600, 0);
-        filetime::set_file_mtime(&file, newer).unwrap();
+        let newer = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+        crate::utils::set_file_mtime(&file, newer).unwrap();
 
         let after = compute_dir_stat_digest(dir.path(), false).unwrap();
         assert_ne!(before, after);

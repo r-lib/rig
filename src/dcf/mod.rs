@@ -426,10 +426,16 @@ pub struct Package {
     pub graphics_api_version: Option<String>,
     pub internals_id: Option<String>,
     pub filesize: Option<u64>,
-    // sha256 of the original (upstream CRAN) package file. P3M calls this
-    // `SHA256Original` in ALLPACKAGES, and its own rewritten tarball's hash
-    // `SHA256`, which we do not keep.
+    // the identity of the source tarball. For an extended metadata feed this
+    // is the `Id` field of ALLPACKAGES, for P3M the sha256 of the original
+    // (upstream CRAN) package file. The feed's `SHA256` field is the hash of
+    // P3M's own rewritten tarball, which we do not keep. For a plain CRAN-like
+    // repository it is the `SHA256` (or `MD5sum`) of the package file.
     pub sha256sum: Option<String>,
+    // the date the version first appeared in an extended metadata feed, as
+    // `YYYY-MM-DD`, the ALLPACKAGES `Snapshot` field. Unset for every other
+    // repo.
+    pub snapshot: Option<String>,
     // the date CRAN archived the package, as `YYYY-MM-DD`. Only the
     // ARCHIVEDPACKAGES feed has this field, every other repo leaves it unset.
     pub archived: Option<String>,
@@ -448,6 +454,16 @@ pub struct Package {
     // vulnerabilities, from a repository's extended metadata. `None` if
     // there is nothing to say.
     pub policy: Option<crate::repos::policy::VersionPolicy>,
+    // the `PPMSource` field of a Posit Package Manager feed: the source of
+    // this version, as `<source-type>::<source-name>`, e.g. `cran::cran` or
+    // `git::github`. `None` if the repository does not say.
+    pub ppm_source: Option<String>,
+}
+
+/// Whether a version with the `PPMSource` field `ppm_source` comes from
+/// CRAN: if its source is a CRAN source, or the repository does not say.
+pub fn is_cran_source(ppm_source: Option<&str>) -> bool {
+    ppm_source.is_none_or(|s| s.starts_with("cran::"))
 }
 
 /// The two operating system families of the `OS_type` field of a package:
@@ -544,11 +560,13 @@ impl Package {
             internals_id: None,
             filesize: None,
             sha256sum: None,
+            snapshot: None,
             archived: None,
             repository: None,
             system_requirements: None,
             os_type: None,
             policy: None,
+            ppm_source: None,
         }
     }
 
@@ -578,13 +596,18 @@ impl Package {
         let graphics_api_version = pkg.get("GraphicsAPIVersion").map(|g| g.to_string());
         let internals_id = pkg.get("InternalsID").map(|i| i.to_string());
         let filesize = pkg.get("Filesize").and_then(|s| s.parse::<u64>().ok());
-        let sha256sum = pkg.get("SHA256Original").map(|s| s.to_string());
+        let sha256sum = pkg.get("Id").map(|s| s.to_string());
+        let snapshot = pkg.get("Snapshot").map(|s| s.trim().to_string());
         let archived = pkg.get("Archived").map(|a| a.to_string());
         let system_requirements = pkg
             .get("SystemRequirements")
             .and_then(normalize_system_requirements);
         let os_type = pkg.get("OS_type").and_then(normalize_os_type);
         let policy = crate::repos::policy::VersionPolicy::from_fields(|name| pkg.get(name));
+        let ppm_source = pkg
+            .get("PPMSource")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
 
         Ok(Package {
             name,
@@ -601,11 +624,13 @@ impl Package {
             internals_id,
             filesize,
             sha256sum,
+            snapshot,
             archived,
             repository: None,
             system_requirements,
             os_type,
             policy,
+            ppm_source,
         })
     }
 }
@@ -614,6 +639,29 @@ impl Package {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cran_source() {
+        assert!(is_cran_source(None));
+        assert!(is_cran_source(Some("cran::cran")));
+        assert!(is_cran_source(Some("cran::my-cran")));
+        assert!(!is_cran_source(Some("git::github")));
+        assert!(!is_cran_source(Some("curated-cran::curated-cran")));
+        assert!(!is_cran_source(Some("local::internal")));
+    }
+
+    #[test]
+    fn parse_ppm_source() {
+        let dcf = "Package: cli\nVersion: 3.6.6\nPPMSource: git::github\n";
+        let para = parse_dcf(dcf).unwrap().into_iter().next().unwrap();
+        let pkg = Package::from_dcf_paragraph(&para).unwrap();
+        assert_eq!(pkg.ppm_source.as_deref(), Some("git::github"));
+
+        let dcf = "Package: cli\nVersion: 3.6.6\n";
+        let para = parse_dcf(dcf).unwrap().into_iter().next().unwrap();
+        let pkg = Package::from_dcf_paragraph(&para).unwrap();
+        assert_eq!(pkg.ppm_source, None);
+    }
 
     /// A `DESCRIPTION` with CRLF line endings, as git checks it out on Windows
     /// by default, parses like the same file with LF line endings.

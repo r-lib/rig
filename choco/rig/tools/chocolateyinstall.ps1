@@ -6,8 +6,8 @@ $packageArgs = @{
   PackageName    = $env:ChocolateyPackageName
   FileType       = 'exe'
   SilentArgs     = '/VERYSILENT /SUPPRESSMSGBOXES'
-  Url64bit       = 'https://github.com/r-lib/rig/releases/download/v0.11.1/rig-windows-0.11.1.exe'
-  Checksum64     = '695a6c34357635ce2436efcc3ea5ff7264825294578c62ac3683efd6c106ab68'
+  Url64bit       = 'https://github.com/r-lib/rig/releases/download/v0.12.0/rig-windows-0.12.0.exe'
+  Checksum64     = 'bbeeb8d69b23a7861ef8f2905bde840f31da134497715f35af44053c63438428'
   ChecksumType64 = 'sha256'
 }
 

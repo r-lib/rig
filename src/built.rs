@@ -172,8 +172,8 @@ pub fn read_archive_description(archive: &Path) -> Option<String> {
     if header.starts_with(&[0x50, 0x4B]) {
         let mut ar = zip::ZipArchive::new(file).ok()?;
         let name = (0..ar.len()).find_map(|i| {
-            let name = ar.name_for_index(i)?;
-            is_top_level_description(name).then(|| name.to_string())
+            let name = ar.name_for_index(i)?.ok()?;
+            is_top_level_description(&name).then(|| name.into_owned())
         })?;
         let mut text = String::new();
         ar.by_name(&name).ok()?.read_to_string(&mut text).ok()?;

@@ -3,9 +3,6 @@ use regex::Regex;
 use std::error::Error;
 
 use clap::ArgMatches;
-use log::error;
-#[cfg(target_os = "windows")]
-use log::warn;
 #[cfg(target_os = "windows")]
 use serde_json::{Map, Value};
 #[cfg(target_os = "windows")]
@@ -93,8 +90,6 @@ pub fn validate_version_arg(str: &str) -> Result<(), Box<dyn Error>> {
         "Unknown value \"{}\". Accepted values: version numbers, \"devel\", \"next\", \"release\", \"oldrel/n\" (or \"oldrel-n\"), a URL, or a path to an renv.lock file.",
         str
     );
-    OUTPUT.error(&msg);
-    error!("{}", msg);
     bail!(msg)
 }
 
@@ -135,34 +130,33 @@ pub(crate) fn parse_plain_version(str: &str) -> Option<semver::Version> {
     Some(semver::Version::new(major, minor, patch))
 }
 
-#[tokio::main]
-pub async fn resolve_versions(
+pub fn resolve_versions(
     vers: Vec<String>,
     platform: &str,
     arch: &str,
 ) -> Result<Vec<Rversion>, Box<dyn Error>> {
-    let client = http_client();
-    let client = &client;
-    let out: Vec<Result<Rversion, Box<dyn Error>>> = future::join_all(
-        vers.into_iter()
-            .map(move |ver| async move { resolve_version(client, &ver, platform, arch).await }),
-    )
-    .await;
+    crate::utils::block_on(async move {
+        let client = http_client();
+        let client = &client;
+        let out: Vec<Result<Rversion, Box<dyn Error>>> =
+            future::join_all(vers.into_iter().map(move |ver| async move {
+                resolve_version(client, &ver, platform, arch).await
+            }))
+            .await;
 
-    // We quit with the first error we found
-    let mut out2: Vec<Rversion> = vec![];
-    for o in out {
-        match o {
-            Ok(x) => out2.push(x),
-            Err(x) => {
-                OUTPUT.error(&format!("Failed to resolve R version: {}", x));
-                error!("Failed to resolve R version: {}", x);
-                bail!("Failed to resolve R version: {}", x.to_string())
-            }
-        };
-    }
+        // We quit with the first error we found
+        let mut out2: Vec<Rversion> = vec![];
+        for o in out {
+            match o {
+                Ok(x) => out2.push(x),
+                Err(x) => {
+                    bail!("Failed to resolve R version: {}", x.to_string())
+                }
+            };
+        }
 
-    Ok(out2)
+        Ok(out2)
+    })
 }
 
 async fn resolve_version(
@@ -225,10 +219,6 @@ pub fn get_available_rtools_versions(arch: &str) -> serde_json::Value {
                         "Failed to download Rtools version data: {}, will use hardcoded data.",
                         err
                     ));
-                    warn!(
-                        "Failed to download Rtools version data: {}, will use hardcoded data.",
-                        err
-                    );
                     if arch == "aarch64" {
                         HC_RTOOLS_AARCH64.clone()
                     } else {
@@ -254,8 +244,6 @@ pub fn get_rtools_version(version: &str, arch: &str) -> Result<RtoolsVersion, Bo
     let value = match value.as_array() {
         Some(x) => x,
         None => {
-            OUTPUT.error(msg);
-            error!("{}", msg);
             bail!(msg)
         }
     };
@@ -272,7 +260,5 @@ pub fn get_rtools_version(version: &str, arch: &str) -> Result<RtoolsVersion, Bo
         "Cannot find Rtools version {} for architecture {}",
         version, arch
     );
-    OUTPUT.error(&msg);
-    error!("{}", msg);
     bail!(msg)
 }

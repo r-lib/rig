@@ -244,9 +244,11 @@ Package {
     internals_id: None,
     filesize: None,
     sha256sum: None,
+    snapshot: None,
     archived: None,
     repository: None,
     system_requirements: None,
     os_type: None,
     policy: None,
+    ppm_source: None,
 }

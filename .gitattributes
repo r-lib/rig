@@ -9,3 +9,7 @@ src/data/repositories.R text eol=lf
 # change and fail the CI drift check. The built packages are binary.
 src/data/rvenv-pkg/** text eol=lf
 src/data/rvenv-shim/*.tar.gz binary
+
+# The ALLPACKAGES test fixture is embedded with include_str! and records are
+# split on "\n\n", so a CRLF checkout on Windows breaks the parser tests.
+tests/fixtures/allpackages/** text eol=lf

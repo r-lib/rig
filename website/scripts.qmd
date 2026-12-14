@@ -9,14 +9,6 @@ its own environment, so you can share a single `.R` file and it runs the
 same way on every machine, without a project or any setup. A lock file next
 to the script can pin the exact R and package versions, too.
 
-::: {.callout-note}
-## Experimental
-
-Scripts with inline dependencies use the same machinery as
-[`rig proj`](proj-guide.qmd), which is experimental. The format of the
-comment block may still change.
-:::
-
 ## Running a script
 
 ```sh

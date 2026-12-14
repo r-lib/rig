@@ -7,13 +7,12 @@ use std::process::Stdio;
 use std::sync::Arc;
 
 use futures::stream::{FuturesUnordered, StreamExt};
-use indicatif::{ProgressBar, ProgressStyle};
-use log::{debug, error, info};
+use log::debug;
 use tokio::fs::create_dir_all;
 use tokio::process::Command;
 use tokio::sync::Mutex;
 
-use crate::output::OUTPUT;
+use crate::output::{find_error, ReportedError, OUTPUT};
 
 /// The `DESCRIPTION` field recording which artifact an installed package came
 /// from: the sha256 of the upstream CRAN source tarball of its version.
@@ -111,6 +110,18 @@ pub async fn install_package<F>(
 where
     F: Fn(&str) + Send + Sync + 'static,
 {
+    // Guard against malicious package names (e.g. "../victim") from the
+    // package's `DESCRIPTION` file.
+    if !crate::utils::is_r_package_name(&pkg.name) {
+        let msg = format!(
+            "Failed to install {}: {:?} is not a valid R package name",
+            pkg.file_path.display(),
+            pkg.name
+        );
+        OUTPUT.error(&msg);
+        return Err(Box::new(ReportedError(msg)));
+    }
+
     let archive = if pkg.binary {
         Some(pkg.file_path.clone())
     } else {
@@ -139,7 +150,7 @@ where
                     Some(ref print) => print(&msg),
                     None => OUTPUT.success(&msg),
                 }
-                info!(
+                debug!(
                     "Installed built package {} {} from {} into {}",
                     pkg.name,
                     pkg.version,
@@ -162,28 +173,19 @@ where
     // `R CMD INSTALL` failures are shown with the path of their log, but an
     // error before or after it (e.g. a library we cannot write to) would only
     // be logged, so show that here.
+    // Show it right away, because the other packages are still installing,
+    // and return it as already shown.
     r_cmd_install(pkg, library_path, r_binary, print_fn)
         .await
-        .inspect_err(|err| {
-            if !err.is::<Reported>() {
-                let msg = format!("Failed to install {}: {}", pkg.name, err);
-                OUTPUT.error(&msg);
-                error!("{}", msg);
+        .map_err(|err| {
+            if find_error::<ReportedError>(err.as_ref()).is_some() {
+                return err;
             }
+            let msg = format!("Failed to install {}: {}", pkg.name, err);
+            OUTPUT.error(&msg);
+            Box::new(ReportedError(msg)) as Box<dyn Error>
         })
 }
-
-/// An install error that was already shown to the user.
-#[derive(Debug)]
-struct Reported(String);
-
-impl std::fmt::Display for Reported {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl Error for Reported {}
 
 /// Install a built package into the library, without starting R.
 ///
@@ -472,7 +474,7 @@ fn remove_stale_temp_libraries(library_path: &Path) {
         }
         let path = entry.path();
         match std::fs::remove_dir_all(&path) {
-            Ok(()) => info!("Removed stale temporary library {}", path.display()),
+            Ok(()) => debug!("Removed stale temporary library {}", path.display()),
             Err(err) => debug!("Cannot remove {}: {}", path.display(), err),
         }
     }
@@ -1083,7 +1085,7 @@ where
 {
     let package_name: &str = &pkg.name;
     let package_path: &Path = &pkg.file_path;
-    info!(
+    debug!(
         "Installing package {} from {} to {}",
         package_name,
         package_path.display(),
@@ -1171,8 +1173,7 @@ where
                 err
             );
             OUTPUT.error(&msg);
-            error!("{}", msg);
-            Reported(msg)
+            ReportedError(msg)
         })?;
         staged
     } else {
@@ -1224,7 +1225,7 @@ where
             OUTPUT.success(&msg);
         }
 
-        info!(
+        debug!(
             "Successfully installed package {} to {} (log: {})",
             package_name,
             library_path.display(),
@@ -1252,17 +1253,60 @@ where
             hint
         ));
 
-        error!(
+        // Show the build log. In an interactive terminal only its tail,
+        // the file is still there to look at. Elsewhere, e.g. on CI and in
+        // Docker builds, the log file is gone after the run, so show all of
+        // it. `-v` always shows all of it. #535
+        let log = std::fs::read(&log_file_path)
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .unwrap_or_else(|err| format!("cannot read {}: {}", log_file_path.display(), err));
+        let max_lines = if OUTPUT.term().animate && !OUTPUT.is_verbose() {
+            Some(BUILD_LOG_TAIL_LINES)
+        } else {
+            None
+        };
+        OUTPUT.println(&format_build_log(
+            &log_file_path.display().to_string(),
+            &log,
+            max_lines,
+        ));
+
+        debug!(
             "Installation failed for {} from {}: exit code {}",
             package_name,
             package_path.display(),
             status.code().unwrap_or(-1)
         );
 
-        Err(Box::new(Reported(format!(
+        Err(Box::new(ReportedError(format!(
             "Installation failed for {}",
             package_name
         ))))
+    }
+}
+
+/// How many lines of a failed build log to show in an interactive terminal.
+const BUILD_LOG_TAIL_LINES: usize = 10;
+
+/// Format the build log of a failed install for the user. With `max_lines`,
+/// show only the last that many lines, and point to the log file for the
+/// rest. Without it, show the whole log.
+fn format_build_log(path: &str, log: &str, max_lines: Option<usize>) -> String {
+    let lines: Vec<&str> = log.trim_end().lines().collect();
+    match max_lines {
+        Some(max) if lines.len() > max => format!(
+            "--- last {} lines of {} ---\n{}\n--- see {} for the full log ---",
+            max,
+            path,
+            lines[lines.len() - max..].join("\n"),
+            path
+        ),
+        _ => format!(
+            "--- {} ---\n{}\n--- end of {} ---",
+            path,
+            lines.join("\n"),
+            path
+        ),
     }
 }
 
@@ -1409,7 +1453,7 @@ where
 
     OUTPUT.status(&format!("Installing {} packages.", package_count));
 
-    info!(
+    debug!(
         "Installing {} packages in dependency order with max_concurrent={}",
         package_count, max_concurrent
     );
@@ -1576,11 +1620,6 @@ where
                         },
                         pkg_name
                     ));
-                    info!(
-                        "Skipping {} because {} failed",
-                        blocked.join(", "),
-                        pkg_name
-                    );
                     for name in blocked {
                         skipped_map.insert(name, pkg_name.clone());
                     }
@@ -1634,8 +1673,6 @@ where
             remaining.join(", ")
         );
 
-        error!("{}: {:?}", err_msg, remaining);
-
         return Err(err_msg.into());
     }
 
@@ -1646,7 +1683,7 @@ where
         skipped_names.sort();
         let err_msg = failure_summary(&failed_names, &skipped_names, final_installed);
 
-        error!(
+        debug!(
             "Installation completed: {} succeeded, {} failed, {} skipped",
             final_installed, final_failed, final_skipped
         );
@@ -1658,8 +1695,6 @@ where
         "Installed all {} packages successfully",
         final_installed
     ));
-
-    info!("Successfully installed all {} packages", final_installed);
 
     Ok(())
 }
@@ -1678,15 +1713,7 @@ pub fn install_packages(
 ) -> Result<usize, Box<dyn Error>> {
     let total = packages.len();
 
-    let install_pb = ProgressBar::new(total as u64);
-    install_pb.set_style(
-        ProgressStyle::default_bar()
-            .template("{msg} [{bar:40.green/blue}] {pos}/{len} packages")
-            .unwrap()
-            .progress_chars("=>-"),
-    );
-    install_pb.set_message("Installing");
-    OUTPUT.set_progress_bar(Some(install_pb.clone()));
+    let install_pb = OUTPUT.progress(total as u64, "Installing");
 
     let installed_count = Cell::new(0);
 
@@ -1698,8 +1725,7 @@ pub fn install_packages(
         }
     });
 
-    let rt = tokio::runtime::Runtime::new()?;
-    let result = rt.block_on(install_package_tree_with_progress(
+    let result = crate::utils::block_on(install_package_tree_with_progress(
         packages,
         library_path,
         r_binary,
@@ -1713,8 +1739,7 @@ pub fn install_packages(
         }),
     ));
 
-    install_pb.finish_and_clear();
-    OUTPUT.set_progress_bar(None);
+    install_pb.finish();
     result?;
 
     Ok(installed_count.get())
@@ -1724,6 +1749,30 @@ pub fn install_packages(
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn test_format_build_log() {
+        let log: String = (1..=15).map(|i| format!("line {}\n", i)).collect();
+
+        let full = format_build_log("x.log", &log, None);
+        assert!(full.starts_with("--- x.log ---\nline 1\n"));
+        assert!(full.ends_with("line 15\n--- end of x.log ---"));
+
+        let tail = format_build_log("x.log", &log, Some(10));
+        assert_eq!(
+            tail,
+            "--- last 10 lines of x.log ---\n\
+             line 6\nline 7\nline 8\nline 9\nline 10\n\
+             line 11\nline 12\nline 13\nline 14\nline 15\n\
+             --- see x.log for the full log ---"
+        );
+
+        // A short log is shown in full, even with a limit.
+        assert_eq!(
+            format_build_log("x.log", "a\nb\n", Some(10)),
+            "--- x.log ---\na\nb\n--- end of x.log ---"
+        );
+    }
 
     /// A `PackageInfo` for a built package at `path`, with the given provenance.
     fn info(
@@ -2641,6 +2690,44 @@ echo "$o" > "$lib/foo/had-object""#,
             checkout.canonicalize().unwrap()
         );
         assert!(!Path::new(built_from.trim()).exists());
+    }
+
+    /// The name is checked before anything touches the file system or runs
+    /// R, so this needs no fake R and runs on every platform.
+    #[tokio::test]
+    async fn a_package_name_that_is_not_a_name_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = tmp.path().join("lib");
+        std::fs::create_dir_all(&lib).unwrap();
+        let archive = tmp.path().join("foo_1.0.0.tgz");
+        std::fs::write(&archive, "").unwrap();
+        for name in [
+            "../victim",
+            "..\\victim",
+            "/abs",
+            "C:\\abs",
+            "C:abs",
+            "a/b",
+            "a\\b",
+            ".hidden",
+            "",
+            "1abc",
+        ] {
+            for binary in [true, false] {
+                let mut pkg = info(name, &archive, None, &[]);
+                pkg.binary = binary;
+                let err = install_package::<fn(&str)>(&pkg, &lib, "no-such-R", None)
+                    .await
+                    .unwrap_err();
+                assert!(
+                    err.to_string().contains("not a valid R package name"),
+                    "{}",
+                    err
+                );
+            }
+        }
+        assert!(!tmp.path().join("victim").exists());
+        assert_eq!(std::fs::read_dir(&lib).unwrap().count(), 0);
     }
 
     /// A git source whose `DESCRIPTION` git does not track is an error, not

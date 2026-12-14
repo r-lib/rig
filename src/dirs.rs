@@ -1,7 +1,7 @@
 // The directories rig uses: `rig system dirs` prints all of them, and with one
-// of the `--r`, `--rtools`, `--binary`, `--data`, `--fonts`, `--cache`,
-// `--download`, `--log` and `--library-root` flags it prints a single one, as
-// a bare path, for use in scripts.
+// of the `--r`, `--rtools`, `--binary`, `--app-data`, `--data`, `--fonts`,
+// `--cache`, `--download`, `--log` and `--library-root` flags it prints a
+// single one, as a bare path, for use in scripts.
 //
 // All of these report the *effective* values, i.e. what rig will actually use,
 // after applying the mode, the RIG_* environment variables and the config file.
@@ -23,12 +23,10 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use clap::ArgMatches;
-use log::error;
 use tabular::{row, Table};
 
-use crate::cache::{get_data_dir, get_download_dir, get_logs_dir, real_cache_dir};
-use crate::output::OUTPUT;
-use crate::utils::{get_binary_dir, get_mode, get_proj_library_root};
+use crate::cache::{get_app_data_dir, get_download_dir, get_logs_dir, real_cache_dir};
+use crate::utils::{get_binary_dir, get_mode, get_proj_library_root, get_rig_data_dir};
 
 #[cfg(target_os = "linux")]
 use crate::linux::{get_fontconfig_dir, get_r_root};
@@ -51,6 +49,11 @@ pub struct RigDirs {
     pub rtools_root: String,
     pub binary_dir: String,
     pub config_file: String,
+    // The platform's application data directory, holds the config file and
+    // the install receipt.
+    pub app_data_dir: String,
+    // The rig data directory (`RIG_DATA_DIR` / `data-dir`), that holds the R
+    // installations in user mode, see `get_rig_data_dir()`.
     pub data_dir: String,
     // Where rig keeps the fonts.conf and the fallback fonts for the portable R
     // builds. Linux only: the macOS and Windows R builds ship their own.
@@ -70,6 +73,23 @@ pub struct RigDirs {
 
 // What `library_root` reports when no centralized root is configured.
 const NO_LIBRARY_ROOT: &str = "(in-project, .rvenv/lib)";
+
+// What `data_dir` reports in admin mode on macOS and Windows, when no data
+// directory is configured: then R goes to the system-wide location, and rig
+// has no data directory at all.
+#[cfg(not(target_os = "linux"))]
+const NO_DATA_DIR: &str = "(none in admin mode)";
+
+// The effective rig data directory. On Linux in admin mode the files shared
+// by the portable R builds live in `/opt/rig`, so that is the data directory.
+fn data_dir() -> Result<String, Box<dyn Error>> {
+    let dir = get_rig_data_dir()?;
+    #[cfg(target_os = "linux")]
+    let dir = dir.unwrap_or_else(|| crate::linux::ADMIN_RIG_DIR.to_string());
+    #[cfg(not(target_os = "linux"))]
+    let dir = dir.unwrap_or_else(|| NO_DATA_DIR.to_string());
+    Ok(dir)
+}
 
 // The native architecture of the machine, spelled the way this platform's
 // `rig add --arch` spells it, so it can be fed straight back to rig. (This is
@@ -147,7 +167,8 @@ pub fn rig_dirs(arch: &str) -> Result<RigDirs, Box<dyn Error>> {
         rtools_root: get_rtools_root()?,
         binary_dir: get_binary_dir()?,
         config_file: path_string(crate::config::config_file_path()?),
-        data_dir: path_string(get_data_dir()?),
+        app_data_dir: path_string(get_app_data_dir()?),
+        data_dir: data_dir()?,
         #[cfg(target_os = "linux")]
         fonts_dir: path_string(get_fontconfig_dir()?),
         // The real one, not the throwaway directory `--no-cache` swaps in: this
@@ -169,6 +190,7 @@ fn dirs_rows(dirs: &RigDirs) -> Vec<(&'static str, &str)> {
     rows.push(("Rtools root", dirs.rtools_root.as_str()));
     rows.push(("Binary dir", dirs.binary_dir.as_str()));
     rows.push(("Config file", dirs.config_file.as_str()));
+    rows.push(("App data dir", dirs.app_data_dir.as_str()));
     rows.push(("Data dir", dirs.data_dir.as_str()));
     #[cfg(target_os = "linux")]
     rows.push(("Fonts dir", dirs.fonts_dir.as_str()));
@@ -181,10 +203,11 @@ fn dirs_rows(dirs: &RigDirs) -> Vec<(&'static str, &str)> {
 
 // The flags that select a single directory, in the order they are reported.
 // clap makes them mutually exclusive, via the `dir` argument group.
-const SELECTORS: [&str; 9] = [
+const SELECTORS: [&str; 10] = [
     "r",
     "rtools",
     "binary",
+    "app-data",
     "data",
     "fonts",
     "cache",
@@ -207,8 +230,6 @@ pub fn sc_system_dirs(args: &ArgMatches, mainargs: &ArgMatches) -> Result<(), Bo
     // machine-readable form of all of them at once.
     if let Some(sel) = selected_dir(args) {
         if json {
-            OUTPUT.error(&format!("--{} cannot be used with --json", sel));
-            error!("the argument '--{}' cannot be used with '--json'", sel);
             bail!("the argument '--{}' cannot be used with '--json'", sel);
         }
         match sel {
@@ -220,7 +241,8 @@ pub fn sc_system_dirs(args: &ArgMatches, mainargs: &ArgMatches) -> Result<(), Bo
                 println!("{}", get_rtools_root()?);
             }
             "binary" => println!("{}", get_binary_dir()?),
-            "data" => println!("{}", path_string(get_data_dir()?)),
+            "app-data" => println!("{}", path_string(get_app_data_dir()?)),
+            "data" => println!("{}", data_dir()?),
             "fonts" => {
                 // On macOS and Windows this prints nothing, like `--rtools` off
                 // Windows, so that scripts can call it unconditionally.
@@ -307,6 +329,7 @@ mod tests {
             rtools_root: "rtools-root".to_string(),
             binary_dir: "binary-dir".to_string(),
             config_file: "config-file".to_string(),
+            app_data_dir: "app-data-dir".to_string(),
             data_dir: "data-dir".to_string(),
             #[cfg(target_os = "linux")]
             fonts_dir: "fonts-dir".to_string(),
@@ -320,7 +343,7 @@ mod tests {
         if cfg!(target_os = "windows") {
             expected.push("rtools_root");
         }
-        expected.extend(["binary_dir", "config_file", "data_dir"]);
+        expected.extend(["binary_dir", "config_file", "app_data_dir", "data_dir"]);
         if cfg!(target_os = "linux") {
             expected.push("fonts_dir");
         }

@@ -11,12 +11,19 @@ use regex::Regex;
 use sha2::{Digest, Sha256};
 
 use log::debug;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use log::error;
 use std::error::Error;
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::rversion::*;
+
+/// Set the modification time of a file. (`std::fs::set_times()` would do
+/// this without opening the file, but it needs Rust 1.99.)
+pub fn set_file_mtime<P: AsRef<Path>>(path: P, time: std::time::SystemTime) -> std::io::Result<()> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)?
+        .set_modified(time)
+}
 
 pub fn os(x: &str) -> OsString {
     let mut ostr = OsString::new();
@@ -128,8 +135,12 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), Box<dyn Error>>
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    // The process id and a counter, so that threads of the same process
+    // that write the same file at the same time use different files.
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     let mut tmp = path.as_os_str().to_os_string();
-    tmp.push(format!(".{}.tmp", std::process::id()));
+    tmp.push(format!(".{}.{}.tmp", std::process::id(), n));
     let tmp = PathBuf::from(tmp);
     if let Err(err) = std::fs::write(&tmp, bytes) {
         let _ = std::fs::remove_file(&tmp);
@@ -289,6 +300,18 @@ pub fn calculate_file_hash(path: &Path) -> std::io::Result<String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
+/// Whether `name` is a valid R package name: an ASCII letter, then ASCII
+/// letters, digits and dots, at least two characters, and not ending in a dot.
+/// This is the same pattern pkgdepends uses (`pkg_rx()$pkg_name`).
+///
+/// Package names end up in file system paths and URLs, so this is also what
+/// stops names like `../evil` from escaping a directory.
+pub fn is_r_package_name(name: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^[a-zA-Z][a-zA-Z0-9.]*[a-zA-Z0-9]$").unwrap())
+        .is_match(name)
+}
+
 pub fn unquote(s: &str) -> String {
     let l = s.len();
     if l <= 2 {
@@ -315,7 +338,7 @@ pub fn read_version_link(path: &str) -> Result<Option<String>, Box<dyn Error>> {
     // file_name() might be None if tgt ends with ".."
     let fname = match tgt.file_name() {
         None => {
-            error!("Symlink for default version is invalid: {}", path);
+            debug!("Symlink for default version is invalid: {}", path);
             bail!("Symlink for default version is invalid")
         }
         Some(f) => f,
@@ -325,10 +348,6 @@ pub fn read_version_link(path: &str) -> Result<Option<String>, Box<dyn Error>> {
         Ok(x) => x,
         Err(x) => {
             let fpath = Path::new(&x);
-            error!(
-                "Default version is not a Unicode string: {}",
-                fpath.display()
-            );
             bail!(
                 "Default version is not a Unicode string: {}",
                 fpath.display()
@@ -522,6 +541,35 @@ pub fn get_binary_dir() -> Result<String, Box<dyn Error>> {
     Ok("C:\\Program Files\\R\\bin".to_string())
 }
 
+// The rig data directory: where rig keeps the R installations (`r`) and, on
+// Linux, the files shared by them (`lib`, `etc`, `fontconfig`). Set with
+// `RIG_DATA_DIR` or the `data-dir` config key, defaults to
+// `~/.local/share/rig` in user mode. `None` in admin mode, unless set: then
+// R goes to the platform's system-wide location and the shared files on
+// Linux into `/opt/rig`.
+//
+// This is not the platform's application data directory, that holds the
+// config file, see `crate::cache::get_app_data_dir()`.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn get_rig_data_dir() -> Result<Option<String>, Box<dyn Error>> {
+    if let Ok(val) = std::env::var("RIG_DATA_DIR") {
+        return Ok(Some(val.trim_end_matches('/').to_string()));
+    }
+
+    if let Some(val) = crate::config::get_global_config_value("data-dir")? {
+        return Ok(Some(val.trim_end_matches('/').to_string()));
+    }
+
+    if get_mode()? == Mode::User {
+        let home = std::env::var("HOME")?;
+        return Ok(Some(format!("{}/.local/share/rig", home)));
+    }
+
+    Ok(None)
+}
+
+// The R installation root. `RIG_R_INSTALL_DIR` and the `r-install-dir`
+// config key set it directly, otherwise it is `r` in the rig data directory.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn get_r_install_dir() -> Result<Option<String>, Box<dyn Error>> {
     if let Ok(val) = std::env::var("RIG_R_INSTALL_DIR") {
@@ -532,12 +580,7 @@ pub fn get_r_install_dir() -> Result<Option<String>, Box<dyn Error>> {
         return Ok(Some(val.trim_end_matches('/').to_string()));
     }
 
-    if get_mode()? == Mode::User {
-        let home = std::env::var("HOME")?;
-        return Ok(Some(format!("{}/.local/share/rig/r", home)));
-    }
-
-    Ok(None)
+    Ok(get_rig_data_dir()?.map(|dir| format!("{}/r", dir)))
 }
 
 // rig builds R paths and link targets with backslashes, so a root given
@@ -558,12 +601,28 @@ pub fn get_r_install_dir() -> Result<Option<String>, Box<dyn Error>> {
         return Ok(Some(normalize_windows_r_install_dir(&val)));
     }
 
-    if get_mode()? == Mode::User {
-        let appdata = std::env::var("APPDATA")?;
-        return Ok(Some(format!("{}\\rig\\data\\r", appdata)));
+    Ok(get_rig_data_dir()?.map(|dir| format!("{}\\r", dir)))
+}
+
+// See the Unix version above. Defaults to `%APPDATA%\rig\data` in user mode,
+// and holds the R (`r`) and Rtools (`rtools`) installations. Always `None`
+// in admin mode, where both have fixed system-wide locations.
+#[cfg(target_os = "windows")]
+pub fn get_rig_data_dir() -> Result<Option<String>, Box<dyn Error>> {
+    if get_mode()? != Mode::User {
+        return Ok(None);
     }
 
-    Ok(None)
+    if let Ok(val) = std::env::var("RIG_DATA_DIR") {
+        return Ok(Some(normalize_windows_r_install_dir(&val)));
+    }
+
+    if let Some(val) = crate::config::get_global_config_value("data-dir")? {
+        return Ok(Some(normalize_windows_r_install_dir(&val)));
+    }
+
+    let appdata = std::env::var("APPDATA")?;
+    Ok(Some(format!("{}\\rig\\data", appdata)))
 }
 
 /// The root directory for centralized `rig proj` package libraries, if
@@ -608,12 +667,7 @@ pub fn get_rtools_install_dir() -> Result<Option<String>, Box<dyn Error>> {
         return Ok(Some(val.trim_end_matches('\\').to_string()));
     }
 
-    if get_mode()? == Mode::User {
-        let appdata = std::env::var("APPDATA")?;
-        return Ok(Some(format!("{}\\rig\\data\\rtools", appdata)));
-    }
-
-    Ok(None)
+    Ok(get_rig_data_dir()?.map(|dir| format!("{}\\rtools", dir)))
 }
 
 pub fn get_concurrent_downloads() -> Result<usize, Box<dyn Error>> {
@@ -937,9 +991,32 @@ pub fn http_client_builder() -> reqwest::ClientBuilder {
     builder
 }
 
+/// Run a future to completion on rig's one process-wide tokio runtime.
+///
+/// Use this instead of `#[tokio::main]` or a fresh `Runtime` for any async
+/// work. A connection in the pool of [`http_client`] belongs to the runtime
+/// that opened it and dies when that runtime is dropped, but it stays in the
+/// pool. With a runtime per call, the next call takes that dead connection
+/// and fails with "error sending request" or "error decoding response body".
+/// One runtime that lives as long as the process avoids this.
+///
+/// Like `Runtime::block_on`, this panics if called from async code.
+pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .expect("failed to start the tokio runtime")
+        })
+        .block_on(future)
+}
+
 /// A shared `reqwest::Client` built via [`http_client_builder`]. The root
 /// store is only assembled once per process; clones of the returned `Client`
-/// share the same connection pool and configuration.
+/// share the same connection pool and configuration. Only use it inside
+/// [`block_on`], see there why.
 pub fn http_client() -> reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT
@@ -1389,5 +1466,38 @@ mod r_path_tests {
             normalize_windows_r_install_dir("D:/tools\\rig/r"),
             "D:\\tools\\rig\\r"
         );
+    }
+}
+
+#[cfg(test)]
+mod package_name_tests {
+    use super::*;
+
+    #[test]
+    fn r_package_names() {
+        for good in ["dplyr", "R6", "data.table", "A3", "ab", "a.b", "x1.2"] {
+            assert!(is_r_package_name(good), "rejected '{}'", good);
+        }
+        for bad in [
+            "",
+            "a",
+            "1abc",
+            ".hidden",
+            "foo.",
+            "a_b",
+            "a-b",
+            "a b",
+            "../evil",
+            "..\\evil",
+            "a/b",
+            "a\\b",
+            "/abs",
+            "C:\\abs",
+            "C:abs",
+            "dplyr\n",
+            "pkg\u{e9}",
+        ] {
+            assert!(!is_r_package_name(bad), "accepted '{}'", bad.escape_debug());
+        }
     }
 }

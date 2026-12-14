@@ -16,4 +16,7 @@ export RVENV
 # R_LIBS_SITE points at a path that cannot exist, because an empty one does
 # not reliably disable the site library on every R version.
 @RVENV_EXPORTS@
+# Not used here, and not exported: R's own bin/R sets R_HOME_DIR itself.
+# Positron reads this line to find the R installation of the project.
+R_HOME_DIR="@R_HOME@"
 exec "@R_BINARY@" "$@"

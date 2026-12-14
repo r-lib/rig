@@ -1,0 +1,48 @@
+# Format-Version: 1.0
+
+Package: AlgDesign
+Version: 1.0-1
+Depends: R (>= 2.4.0)
+License: GPL (>= 2)
+NeedsCompilation: yes
+SHA256: 1111111111111111111111111111111111111111111111111111111111111111
+Id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+Snapshot: 2017-10-10
+DownloadURL: 2017-10-10/src/contrib/Archive/AlgDesign/AlgDesign_1.0-1.tar.gz
+
+Package: Rcpp
+Version: 0.12.13
+Imports: methods,
+        utils
+License: GPL (>= 2)
+NeedsCompilation: yes
+SHA256: 2222222222222222222222222222222222222222222222222222222222222222
+Id: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+Snapshot: 2017-10-10
+DownloadURL: 2017-10-10/src/contrib/Archive/Rcpp/Rcpp_0.12.13.tar.gz
+
+# 2017-10-10 12:00:00
+
+Package: boot
+Version: 1.3-20
+Depends: R (>= 3.0.0), graphics, stats
+License: Unlimited
+NeedsCompilation: no
+SHA256: 3333333333333333333333333333333333333333333333333333333333333333
+Id: cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+Snapshot: 2017-12-06
+DownloadURL: 2017-12-06/src/contrib/3.5.0/Recommended/boot_1.3-20.tar.gz
+
+Package: fastpkg
+Version: 0.1.0
+Imports: Rcpp
+LinkingTo: Rcpp (>= 0.12.0),
+        BH
+License: MIT + file LICENSE
+NeedsCompilation: yes
+SHA256: 4444444444444444444444444444444444444444444444444444444444444444
+Id: dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+Snapshot: 2017-12-06
+DownloadURL: 2017-12-06/src/contrib/fastpkg_0.1.0.tar.gz
+
+# 2017-12-07 03:15:42
