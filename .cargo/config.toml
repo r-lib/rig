@@ -1,3 +1,11 @@
 [alias]
 # Run dev-only build tasks, e.g. `cargo xtask fmt-help`. See the `xtask` crate.
 xtask = "run --package xtask --"
+
+[env]
+# `rig_app()` builds the whole clap command tree in one function, so in an
+# unoptimized build its stack frame is large, and on Windows the 2 MB stack
+# of a test thread is too small for the tests that parse arguments. `main()`
+# and build.rs run on a 32 MB thread for the same reason, see src/main.rs.
+# This sets the stack size of the test threads.
+RUST_MIN_STACK = "33554432"
