@@ -337,6 +337,32 @@ fn candidate_versions(
     versions.into_iter().map(|(_, v)| v).collect()
 }
 
+/// The released versions of a tool that match `req`, newest first: the
+/// latest release and the older versions from the tags. This does not
+/// check which versions have a build for the current platform, because that
+/// needs a request for each version.
+pub fn released_versions(recipe: &Recipe, req: &VersionReq) -> Result<Vec<String>, Box<dyn Error>> {
+    let latest = recipe.latest_version()?;
+    let tags = list_tags(recipe.repo())?;
+    Ok(released_from_tags(recipe, &tags, req, latest.as_deref()))
+}
+
+fn released_from_tags(
+    recipe: &Recipe,
+    tags: &[String],
+    req: &VersionReq,
+    latest: Option<&str>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(latest) = latest {
+        if req.matches_str(latest) {
+            out.push(latest.to_string());
+        }
+    }
+    out.extend(candidate_versions(recipe, tags, req, latest));
+    out
+}
+
 /// Find the version of a tool to use for `req`, from GitHub: the newest
 /// version that matches `req` and has a build for `platform`.
 pub fn resolve(
@@ -596,6 +622,23 @@ mod tests {
         assert_eq!(c, vec!["1.8.25", "1.8.3"]);
         let req = VersionReq::parse(">= 2").unwrap();
         assert!(candidate_versions(quarto, &tags, &req, None).is_empty());
+    }
+
+    #[test]
+    fn released_versions_include_latest() {
+        let reg = Registry::load().unwrap();
+        let quarto = reg.get("quarto").unwrap();
+        let tags: Vec<String> = ["v1.9.12", "v1.8.25", "v1.8.3", "vnightly", "v1.7.33"]
+            .iter()
+            .map(|t| t.to_string())
+            .collect();
+        let r = released_from_tags(quarto, &tags, &VersionReq::Any, Some("1.8.25"));
+        assert_eq!(r, vec!["1.8.25", "1.8.3", "1.7.33"]);
+        let req = VersionReq::parse("~1.7").unwrap();
+        let r = released_from_tags(quarto, &tags, &req, Some("1.8.25"));
+        assert_eq!(r, vec!["1.7.33"]);
+        let r = released_from_tags(quarto, &tags, &VersionReq::Any, None);
+        assert_eq!(r, vec!["1.9.12", "1.8.25", "1.8.3", "1.7.33"]);
     }
 
     #[test]

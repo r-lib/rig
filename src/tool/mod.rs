@@ -456,7 +456,66 @@ fn sc_tool_list_available(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
     Ok(0)
 }
 
+#[derive(serde::Serialize)]
+struct VersionEntry {
+    version: String,
+    installed: bool,
+    cached: bool,
+}
+
+fn sc_tool_list_available_versions(args: &ArgMatches, tool: &str) -> Result<i32, Box<dyn Error>> {
+    let spec = ToolSpec::parse(tool)?;
+    let registry = Registry::load()?;
+    let recipe = registry.get(&spec.name)?;
+    let platform = store::current_platform();
+    if !recipe.platforms.contains_key(&platform) {
+        bail!("{} is not available for {}", spec.id(), platform);
+    }
+    let versions = bin::released_versions(recipe, &spec.req)?;
+    // In admin mode there is no tool directory, so nothing is installed.
+    let installed = store::read_installed(spec.backend, &spec.name)
+        .ok()
+        .flatten()
+        .map(|rc| rc.tool.version);
+    let cached: Vec<String> = store::cached_versions(spec.backend, &spec.name, &platform)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|e| e.receipt.tool.version)
+        .collect();
+    let entries: Vec<VersionEntry> = versions
+        .into_iter()
+        .map(|v| VersionEntry {
+            installed: installed.as_deref() == Some(v.as_str()),
+            cached: cached.contains(&v),
+            version: v,
+        })
+        .collect();
+
+    if args.get_flag("json") {
+        println!("{}", serde_json::to_string_pretty(&entries)?);
+        return Ok(0);
+    }
+    if entries.is_empty() {
+        OUTPUT.info(&format!("No versions of {} match `{}`", spec.id(), tool));
+        return Ok(0);
+    }
+    let width = entries.iter().map(|e| e.version.len()).max().unwrap_or(0);
+    for e in entries {
+        let note = match (e.installed, e.cached) {
+            (true, _) => "installed",
+            (false, true) => "cached",
+            _ => "",
+        };
+        let line = format!("{:width$}  {}", e.version, note);
+        println!("{}", line.trim_end());
+    }
+    Ok(0)
+}
+
 fn sc_tool_list(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
+    if let Some(tool) = args.get_one::<String>("available-versions") {
+        return sc_tool_list_available_versions(args, tool);
+    }
     if args.get_flag("available") {
         return sc_tool_list_available(args);
     }

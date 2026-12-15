@@ -509,6 +509,14 @@ fn cmd_tool() -> Command {
                 .conflicts_with("show-paths"),
         )
         .arg(
+            Arg::new("available-versions")
+                .help("List the versions of a tool that rig can install, e.g. bin:pandoc")
+                .long("available-versions")
+                .value_name("TOOL")
+                .num_args(1)
+                .conflicts_with_all(["show-paths", "available"]),
+        )
+        .arg(
             Arg::new("json")
                 .help("JSON output")
                 .long("json")

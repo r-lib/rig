@@ -20,6 +20,14 @@ platform:
 rig tool list --available
 ```
 
+`rig tool list --available-versions` lists the released versions of a tool,
+newest first. Add a version requirement to see only the matching versions:
+
+```sh
+rig tool list --available-versions bin:pandoc
+rig tool list --available-versions "bin:quarto@>=1.7"
+```
+
 rig downloads the tools from their own GitHub releases, for macOS, Linux
 and Windows, on x86_64 and arm64. It checks the downloads against the
 SHA-256 checksums that GitHub publishes.
