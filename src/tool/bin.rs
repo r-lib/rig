@@ -14,8 +14,8 @@ use serde::Deserialize;
 
 use super::spec::{Backend, VersionReq};
 use super::store::{
-    cache_entry_dir, cache_receipt_path, cache_tool_dir, temp_sibling, CacheEntry, Entrypoint,
-    Receipt, ReceiptSource, ReceiptTool,
+    cache_entry_dir, cache_receipt_path, cache_tool_dir, read_cache_entry, temp_sibling,
+    CacheEntry, Entrypoint, Receipt, ReceiptSource, ReceiptTool,
 };
 use crate::dcf::RPackageVersion;
 
@@ -24,8 +24,10 @@ const REGISTRY_JSON: &str = include_str!("../data/tools.json");
 /// The registry format this rig understands.
 const REGISTRY_FORMAT: u32 = 1;
 
-/// How many pages of 100 releases to look at for a version requirement.
-const MAX_RELEASE_PAGES: u32 = 10;
+/// How many versions to try, newest first, for a version requirement,
+/// before giving up. A version is skipped if it has no build for the
+/// platform.
+const MAX_CANDIDATES: usize = 10;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Registry {
@@ -164,198 +166,181 @@ pub struct Resolved {
     pub name: String,
     pub version: String,
     pub url: String,
-    pub sha256: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
 // GitHub releases
+//
+// We do not use the GitHub API, because without a token it allows only 60
+// requests an hour, which is easy to run out of, e.g. on CI. Instead:
+// - the latest release comes from the `/releases/latest` redirect,
+// - the other versions from the repository's tags, see `list_tags()`,
+// - whether a version has a build for the platform from a HEAD request to
+//   its download URL.
+// The downloads are over HTTPS from github.com, so we do not check
+// checksums.
 
-#[derive(Debug, Clone, Deserialize)]
-struct GhRelease {
-    tag_name: String,
-    #[serde(default)]
-    draft: bool,
-    #[serde(default)]
-    prerelease: bool,
-    #[serde(default)]
-    assets: Vec<GhAsset>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-struct GhAsset {
-    name: String,
-    browser_download_url: String,
-    #[serde(default)]
-    digest: Option<String>,
-}
-
-/// A GitHub token from `GITHUB_TOKEN` or `GITHUB_PAT`, for the API's higher
-/// rate limit. Only ever sent to `api.github.com`.
-fn github_token() -> Option<String> {
-    for var in ["GITHUB_TOKEN", "GITHUB_PAT"] {
-        if let Ok(val) = std::env::var(var) {
-            let val = val.trim();
-            if !val.is_empty() {
-                return Some(val.to_string());
-            }
-        }
-    }
-    None
-}
-
-/// GET a GitHub API URL, keeping the response in `cache_file` (and its
-/// ETag in `cache_file.etag`), so an unchanged answer costs no rate limit,
-/// and an earlier answer is used when GitHub cannot be reached.
-fn github_api_get(url: &str, cache_file: &Path) -> Result<Option<String>, Box<dyn Error>> {
-    let etag_file = {
-        let mut p = cache_file.as_os_str().to_os_string();
-        p.push(".etag");
-        PathBuf::from(p)
-    };
-    let cached = std::fs::read_to_string(cache_file).ok();
-    let etag = if cached.is_some() {
-        crate::download::read_etag_file(&etag_file)
-    } else {
-        None
-    };
-    let result: Result<(u16, Option<String>, String), Box<dyn Error>> =
-        crate::utils::block_on(async {
-            let client = crate::utils::http_client();
-            let mut req = client
-                .get(url)
-                .header("Accept", "application/vnd.github+json")
-                .header("X-GitHub-Api-Version", "2022-11-28");
-            if let Some(token) = github_token() {
-                req = req.bearer_auth(token);
-            }
-            if let Some(etag) = &etag {
-                req = req.header("If-None-Match", etag);
-            }
-            let resp = req.send().await?;
-            let status = resp.status().as_u16();
-            let new_etag = resp
-                .headers()
-                .get("etag")
-                .and_then(|v| v.to_str().ok())
-                .map(|s| s.to_string());
-            let body = resp.text().await?;
-            Ok((status, new_etag, body))
-        });
-
-    match result {
-        Ok((304, _, _)) if cached.is_some() => {
-            debug!("{} not modified, using {}", url, cache_file.display());
-            Ok(cached)
-        }
-        Ok((200, new_etag, body)) => {
-            if let Some(parent) = cache_file.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            crate::utils::write_atomically(cache_file, body.as_bytes())?;
-            crate::download::write_etag_file(&etag_file, new_etag.as_deref());
-            Ok(Some(body))
-        }
-        Ok((404, _, _)) => Ok(None),
-        Ok((status, _, body)) => {
-            let hint = if status == 403 || status == 429 {
-                " (rate limited? Set GITHUB_TOKEN for a higher limit)"
-            } else {
-                ""
-            };
-            let msg = format!(
-                "GitHub API error at {}: HTTP {}{}: {}",
-                url,
+/// The tags of a GitHub repository, from its git server, with a git
+/// protocol v2 `ls-refs` request. This is a single, small request, without
+/// the API's rate limit, and without needing `git`.
+fn list_tags(repo: &str) -> Result<Vec<String>, Box<dyn Error>> {
+    let url = format!("https://github.com/{}.git/git-upload-pack", repo);
+    let body = crate::utils::block_on(async {
+        let resp = crate::utils::http_client()
+            .post(&url)
+            .header("Git-Protocol", "version=2")
+            .header("Content-Type", "application/x-git-upload-pack-request")
+            .header("Accept", "application/x-git-upload-pack-result")
+            .body(ls_refs_request("refs/tags/"))
+            .send()
+            .await
+            .map_err(|err| format!("Cannot list the tags of {}: {}", repo, err))?;
+        let status = resp.status();
+        if !status.is_success() {
+            bail!(
+                "Cannot list the tags of {}: HTTP {} from {}",
+                repo,
                 status,
-                hint,
-                body.chars().take(200).collect::<String>()
+                url
             );
-            match cached {
-                Some(cached) => {
-                    debug!("{}, using the cached answer", msg);
-                    Ok(Some(cached))
-                }
-                None => bail!("{}", msg),
-            }
         }
-        Err(err) => match cached {
-            Some(cached) => {
-                debug!("Cannot reach {}: {}, using the cached answer", url, err);
-                Ok(Some(cached))
-            }
-            None => bail!("Cannot reach {}: {}", url, err),
-        },
+        Ok::<Vec<u8>, Box<dyn Error>>(resp.bytes().await?.to_vec())
+    })?;
+    parse_ls_refs(&body)
+        .map(|refs| {
+            refs.iter()
+                .filter_map(|r| r.strip_prefix("refs/tags/"))
+                .map(|t| t.to_string())
+                .collect()
+        })
+        .map_err(|err| format!("Cannot list the tags of {}: {}", repo, err).into())
+}
+
+/// A git pkt-line: its length in four hex digits, including the length
+/// itself, then the data.
+fn pkt_line(data: &str) -> String {
+    format!("{:04x}{}", data.len() + 4, data)
+}
+
+/// The body of an `ls-refs` request for the refs that start with `prefix`.
+fn ls_refs_request(prefix: &str) -> String {
+    format!(
+        "{}0001{}0000",
+        pkt_line("command=ls-refs\n"),
+        pkt_line(&format!("ref-prefix {}\n", prefix))
+    )
+}
+
+/// The ref names in an `ls-refs` response: pkt-lines of
+/// `<object-id> <ref-name>[ <attributes>]`, ended by a flush packet.
+fn parse_ls_refs(body: &[u8]) -> Result<Vec<String>, Box<dyn Error>> {
+    let mut refs = Vec::new();
+    let mut rest = body;
+    loop {
+        if rest.len() < 4 {
+            bail!("truncated response from the git server");
+        }
+        let len = std::str::from_utf8(&rest[..4])
+            .ok()
+            .and_then(|h| usize::from_str_radix(h, 16).ok())
+            .ok_or("invalid response from the git server")?;
+        if len == 0 {
+            break;
+        }
+        if len < 4 {
+            // A delimiter or response-end packet.
+            rest = &rest[4..];
+            continue;
+        }
+        if rest.len() < len {
+            bail!("truncated response from the git server");
+        }
+        let line = String::from_utf8_lossy(&rest[4..len]);
+        let line = line.trim_end_matches('\n');
+        if let Some(msg) = line.strip_prefix("ERR ") {
+            bail!("git server error: {}", msg);
+        }
+        if let Some(name) = line.split(' ').nth(1) {
+            refs.push(name.to_string());
+        }
+        rest = &rest[len..];
+    }
+    Ok(refs)
+}
+
+/// Whether a release download URL exists. GitHub redirects an existing
+/// asset to its storage, and answers 404 for a missing one.
+fn asset_exists(url: &str) -> Result<bool, Box<dyn Error>> {
+    crate::utils::block_on(async {
+        let client = crate::utils::http_client_builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+        let resp = client
+            .head(url)
+            .send()
+            .await
+            .map_err(|err| format!("Cannot reach {}: {}", url, err))?;
+        let status = resp.status();
+        if status.is_success() || status.is_redirection() {
+            Ok(true)
+        } else if status == reqwest::StatusCode::NOT_FOUND {
+            Ok(false)
+        } else {
+            bail!("HTTP {} from {}", status, url)
+        }
+    })
+}
+
+impl Recipe {
+    fn resolved(&self, name: &str, version: &str, asset_template: &str) -> Resolved {
+        Resolved {
+            name: name.to_string(),
+            version: version.to_string(),
+            url: self.download_url(
+                &self.tag_for(version),
+                &asset_template.replace("{version}", version),
+            ),
+        }
+    }
+
+    /// The version of the latest release, `None` if its tag does not fit
+    /// the tag template.
+    fn latest_version(&self) -> Result<Option<String>, Box<dyn Error>> {
+        let repo = self.repo();
+        let (owner, repo_name) = repo.split_once('/').unwrap_or((repo, ""));
+        let tag = crate::pkgsource::git::resolve_release_tag(owner, repo_name)?;
+        let version = self.version_of_tag(&tag);
+        if version.is_none() {
+            debug!("Latest release tag `{}` of {} has no version", tag, repo);
+        }
+        Ok(version)
     }
 }
 
-fn github_cache_file(repo: &str, what: &str) -> Result<PathBuf, Box<dyn Error>> {
-    let safe = |s: &str| {
-        s.chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect::<String>()
-    };
-    Ok(crate::cache::get_cache_dir()?
-        .join("tools")
-        .join("github")
-        .join(safe(repo))
-        .join(format!("{}.json", safe(what))))
-}
-
-fn sha256_of_digest(digest: &Option<String>) -> Option<String> {
-    digest
-        .as_deref()
-        .and_then(|d| d.strip_prefix("sha256:"))
-        .map(|d| d.to_lowercase())
-}
-
-/// Pick the newest release that satisfies `req` and has an asset for
-/// `asset_template`. Drafts and pre-releases are skipped.
-fn pick_release(
+/// The versions in `tags` that satisfy `req` and are older than `latest`,
+/// newest first. Tags newer than the latest release are pre-releases or
+/// not released yet.
+fn candidate_versions(
     recipe: &Recipe,
-    name: &str,
-    releases: &[GhRelease],
+    tags: &[String],
     req: &VersionReq,
-    asset_template: &str,
-) -> Option<Resolved> {
-    let mut best: Option<(RPackageVersion, Resolved)> = None;
-    for rel in releases {
-        if rel.draft || rel.prerelease {
-            continue;
-        }
-        let Some(version) = recipe.version_of_tag(&rel.tag_name) else {
-            continue;
-        };
-        let Ok(pv) = RPackageVersion::from_str(&version) else {
-            continue;
-        };
-        if !req.matches(&pv) {
-            continue;
-        }
-        let asset_name = asset_template.replace("{version}", &version);
-        let Some(asset) = rel.assets.iter().find(|a| a.name == asset_name) else {
-            continue;
-        };
-        if best.as_ref().map(|(b, _)| &pv > b).unwrap_or(true) {
-            best = Some((
-                pv,
-                Resolved {
-                    name: name.to_string(),
-                    version,
-                    url: asset.browser_download_url.clone(),
-                    sha256: sha256_of_digest(&asset.digest),
-                },
-            ));
-        }
-    }
-    best.map(|(_, r)| r)
+    latest: Option<&str>,
+) -> Vec<String> {
+    let latest = latest.and_then(|l| RPackageVersion::from_str(l).ok());
+    let mut versions: Vec<(RPackageVersion, String)> = tags
+        .iter()
+        .filter_map(|t| recipe.version_of_tag(t))
+        .filter_map(|v| RPackageVersion::from_str(&v).ok().map(|pv| (pv, v)))
+        .filter(|(pv, _)| latest.as_ref().map(|l| pv < l).unwrap_or(true))
+        .filter(|(pv, _)| req.matches(pv))
+        .collect();
+    versions.sort_by(|a, b| b.0.cmp(&a.0));
+    versions.dedup_by(|a, b| a.0 == b.0);
+    versions.into_iter().map(|(_, v)| v).collect()
 }
 
-/// Find the version of a tool to use for `req`, from GitHub.
+/// Find the version of a tool to use for `req`, from GitHub: the newest
+/// version that matches `req` and has a build for `platform`.
 pub fn resolve(
     recipe: &Recipe,
     name: &str,
@@ -363,114 +348,58 @@ pub fn resolve(
     platform: &str,
 ) -> Result<Resolved, Box<dyn Error>> {
     let template = recipe.asset_template(platform)?;
-    let repo = recipe.repo();
+    let prefix = Backend::Bin.prefix();
 
-    // An exact version: look up its release, or build the URL.
     if let Some(version) = req.exact() {
-        let tag = recipe.tag_for(&version);
-        let asset_name = template.replace("{version}", &version);
-        let url = format!(
-            "https://api.github.com/repos/{}/releases/tags/{}",
-            repo, tag
-        );
-        match github_api_get(&url, &github_cache_file(repo, &format!("tag-{}", tag))?) {
-            Ok(Some(body)) => {
-                let rel: GhRelease = serde_json::from_str(&body)?;
-                match rel.assets.iter().find(|a| a.name == asset_name) {
-                    Some(asset) => {
-                        return Ok(Resolved {
-                            name: name.to_string(),
-                            version,
-                            url: asset.browser_download_url.clone(),
-                            sha256: sha256_of_digest(&asset.digest),
-                        })
-                    }
-                    None => bail!(
-                        "{}{} {} has no build for {} ({} is missing)",
-                        Backend::Bin.prefix(),
-                        name,
-                        version,
-                        platform,
-                        asset_name
-                    ),
-                }
-            }
-            Ok(None) => bail!(
-                "{}{} has no version {} (no release `{}` at https://github.com/{})",
-                Backend::Bin.prefix(),
-                name,
-                version,
-                tag,
-                repo
-            ),
-            Err(err) => {
-                debug!("{}, building the download URL from the template", err);
-                return Ok(Resolved {
-                    name: name.to_string(),
-                    version,
-                    url: recipe.download_url(&tag, &asset_name),
-                    sha256: None,
-                });
-            }
-        }
-    }
-
-    // Otherwise go through the releases, newest first, until one matches.
-    let mut api_error = None;
-    for page in 1..=MAX_RELEASE_PAGES {
-        let url = format!(
-            "https://api.github.com/repos/{}/releases?per_page=100&page={}",
-            repo, page
-        );
-        let body = match github_api_get(
-            &url,
-            &github_cache_file(repo, &format!("releases-{}", page))?,
-        ) {
-            Ok(Some(body)) => body,
-            Ok(None) => break,
-            Err(err) => {
-                api_error = Some(err);
-                break;
-            }
-        };
-        let releases: Vec<GhRelease> = serde_json::from_str(&body)?;
-        if let Some(r) = pick_release(recipe, name, &releases, req, template) {
+        let r = recipe.resolved(name, &version, template);
+        if asset_exists(&r.url)? {
             return Ok(r);
         }
-        if releases.len() < 100 {
-            break;
+        bail!(
+            "{}{} has no version {} for {} (no {} at https://github.com/{})",
+            prefix,
+            name,
+            version,
+            platform,
+            r.url.rsplit('/').next().unwrap_or(&r.url),
+            recipe.repo()
+        );
+    }
+
+    // A version in the cache needs no HEAD request.
+    let available = |r: &Resolved| -> Result<bool, Box<dyn Error>> {
+        if read_cache_entry(Backend::Bin, name, &r.version, platform)?.is_some() {
+            return Ok(true);
+        }
+        asset_exists(&r.url)
+    };
+
+    // Usually the latest release will do.
+    let latest = recipe.latest_version()?;
+    if let Some(latest) = &latest {
+        if req.matches_str(latest) {
+            let r = recipe.resolved(name, latest, template);
+            if available(&r)? {
+                return Ok(r);
+            }
+            debug!("{} {} has no build for {}", name, latest, platform);
         }
     }
 
-    // Without the API we can still find the latest release.
-    if let Some(err) = api_error {
-        debug!("{}", err);
-        let (owner, repo_name) = repo.split_once('/').unwrap_or((repo, ""));
-        let tag = crate::pkgsource::git::resolve_release_tag(owner, repo_name)
-            .map_err(|e| format!("{}; {}", err, e))?;
-        let version = recipe
-            .version_of_tag(&tag)
-            .ok_or_else(|| format!("Cannot find the version of release tag `{}`", tag))?;
-        if !req.matches_str(&version) {
-            bail!(
-                "{} (the latest release, {}, does not match {})",
-                err,
-                version,
-                req
-            );
+    // Otherwise an older version, from the tags.
+    let tags = list_tags(recipe.repo())?;
+    let candidates = candidate_versions(recipe, &tags, req, latest.as_deref());
+    for version in candidates.iter().take(MAX_CANDIDATES) {
+        let r = recipe.resolved(name, version, template);
+        if available(&r)? {
+            return Ok(r);
         }
-        let asset_name = template.replace("{version}", &version);
-        return Ok(Resolved {
-            name: name.to_string(),
-            version,
-            url: recipe.download_url(&tag, &asset_name),
-            sha256: None,
-        });
+        debug!("{} {} has no build for {}", name, version, platform);
     }
 
     bail!(
         "No version of {}{} matches `{}` for {}",
-        Backend::Bin.prefix(),
+        prefix,
         name,
         req.to_string().trim_start_matches('@'),
         platform
@@ -547,17 +476,8 @@ pub fn fetch(
         let client = crate::utils::http_client();
         crate::download::download_file(&client, &resolved.url, download.as_os_str())?;
 
+        // Recorded in the receipt, not checked: the download is over HTTPS.
         let actual = crate::utils::calculate_file_hash(&download)?;
-        match &resolved.sha256 {
-            Some(expected) if &actual != expected => bail!(
-                "Checksum mismatch for {}: expected sha256 {}, got {}",
-                resolved.url,
-                expected,
-                actual
-            ),
-            Some(_) => debug!("sha256 of {} is OK", resolved.url),
-            None => debug!("No sha256 for {}, not checking it", resolved.url),
-        }
 
         crate::install::unpack_package(&download, &unpack)
             .map_err(|err| format!("Cannot unpack {}: {}", resolved.url, err))?;
@@ -658,46 +578,50 @@ mod tests {
         );
     }
 
-    fn release(tag: &str, assets: &[&str], pre: bool) -> GhRelease {
-        GhRelease {
-            tag_name: tag.to_string(),
-            draft: false,
-            prerelease: pre,
-            assets: assets
-                .iter()
-                .map(|a| GhAsset {
-                    name: a.to_string(),
-                    browser_download_url: format!("https://dl/{}/{}", tag, a),
-                    digest: Some("sha256:ABC".to_string()),
-                })
-                .collect(),
-        }
+    #[test]
+    fn candidate_versions_newest_first() {
+        let reg = Registry::load().unwrap();
+        let quarto = reg.get("quarto").unwrap();
+        let tags: Vec<String> = [
+            "v1.9.12", "v1.8.25", "v1.8.3", "v1.7.33", "vnightly", "v1.8.25", "1.6.0",
+        ]
+        .iter()
+        .map(|t| t.to_string())
+        .collect();
+        // Newer than the latest release: a pre-release, skipped.
+        let c = candidate_versions(quarto, &tags, &VersionReq::Any, Some("1.8.25"));
+        assert_eq!(c, vec!["1.8.3", "1.7.33"]);
+        let c = candidate_versions(quarto, &tags, &VersionReq::Any, None);
+        assert_eq!(c, vec!["1.9.12", "1.8.25", "1.8.3", "1.7.33"]);
+        let req = VersionReq::parse("~1.8").unwrap();
+        let c = candidate_versions(quarto, &tags, &req, Some("1.9.12"));
+        assert_eq!(c, vec!["1.8.25", "1.8.3"]);
+        let req = VersionReq::parse(">= 2").unwrap();
+        assert!(candidate_versions(quarto, &tags, &req, None).is_empty());
     }
 
     #[test]
-    fn pick_release_newest_match() {
-        let reg = Registry::load().unwrap();
-        let pandoc = reg.get("pandoc").unwrap();
-        let t = pandoc.asset_template("macos-aarch64").unwrap();
-        let rels = vec![
-            release("3.2", &["pandoc-3.2-arm64-macOS.zip"], true),
-            release("3.1.12", &["pandoc-3.1.12-arm64-macOS.zip"], false),
-            release("3.1.11.1", &["pandoc-3.1.11.1-arm64-macOS.zip"], false),
-            release("3.1.13", &["pandoc-3.1.13-x86_64-macOS.zip"], false),
-            release("3.0", &["pandoc-3.0-arm64-macOS.zip"], false),
-        ];
-        let any = pick_release(pandoc, "pandoc", &rels, &VersionReq::Any, t).unwrap();
-        // 3.2 is a pre-release, 3.1.13 has no arm64 build.
-        assert_eq!(any.version, "3.1.12");
-        assert_eq!(any.sha256.as_deref(), Some("abc"));
-        let req = VersionReq::parse("< 3.1.12").unwrap();
-        let r = pick_release(pandoc, "pandoc", &rels, &req, t).unwrap();
-        assert_eq!(r.version, "3.1.11.1");
-        let req = VersionReq::parse("~3.0").unwrap();
-        let r = pick_release(pandoc, "pandoc", &rels, &req, t).unwrap();
-        assert_eq!(r.version, "3.0");
-        let req = VersionReq::parse(">= 4").unwrap();
-        assert!(pick_release(pandoc, "pandoc", &rels, &req, t).is_none());
+    fn ls_refs_request_and_response() {
+        assert_eq!(
+            ls_refs_request("refs/tags/"),
+            "0014command=ls-refs\n0001001aref-prefix refs/tags/\n0000"
+        );
+        let body = format!(
+            "{}{}0000",
+            pkt_line("2c8bb43237f318b371bc50c4b649e808e7b5afef refs/tags/0.10\n"),
+            pkt_line("536161df2dfff84511bab83c05c96dfff72a6850 refs/tags/3.8 peeled:abc\n"),
+        );
+        assert_eq!(
+            parse_ls_refs(body.as_bytes()).unwrap(),
+            vec!["refs/tags/0.10", "refs/tags/3.8"]
+        );
+        assert_eq!(parse_ls_refs(b"0000").unwrap(), Vec::<String>::new());
+        assert!(parse_ls_refs(b"00").is_err());
+        assert!(parse_ls_refs(b"0040abc").is_err());
+        let err = parse_ls_refs(pkt_line("ERR no such repo\n").as_bytes())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("no such repo"), "{}", err);
     }
 
     #[test]
