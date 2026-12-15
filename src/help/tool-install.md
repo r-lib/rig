@@ -18,6 +18,10 @@ bin:pandoc` installs the newest 3.8.x version.
 rig does not replace a file in the binary directory that it did not
 install, or that belongs to another tool. Use `--force` to replace it.
 
+Some tools need a newer system than others. E.g. the Linux builds of
+`bin:qpdf` need glibc 2.34 or newer, so rig does not install it on RHEL 8,
+Debian 11, Ubuntu 20.04 or musl-based systems.
+
 rig downloads the tools from their GitHub releases, over HTTPS. It does not
 use the GitHub API, so it needs no GitHub token. Pre-releases are never
 installed.

@@ -45,6 +45,84 @@ pub struct Recipe {
     /// Platform (`macos-aarch64`, ...) to asset name template.
     pub platforms: BTreeMap<String, String>,
     pub entrypoints: Vec<EntrypointRecipe>,
+    /// What the system needs to run the tool, beyond a build for the
+    /// platform.
+    #[serde(default)]
+    pub requires: Requires,
+}
+
+/// System requirements of a tool.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Requires {
+    /// The oldest glibc that the Linux builds run on. A Linux system with
+    /// an older glibc, or with musl, cannot run the tool. Ignored on other
+    /// systems.
+    #[serde(default)]
+    pub glibc: Option<String>,
+}
+
+/// The C library of the system, for checking [`Requires::glibc`].
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+enum SystemLibc {
+    Glibc(String),
+    Musl,
+    /// `ldd --version` did not tell.
+    Unknown,
+}
+
+/// The C library of this system, detected once.
+#[cfg(target_os = "linux")]
+fn system_libc() -> &'static SystemLibc {
+    static LIBC: std::sync::OnceLock<SystemLibc> = std::sync::OnceLock::new();
+    LIBC.get_or_init(|| match crate::linux::detect_libc() {
+        Ok(libc) => match libc.kind {
+            crate::linux::LibcType::Glibc => SystemLibc::Glibc(libc.version),
+            crate::linux::LibcType::Musl => SystemLibc::Musl,
+        },
+        Err(err) => {
+            debug!("Cannot detect the C library: {}", err);
+            SystemLibc::Unknown
+        }
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn system_libc() -> &'static SystemLibc {
+    &SystemLibc::Unknown
+}
+
+/// Check that `libc` is glibc `min` or newer. An unknown C library passes,
+/// so that a quirk of `ldd` does not block an install that would work.
+fn check_glibc(min: &str, libc: &SystemLibc) -> Result<(), String> {
+    match libc {
+        SystemLibc::Glibc(version) => {
+            let ok = match (
+                RPackageVersion::from_str(version),
+                RPackageVersion::from_str(min),
+            ) {
+                (Ok(v), Ok(m)) => v >= m,
+                _ => true,
+            };
+            if ok {
+                Ok(())
+            } else {
+                Err(format!(
+                    "needs glibc {} or newer, this system has glibc {}",
+                    min, version
+                ))
+            }
+        }
+        SystemLibc::Musl => Err(format!(
+            "needs glibc {} or newer, this system uses musl",
+            min
+        )),
+        SystemLibc::Unknown => {
+            debug!("Unknown C library, assuming glibc {} or newer", min);
+            Ok(())
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -106,6 +184,30 @@ impl Registry {
 }
 
 impl Recipe {
+    /// Check that the tool can run on `platform`, on this system: that it
+    /// has a build for the platform, and that the system meets its
+    /// requirements. `name` is the tool's name, for the error message.
+    pub fn check_platform(&self, name: &str, platform: &str) -> Result<(), Box<dyn Error>> {
+        self.check_platform_with(name, platform, system_libc())
+    }
+
+    fn check_platform_with(
+        &self,
+        name: &str,
+        platform: &str,
+        libc: &SystemLibc,
+    ) -> Result<(), Box<dyn Error>> {
+        self.asset_template(platform)?;
+        if platform.starts_with("linux-") {
+            if let Some(min) = &self.requires.glibc {
+                if let Err(msg) = check_glibc(min, libc) {
+                    bail!("{}{} {}", Backend::Bin.prefix(), name, msg);
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn asset_template(&self, platform: &str) -> Result<&str, Box<dyn Error>> {
         match self.platforms.get(platform) {
             Some(t) => Ok(t),
@@ -563,7 +665,7 @@ mod tests {
     #[test]
     fn embedded_registry_parses() {
         let reg = Registry::load().unwrap();
-        for name in ["air", "jarl", "pandoc", "quarto"] {
+        for name in ["air", "jarl", "pandoc", "qpdf", "quarto"] {
             let recipe = reg.get(name).unwrap();
             for p in PLATFORMS {
                 let t = recipe.asset_template(p).unwrap();
@@ -573,6 +675,67 @@ mod tests {
         }
         let err = reg.get("nope").unwrap_err().to_string();
         assert!(err.contains("bin:pandoc"), "{}", err);
+    }
+
+    #[test]
+    fn glibc_requirement() {
+        let glibc = |v: &str| SystemLibc::Glibc(v.to_string());
+        assert!(check_glibc("2.34", &glibc("2.35")).is_ok());
+        assert!(check_glibc("2.34", &glibc("2.34")).is_ok());
+        assert!(check_glibc("2.34", &glibc("3.0")).is_ok());
+        let err = check_glibc("2.34", &glibc("2.31")).unwrap_err();
+        assert_eq!(err, "needs glibc 2.34 or newer, this system has glibc 2.31");
+        let err = check_glibc("2.34", &SystemLibc::Musl).unwrap_err();
+        assert_eq!(err, "needs glibc 2.34 or newer, this system uses musl");
+        assert!(check_glibc("2.34", &SystemLibc::Unknown).is_ok());
+    }
+
+    #[test]
+    fn requirements_apply_on_linux_only() {
+        let reg = Registry::load().unwrap();
+        let qpdf = reg.get("qpdf").unwrap();
+        assert_eq!(qpdf.requires.glibc.as_deref(), Some("2.34"));
+        let old = SystemLibc::Glibc("2.31".to_string());
+        let err = qpdf
+            .check_platform_with("qpdf", "linux-x86_64", &old)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            err,
+            "bin:qpdf needs glibc 2.34 or newer, this system has glibc 2.31"
+        );
+        assert!(qpdf
+            .check_platform_with("qpdf", "macos-aarch64", &old)
+            .is_ok());
+        assert!(qpdf
+            .check_platform_with("qpdf", "windows-x86_64", &old)
+            .is_ok());
+        let new = SystemLibc::Glibc("2.39".to_string());
+        assert!(qpdf
+            .check_platform_with("qpdf", "linux-aarch64", &new)
+            .is_ok());
+
+        // Tools without requirements run everywhere they have a build.
+        let pandoc = reg.get("pandoc").unwrap();
+        assert!(pandoc
+            .check_platform_with("pandoc", "linux-x86_64", &SystemLibc::Musl)
+            .is_ok());
+        assert!(pandoc
+            .check_platform_with("pandoc", "solaris-sparc", &new)
+            .is_err());
+    }
+
+    #[test]
+    fn unknown_requirements_are_refused() {
+        let err = Registry::parse(
+            r#"{"format": 1, "tools": {"t": {
+                "source": { "type": "github-release", "repo": "o/t", "tag": "{version}" },
+                "platforms": {}, "entrypoints": [],
+                "requires": { "glibcc": "2.34" } }}}"#,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("glibcc"), "{}", err);
     }
 
     #[test]

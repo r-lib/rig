@@ -19,7 +19,8 @@
       },
       "entrypoints": [
         { "name": "air", "paths": ["air"] }
-      ]
+      ],
+      "requires": { "glibc": "2.28" }
     },
     "jarl": {
       "description": "R linter",
@@ -79,7 +80,8 @@
       },
       "entrypoints": [
         { "name": "qpdf", "paths": ["bin/qpdf"] }
-      ]
+      ],
+      "requires": { "glibc": "2.34" }
     },
     "quarto": {
       "description": "Scientific and technical publishing system",
@@ -99,7 +101,8 @@
       },
       "entrypoints": [
         { "name": "quarto", "paths": ["bin/quarto"] }
-      ]
+      ],
+      "requires": { "glibc": "2.27" }
     }
   }
 }

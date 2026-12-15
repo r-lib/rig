@@ -65,6 +65,7 @@ fn ensure_cached(
     platform: &str,
 ) -> Result<CacheEntry, Box<dyn Error>> {
     let recipe = registry.get(name)?;
+    recipe.check_platform(name, platform)?;
     if let Some(version) = req.exact() {
         if let Some(entry) = store::read_cache_entry(Backend::Bin, name, &version, platform)? {
             log::debug!("Using cached {} {}", name, version);
@@ -411,12 +412,14 @@ struct AvailableEntry {
     homepage: String,
 }
 
-/// The tools of the registry that have a build for `platform`.
+/// The tools of the registry that can run on `platform`, on this system:
+/// they have a build for the platform and the system meets their
+/// requirements.
 fn available_tools(registry: &Registry, platform: &str) -> Vec<AvailableEntry> {
     registry
         .tools
         .iter()
-        .filter(|(_, recipe)| recipe.platforms.contains_key(platform))
+        .filter(|(name, recipe)| recipe.check_platform(name, platform).is_ok())
         .map(|(name, recipe)| AvailableEntry {
             name: name.clone(),
             backend: Backend::Bin.key().to_string(),
@@ -474,9 +477,7 @@ fn sc_tool_list_available_versions(args: &ArgMatches, tool: &str) -> Result<i32,
     let registry = Registry::load()?;
     let recipe = registry.get(&spec.name)?;
     let platform = store::current_platform();
-    if !recipe.platforms.contains_key(&platform) {
-        bail!("{} is not available for {}", spec.id(), platform);
-    }
+    recipe.check_platform(&spec.name, &platform)?;
     let versions = bin::released_versions(recipe, &spec.req)?;
     // In admin mode there is no tool directory, so nothing is installed.
     let installed = store::read_installed(spec.backend, &spec.name)
