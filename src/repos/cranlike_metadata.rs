@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use flate2::read::GzDecoder;
+use fs4::fs_std::FileExt;
 use log::debug;
 use rds2rust::RObject;
 use rds2rust::RObject::*;
@@ -48,6 +49,28 @@ fn open_db<P: AsRef<Path>>(path: P) -> Result<Connection, Box<dyn Error>> {
     let conn = Connection::open(path)?;
     conn.busy_timeout(std::time::Duration::from_secs(30))?;
     Ok(conn)
+}
+
+/// Take an exclusive lock on updating the metadata stored under `key`, held
+/// until the returned `File` is dropped.
+///
+/// Callers must check freshness again after taking the lock.
+fn lock_metadata_update(key: &str) -> Result<File, Box<dyn Error>> {
+    let lock_path = repo_local_file(key)?.with_extension("lock");
+    create_parent_dir_if_needed(&lock_path)?;
+    let lock_file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock_path)?;
+    if lock_file.try_lock_exclusive().is_err() {
+        debug!(
+            "Waiting for another process to update the metadata of {}",
+            key
+        );
+        lock_file.lock_exclusive()?;
+    }
+    Ok(lock_file)
 }
 
 pub(crate) fn package_type_to_path(
@@ -665,6 +688,14 @@ pub(crate) fn ensure_cranlike_index_ttl(
     ensure_db_schema(&db)?;
     if is_repo_cache_recent_(&db, &key, pkg_type, ttl_hours).unwrap_or(false) {
         debug!("Metadata of {} is up to date (cached)", key);
+        return Ok(());
+    }
+
+    // Another process may be updating it already, see
+    // [`lock_metadata_update`].
+    let _lock = lock_metadata_update(&format!("{}/{}", key, pkg_type))?;
+    if is_repo_cache_recent(&db, &key, pkg_type).unwrap_or(false) {
+        debug!("Metadata of {} was updated by another process", key);
         return Ok(());
     }
 
@@ -2129,7 +2160,16 @@ fn ensure_packages_cached(
     // Ensure database schema exists early
     ensure_db_schema(&repo_db)?;
 
-    // Check if we have recent data in the database
+    if is_repo_cache_recent(&repo_db, repo_url_key, pkg_type).unwrap_or(false)
+        && is_feed_stored(&repo_db, repo_url_key, pkg_type, feed)?
+    {
+        debug!("Repo metadata is up to date (cached)");
+        return Ok(CacheState::Cached);
+    }
+
+    // The metadata is stale. Another process may be updating it already, in
+    // which case it is fresh once we get the lock, so check again.
+    let _lock = lock_metadata_update(cache_key)?;
     let should_download = match is_repo_cache_recent(&repo_db, repo_url_key, pkg_type) {
         Ok(is_recent) => {
             if is_recent {
@@ -2151,12 +2191,7 @@ fn ensure_packages_cached(
         // storing it: the cached download file then looks fresh while the
         // database is empty. Recover by forcing a fresh download rather than
         // dead-ending on a "database is corrupt" error.
-        // A recorded parse progress also counts: it is written in the same
-        // transaction as the rows, and a feed may have no rows at all (e.g.
-        // the ARCHIVEDPACKAGES of an old Bioconductor release).
-        if repo_has_packages(&repo_db, repo_url_key, pkg_type, feed)?
-            || get_repo_progress(&repo_db, repo_url_key, pkg_type).is_some()
-        {
+        if is_feed_stored(&repo_db, repo_url_key, pkg_type, feed)? {
             return Ok(CacheState::Cached);
         }
         debug!("Cached metadata missing from database, forcing a fresh download");
@@ -2248,6 +2283,17 @@ fn ensure_packages_cached(
         feed,
         true,
     )
+}
+
+/// Whether the database holds the metadata of the given repo.
+fn is_feed_stored(
+    db_path: &PathBuf,
+    repo_url: &str,
+    pkg_type: &str,
+    feed: Feed,
+) -> Result<bool, Box<dyn Error>> {
+    Ok(repo_has_packages(db_path, repo_url, pkg_type, feed)?
+        || get_repo_progress(db_path, repo_url, pkg_type).is_some())
 }
 
 /// Whether the database holds at least one row for the given repo, in the table
