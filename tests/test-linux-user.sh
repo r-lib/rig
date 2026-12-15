@@ -175,6 +175,14 @@ expected_platform() {
     [[ "$status" -ne 0 ]]
     echo "$output" | grep -q "user mode"
 
+    # the available tools, in any mode
+    run rig -q --admin tool list --available
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "^bin:pandoc "
+    run rig -q --user tool list --available --json
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q '"id": "bin:quarto"'
+
     # an old version, then the newest one
     run rig -q --user tool install --without-path bin:pandoc@3.7.0.2
     [[ "$status" -eq 0 ]]

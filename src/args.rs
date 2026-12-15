@@ -502,6 +502,13 @@ fn cmd_tool() -> Command {
                 .action(clap::ArgAction::SetTrue),
         )
         .arg(
+            Arg::new("available")
+                .help("List the tools that rig can install, instead of the installed ones")
+                .long("available")
+                .action(clap::ArgAction::SetTrue)
+                .conflicts_with("show-paths"),
+        )
+        .arg(
             Arg::new("json")
                 .help("JSON output")
                 .long("json")

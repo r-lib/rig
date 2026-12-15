@@ -10,8 +10,7 @@ External tools have a `bin:` prefix, e.g. `bin:pandoc`, because some of them
 have the same name as an R package. Later `rig tool` will also install tools
 from R packages, these will have no prefix.
 
-The tools that rig can install now: `bin:air`, `bin:jarl`, `bin:pandoc` and
-`bin:quarto`.
+`rig tool list --available` lists the tools that rig can install.
 
 Each tool has one installed version, in its own directory in the tool
 directory (see `rig tool dir`). rig links its commands into the binary
@@ -33,6 +32,7 @@ compatible one. Quote requirements with spaces or `<` and `>` in the shell.
 ## Examples
 
 ```sh
+rig tool list --available
 rig tool install bin:quarto bin:pandoc
 rig tool list
 rig tool run bin:air --version

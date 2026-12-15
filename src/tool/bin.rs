@@ -39,9 +39,7 @@ pub struct Registry {
 pub struct Recipe {
     #[serde(default)]
     pub description: String,
-    /// Not used yet, for a later `rig tool list --available`.
     #[serde(default)]
-    #[allow(dead_code)]
     pub homepage: String,
     pub source: Source,
     /// Platform (`macos-aarch64`, ...) to asset name template.

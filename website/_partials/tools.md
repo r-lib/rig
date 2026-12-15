@@ -13,12 +13,12 @@ commands. Admin mode support will come later.
 
 ## Available tools
 
-| Tool          | What it does                               |
-|---------------|--------------------------------------------|
-| `bin:air`     | R code formatter                           |
-| `bin:jarl`    | R linter                                   |
-| `bin:pandoc`  | Universal document converter               |
-| `bin:quarto`  | Scientific and technical publishing system |
+`rig tool list --available` lists the tools that rig can install on your
+platform:
+
+```sh
+rig tool list --available
+```
 
 rig downloads the tools from their own GitHub releases, for macOS, Linux
 and Windows, on x86_64 and arm64. It checks the downloads against the

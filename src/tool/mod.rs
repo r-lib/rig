@@ -402,7 +402,64 @@ struct ListEntrypoint {
     install_path: String,
 }
 
+#[derive(serde::Serialize)]
+struct AvailableEntry {
+    name: String,
+    backend: String,
+    id: String,
+    description: String,
+    homepage: String,
+}
+
+/// The tools of the registry that have a build for `platform`.
+fn available_tools(registry: &Registry, platform: &str) -> Vec<AvailableEntry> {
+    registry
+        .tools
+        .iter()
+        .filter(|(_, recipe)| recipe.platforms.contains_key(platform))
+        .map(|(name, recipe)| AvailableEntry {
+            name: name.clone(),
+            backend: Backend::Bin.key().to_string(),
+            id: format!("{}{}", Backend::Bin.prefix(), name),
+            description: recipe.description.clone(),
+            homepage: recipe.homepage.clone(),
+        })
+        .collect()
+}
+
+fn sc_tool_list_available(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
+    let registry = Registry::load()?;
+    let platform = store::current_platform();
+    let entries = available_tools(&registry, &platform);
+
+    if args.get_flag("json") {
+        println!("{}", serde_json::to_string_pretty(&entries)?);
+        return Ok(0);
+    }
+    if entries.is_empty() {
+        OUTPUT.info(&format!("No tools are available for {}", platform));
+        return Ok(0);
+    }
+    let id_width = entries.iter().map(|e| e.id.len()).max().unwrap_or(0);
+    let desc_width = entries
+        .iter()
+        .map(|e| e.description.chars().count())
+        .max()
+        .unwrap_or(0);
+    for e in entries {
+        let line = format!(
+            "{:id_width$}  {:desc_width$}  {}",
+            e.id, e.description, e.homepage
+        );
+        println!("{}", line.trim_end());
+    }
+    Ok(0)
+}
+
 fn sc_tool_list(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
+    if args.get_flag("available") {
+        return sc_tool_list_available(args);
+    }
     let tools = store::installed_tools()?;
     let entries: Vec<ListEntry> = tools
         .iter()
@@ -525,4 +582,70 @@ fn sc_tool_update_shell() -> Result<i32, Box<dyn Error>> {
         binary_dir()?.display()
     ));
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn available_tools_are_the_ones_built_for_the_platform() {
+        let registry = Registry::parse(
+            r#"{
+              "format": 1,
+              "tools": {
+                "one": {
+                  "description": "First tool",
+                  "homepage": "https://example.com/one",
+                  "source": { "type": "github-release", "repo": "o/one", "tag": "v{version}" },
+                  "platforms": { "linux-x86_64": "one.tar.gz", "macos-aarch64": "one.tar.gz" },
+                  "entrypoints": [ { "name": "one", "paths": ["one"] } ]
+                },
+                "two": {
+                  "description": "Second tool",
+                  "source": { "type": "github-release", "repo": "o/two", "tag": "v{version}" },
+                  "platforms": { "linux-x86_64": "two.tar.gz" },
+                  "entrypoints": [ { "name": "two", "paths": ["two"] } ]
+                }
+              }
+            }"#,
+        )
+        .unwrap();
+
+        let ids = |platform: &str| -> Vec<String> {
+            available_tools(&registry, platform)
+                .into_iter()
+                .map(|e| e.id)
+                .collect()
+        };
+        assert_eq!(ids("linux-x86_64"), vec!["bin:one", "bin:two"]);
+        assert_eq!(ids("macos-aarch64"), vec!["bin:one"]);
+        assert!(ids("windows-x86_64").is_empty());
+
+        let one = &available_tools(&registry, "linux-x86_64")[0];
+        assert_eq!(one.name, "one");
+        assert_eq!(one.backend, "bin");
+        assert_eq!(one.description, "First tool");
+        assert_eq!(one.homepage, "https://example.com/one");
+        assert_eq!(available_tools(&registry, "linux-x86_64")[1].homepage, "");
+    }
+
+    #[test]
+    fn embedded_registry_has_tools_for_every_platform() {
+        let registry = Registry::load().unwrap();
+        for platform in [
+            "macos-aarch64",
+            "macos-x86_64",
+            "linux-aarch64",
+            "linux-x86_64",
+            "windows-aarch64",
+            "windows-x86_64",
+        ] {
+            assert!(
+                !available_tools(&registry, platform).is_empty(),
+                "{}",
+                platform
+            );
+        }
+    }
 }
