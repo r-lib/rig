@@ -328,7 +328,7 @@ README.md: README.qmd website/_partials/intro.md website/_partials/feedback.md w
 	quarto render README.qmd --to gfm
 	perl -pi -e 's{\]\(((?:reference/)?[\w-]+)\.qmd(#[\w-]*)?\)}{](https://r-lib.github.io/rig/$$1.html$$2)}g' README.md
 
-.PHONY: help readme docs docs-preview cli-reference fonts-asset sysreqs-rules
+.PHONY: help readme docs docs-preview cli-reference fonts-asset sysreqs-rules videos
 
 # Build the fallback font asset that rig downloads for the portable Linux R
 # builds. This is published once, to its own non-moving GitHub release tag, and
@@ -374,6 +374,17 @@ docs: cli-reference
 # Live-preview the documentation website.
 docs-preview:
 	quarto preview website
+
+# Capture the real rig output for the short feature videos
+# (videos/src/videos/*) and render them into videos/out with Remotion. Needs
+# network access, to download the tools that the videos install.
+VIDEO_NAMES=$(notdir $(wildcard videos/src/videos/*))
+videos:
+	cargo build --release
+	cd videos && npm install && \
+	for v in $(VIDEO_NAMES); do \
+	  npm run capture -- "$$v" && npm run render -- "$$v" || exit 1; \
+	done
 
 build.stamp: target/release/rig target/x86_64-apple-darwin/release/rig \
 	     Rig.app/build-arm64/Build/Products/Release/Rig.app \

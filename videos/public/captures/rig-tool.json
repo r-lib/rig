@@ -1,0 +1,22 @@
+{
+  "available": {
+    "cmd": "rig tool list --available",
+    "output": "tool        description\n------------------------------------------------------\nbin:air     R code formatter\nbin:jarl    R linter\nbin:pandoc  Universal document converter\nbin:qpdf    PDF transformation tool\nbin:quarto  Scientific and technical publishing system"
+  },
+  "install": {
+    "cmd": "rig tool install bin:air bin:pandoc",
+    "output": "Installed bin:air 0.13.0 (commands: air)\nInstalled bin:pandoc 3.14 (commands: pandoc)"
+  },
+  "airVersion": {
+    "cmd": "air --version",
+    "output": "air 0.13.0"
+  },
+  "list": {
+    "cmd": "rig tool list",
+    "output": "bin:air v0.13.0\n- air\nbin:pandoc v3.14\n- pandoc"
+  },
+  "run": {
+    "cmd": "rig tool run bin:pandoc@3.8 --version | head -1",
+    "output": "pandoc 3.8"
+  }
+}
