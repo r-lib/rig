@@ -440,18 +440,24 @@ fn sc_tool_list_available(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
         OUTPUT.info(&format!("No tools are available for {}", platform));
         return Ok(0);
     }
-    let id_width = entries.iter().map(|e| e.id.len()).max().unwrap_or(0);
-    let desc_width = entries
-        .iter()
-        .map(|e| e.description.chars().count())
+    let mut tab = tabular::Table::new("{:<}  {:<}  {:<}");
+    tab.add_row(tabular::row!("tool", "description", "homepage"));
+    for e in &entries {
+        tab.add_row(tabular::row!(&e.id, &e.description, &e.homepage));
+    }
+    let rendered = tab.to_string();
+    let mut lines = rendered.lines().map(str::trim_end);
+    let width = rendered
+        .lines()
+        .map(|l| l.trim_end().chars().count())
         .max()
         .unwrap_or(0);
-    for e in entries {
-        let line = format!(
-            "{:id_width$}  {:desc_width$}  {}",
-            e.id, e.description, e.homepage
-        );
-        println!("{}", line.trim_end());
+    if let Some(header) = lines.next() {
+        println!("{}", header);
+        println!("{}", "-".repeat(width));
+    }
+    for line in lines {
+        println!("{}", line);
     }
     Ok(0)
 }
