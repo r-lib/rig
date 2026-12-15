@@ -462,11 +462,11 @@ teardown() {
     run rig -q --user tool install --without-path bin:pandoc@3.7.0.2
     [[ "$status" -eq 0 ]]
     run "$RIG_BINARY_DIR/pandoc$EXE" --version
-    echo "$output" | head -1 | grep -q "pandoc 3.7.0.2"
+    echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3.7.0.2"
     run rig -q --user tool install --without-path bin:pandoc@latest
     [[ "$status" -eq 0 ]]
     run "$RIG_BINARY_DIR/pandoc$EXE" --version
-    ! (echo "$output" | head -1 | grep -q "pandoc 3.7.0.2")
+    ! (echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3.7.0.2")
     run rig -q --user tool list
     [[ "$(echo "$output" | grep -c "^bin:pandoc")" -eq 1 ]]
 
@@ -475,14 +475,14 @@ teardown() {
         rig -q --user tool install --without-path bin:pandoc@3.7.0.2
     [[ "$status" -eq 0 ]]
     run "$RIG_BINARY_DIR/pandoc$EXE" --version
-    echo "$output" | head -1 | grep -q "pandoc 3.7.0.2"
+    echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3.7.0.2"
 
     # run another version, the installed one stays
     run rig -q --user tool run bin:pandoc@latest --version
     [[ "$status" -eq 0 ]]
-    ! (echo "$output" | head -1 | grep -q "pandoc 3.7.0.2")
+    ! (echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3.7.0.2")
     run "$RIG_BINARY_DIR/pandoc$EXE" --version
-    echo "$output" | head -1 | grep -q "pandoc 3.7.0.2"
+    echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3.7.0.2"
 
     # the exit status of the command
     run rig -q --user tool run bin:pandoc --bad-flag
@@ -501,7 +501,7 @@ teardown() {
     run rig -q --user tool upgrade --without-path bin:pandoc
     [[ "$status" -eq 0 ]]
     run "$RIG_BINARY_DIR/pandoc$EXE" --version
-    echo "$output" | head -1 | grep -q "pandoc 3[.]8"
+    echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3[.]8"
 
     # the installed tools do not need the cache
     run rig -q --user cache clean --category tools
