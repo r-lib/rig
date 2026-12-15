@@ -61,6 +61,26 @@
         { "name": "pandoc", "paths": ["bin/pandoc", "pandoc"] }
       ]
     },
+    "qpdf": {
+      "description": "PDF transformation tool",
+      "homepage": "https://qpdf.sourceforge.io",
+      "source": {
+        "type": "github-release",
+        "repo": "qpdf/qpdf",
+        "tag": "v{version}"
+      },
+      "platforms": {
+        "macos-aarch64": "qpdf-{version}-bin-macos-arm64.zip",
+        "macos-x86_64": "qpdf-{version}-bin-macos-x86_64.zip",
+        "linux-aarch64": "qpdf-{version}-bin-linux-aarch64.zip",
+        "linux-x86_64": "qpdf-{version}-bin-linux-x86_64.zip",
+        "windows-aarch64": "qpdf-{version}-msvc-arm64.zip",
+        "windows-x86_64": "qpdf-{version}-msvc64.zip"
+      },
+      "entrypoints": [
+        { "name": "qpdf", "paths": ["bin/qpdf"] }
+      ]
+    },
     "quarto": {
       "description": "Scientific and technical publishing system",
       "homepage": "https://quarto.org",
