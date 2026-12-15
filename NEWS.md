@@ -2,15 +2,7 @@
 
 * New `rig tool` command to install, upgrade and run command line tools
   often needed for R development: `bin:air`, `bin:jarl`, `bin:pandoc` and
-  `bin:quarto`. It works like `uv tool`: one installed
-  version of each tool, linked into the binary directory, and every
-  downloaded version in the cache, so switching versions and
-  `rig tool run tool@version` are fast. `rig tool` only works in user mode
-  for now. `rig tool list --available` lists the tools that rig can
-  install, and `rig tool list --available-versions <tool>` lists the
-  versions of a tool. rig checks that the system can run a tool before
-  installing it, e.g. `bin:qpdf` needs glibc 2.34 or newer on Linux. See
-  the [guide](https://rig.r-lib.org/tools.html).
+  `bin:quarto`, `bin::qpdf`.
 
 * New `RIG_DATA_DIR` environment variable and `data-dir` config entry to
   set rig's data directory. `RIG_R_INSTALL_DIR` now only moves the R
