@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 use std::error::Error;
 
 use clap::ArgMatches;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tabular::{Row, Table};
 
@@ -18,38 +17,7 @@ use crate::output::OUTPUT;
 use crate::ppm::api::{self, ApiError};
 use crate::ppm::ppm_repos::load_package_repos;
 use crate::ppm::{print_table, want_json};
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Vuln {
-    id: String,
-    #[serde(default)]
-    summary: String,
-    #[serde(default)]
-    ranges: Vec<VulnRange>,
-    #[serde(flatten)]
-    extra: serde_json::Map<String, Value>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct VulnRange {
-    #[serde(default)]
-    events: Vec<BTreeMap<String, String>>,
-    #[serde(flatten)]
-    extra: serde_json::Map<String, Value>,
-}
-
-impl Vuln {
-    /// The versions that fix the vulnerability, from the OSV ranges.
-    fn fixed(&self) -> Vec<String> {
-        self.ranges
-            .iter()
-            .flat_map(|r| r.events.iter())
-            .filter_map(|e| e.get("fixed").cloned())
-            .collect()
-    }
-}
-
-type Vulns = BTreeMap<String, Vec<Vuln>>;
+use crate::repos::vulns::{no_vulns, Vuln, Vulns};
 
 /// Vulnerabilities per repository, in the order the repositories were
 /// queried.
@@ -87,13 +55,6 @@ fn merge_rows(all: &RepoVulns) -> Vec<VulnRow<'_>> {
     }
     rows.sort_by(|a, b| (a.package, &a.vuln.id).cmp(&(b.package, &b.vuln.id)));
     rows
-}
-
-/// Whether an error means that the repository has no vulnerability data:
-/// 400 for sources that do not support it, 404 for e.g. a Bioconductor
-/// repository without a Bioconductor version.
-fn no_vulns(e: &(dyn Error + 'static)) -> bool {
-    matches!(e.downcast_ref::<ApiError>(), Some(ae) if ae.status == 400 || ae.status == 404)
 }
 
 pub fn sc_ppm_vulns(

@@ -13,20 +13,28 @@ use crate::windows_arch::*;
 
 // The command help text is written in Markdown in `src/help/*.md`: the lead
 // paragraph is the short summary (`about`, `ABOUT_*`) and the rest is the long
-// `--help` text (`long_about`, `HELP_*`). The `xtask` crate
-// (`cargo xtask gen-help`) renders both to colored ANSI into the generated,
-// committed `src/help-generated.in` below. Edit the Markdown, then regenerate
-// with `make help`. Do not edit `src/help-generated.in` by hand.
-std::include!("help-generated.in");
+// `--help` text (`long_about`, `HELP_*`). The build script of the `rig-help`
+// crate renders both to colored ANSI string constants at build time.
+use rig_help::*;
 
 // Accepted values of `--pak-version`. "rc" is deprecated: it is the same as
 // "stable" now, so we still accept it, but do not advertise it in the help.
 /// The repository types, see `RepoType` in `src/repos/detect.rs`.
-pub const REPO_TYPES: [&str; 10] = [
+pub const REPO_TYPES: [&str; 20] = [
     "cran",
     "ppm-cran",
+    "ppm-cran-extended-offline",
     "ppm-bioc",
+    "ppm-bioc-extended-offline",
+    "ppm-curated-cran-external",
+    "ppm-curated-bioc-external",
+    "ppm-curated-cran-extended-offline",
+    "ppm-curated-bioc-extended-offline",
+    "ppm-mixed-cran-external",
+    "ppm-mixed-cran-extended-offline",
     "ppm-other",
+    "ppm-git",
+    "ppm-local",
     "ppm-snapshot",
     "ppm",
     "bioc",
@@ -34,6 +42,17 @@ pub const REPO_TYPES: [&str; 10] = [
     "r-universe",
     "cran-like",
 ];
+
+/// `--type` values for `rig repos add`. The Posit Package Manager types are
+/// accepted, but hidden from `--help`, as they are only interesting for
+/// users of a private Package Manager instance.
+fn repo_type_values() -> clap::builder::PossibleValuesParser {
+    clap::builder::PossibleValuesParser::new(
+        REPO_TYPES
+            .iter()
+            .map(|t| clap::builder::PossibleValue::new(*t).hide(t.starts_with("ppm"))),
+    )
+}
 
 fn pak_version_values() -> clap::builder::PossibleValuesParser {
     clap::builder::PossibleValuesParser::new([
@@ -1246,6 +1265,10 @@ pub fn rig_app() -> Command {
         .arg(dir_arg("r", "Print the R installation root only."))
         .arg(dir_arg("rtools", "Print the Rtools installation root only.").platform("windows"))
         .arg(dir_arg("binary", "Print the quick link directory only."))
+        .arg(dir_arg(
+            "app-data",
+            "Print rig's application data directory only.",
+        ))
         .arg(dir_arg("data", "Print rig's data directory only."))
         .arg(dir_arg("fonts", "Print the fontconfig directory only.").platform("linux"))
         .arg(dir_arg("cache", "Print rig's cache directory only."))
@@ -1262,6 +1285,7 @@ pub fn rig_app() -> Command {
             "r",
             "rtools",
             "binary",
+            "app-data",
             "data",
             "fonts",
             "cache",
@@ -1572,6 +1596,14 @@ pub fn rig_app() -> Command {
                             .help("key=value pair to set")
                             .required(true),
                     ),
+            )
+            .subcommand(
+                Command::new("delete")
+                    .aliases(["rm", "del", "remove"])
+                    .about(ABOUT_CONFIG_DELETE)
+                    .long_about(HELP_CONFIG_DELETE)
+                    .display_order(0)
+                    .arg(Arg::new("key").help("config key to delete").required(true)),
             );
         rig = rig.subcommand(cmd_config);
     }
@@ -1807,6 +1839,24 @@ pub fn rig_app() -> Command {
                         .num_args(1)
                         .required(false),
                 )
+                .arg(
+                    Arg::new("scan")
+                        .help("Add the packages that the files in the directory use as dependencies")
+                        .long("scan")
+                        .num_args(0)
+                        .required(false)
+                        .conflicts_with("script"),
+                )
+                .arg(
+                    Arg::new("scan-exclude")
+                        .help("With --scan, skip files matching this glob pattern, e.g. 'data-raw/**'.\nIt is saved in rproj.toml. Can be repeated.")
+                        .long("scan-exclude")
+                        .value_name("GLOB")
+                        .num_args(1)
+                        .action(clap::ArgAction::Append)
+                        .required(false)
+                        .requires("scan"),
+                )
                 .arg(init_prefer_binary_arg()),
         )
         .subcommand(
@@ -2001,6 +2051,89 @@ pub fn rig_app() -> Command {
                         .required(false),
                 )
                 .args(proj_repos_args()),
+        )
+        .subcommand(
+            Command::new("scan")
+                .about(ABOUT_PROJ_SCAN)
+                .long_about(HELP_PROJ_SCAN)
+                .display_order(0)
+                .arg(
+                    Arg::new("path")
+                        .help("Project directory to scan (default: the current project)")
+                        .value_name("PATH")
+                        .num_args(1)
+                        .required(false),
+                )
+                .arg(
+                    Arg::new("files")
+                        .help("Show every use of every package, with file and line")
+                        .long("files")
+                        .num_args(0)
+                        .required(false),
+                )
+                .arg(
+                    Arg::new("json")
+                        .help("JSON output")
+                        .long("json")
+                        .num_args(0)
+                        .required(false),
+                )
+                .arg(
+                    Arg::new("check")
+                        .help("Compare the used packages with the dependencies in rproj.toml,\nexit with status 1 if a used package is not declared")
+                        .long("check")
+                        .num_args(0)
+                        .required(false)
+                        .conflicts_with("fix"),
+                )
+                .arg(
+                    Arg::new("strict")
+                        .help("With --check, also fail if a dependency is not used")
+                        .long("strict")
+                        .num_args(0)
+                        .required(false)
+                        .requires("check"),
+                )
+                .arg(
+                    Arg::new("fix")
+                        .help("Add the used packages that are not declared to rproj.toml")
+                        .long("fix")
+                        .num_args(0)
+                        .required(false),
+                )
+                .arg(
+                    Arg::new("prune")
+                        .help("With --fix, also remove the dependencies that are not used")
+                        .long("prune")
+                        .num_args(0)
+                        .required(false)
+                        .requires("fix"),
+                )
+                .arg(
+                    Arg::new("dry-run")
+                        .help("With --fix, only show what would change")
+                        .long("dry-run")
+                        .num_args(0)
+                        .required(false)
+                        .requires("fix"),
+                )
+                .arg(
+                    Arg::new("no-lock")
+                        .help("With --fix, only update rproj.toml, do not update rproj.lock")
+                        .long("no-lock")
+                        .num_args(0)
+                        .required(false)
+                        .requires("fix"),
+                )
+                .arg(
+                    Arg::new("no-sync")
+                        .help("With --fix, do not install the added packages")
+                        .long("no-sync")
+                        .num_args(0)
+                        .required(false)
+                        .requires("fix")
+                        .conflicts_with("no-lock"),
+                ),
         )
         .subcommand(
             Command::new("tree")
@@ -2341,7 +2474,15 @@ pub fn rig_app() -> Command {
                         .conflicts_with("frozen"),
                 )
                 .arg(exclude_newer_arg().conflicts_with_all(["frozen", "locked"]))
-                .args(proj_repos_args().map(|a| a.conflicts_with_all(["frozen", "locked"])))
+                .args(proj_repos_args().map(|a| {
+                    // With `--frozen`, `--with-repos <name>=<URL>` only
+                    // changes where packages are downloaded from.
+                    if a.get_id() == "with-repos" {
+                        a.conflicts_with("locked")
+                    } else {
+                        a.conflicts_with_all(["frozen", "locked"])
+                    }
+                }))
                 .arg(
                     Arg::new("dry-run")
                         .help(
@@ -2453,7 +2594,79 @@ pub fn rig_app() -> Command {
                         .required(false),
                 ),
         );
-    rig = rig.subcommand(cmd_proj.subcommand(cmd_renv));
+    let cmd_proj = cmd_proj.subcommand(cmd_renv);
+
+    let cmd_connect = Command::new("connect")
+        .about("Interoperate with Posit Connect manifests")
+        .display_order(0)
+        .hide(true) // Hidden for now while experimental.
+        .arg_required_else_help(true)
+        .subcommand(
+            Command::new("import")
+                .about("Create rproj.toml and rproj.lock from a Posit Connect manifest.json")
+                .display_order(0)
+                .arg(
+                    Arg::new("input")
+                        .help("Posit Connect manifest.json file to import (default: manifest.json)")
+                        .long("input")
+                        .short('i')
+                        .num_args(1)
+                        .required(false),
+                )
+                .arg(
+                    Arg::new("dependencies")
+                        .help("Only merge dependencies, not metadata")
+                        .long("dependencies")
+                        .action(clap::ArgAction::SetTrue),
+                )
+                .arg(
+                    Arg::new("keep-ppm-snapshots")
+                        .help(
+                            "Keep Posit Package Manager snapshots as they are, instead\n\
+                            of using the built-in CRAN and Bioconductor repositories\n\
+                            for public snapshots and `latest` for private ones.",
+                        )
+                        .long("keep-ppm-snapshots")
+                        .action(clap::ArgAction::SetTrue),
+                )
+                .arg(
+                    Arg::new("no-lock-versions")
+                        .help("Do not create rproj.lock with the package versions of the manifest")
+                        .long("no-lock-versions")
+                        .action(clap::ArgAction::SetTrue),
+                )
+                .arg(
+                    Arg::new("force")
+                        .help("Overwrite existing project files other than rproj.toml")
+                        .long("force")
+                        .short('f')
+                        .num_args(0)
+                        .required(false),
+                )
+                .arg(
+                    Arg::new("r-version")
+                        .help("R version of the project (default: the version in the manifest)")
+                        .long("r-version")
+                        .short('r')
+                        .num_args(1)
+                        .required(false),
+                )
+                .arg(
+                    Arg::new("platform")
+                        .help(
+                            "Platform(s) to lock for, e.g. ubuntu-24.04, linux or source,\n\
+                            written to platforms in [tool.rig] of rproj.toml.\n\
+                            Comma-separated, and can be repeated. Default: the\n\
+                            platforms of `rig proj lock`.",
+                        )
+                        .long("platform")
+                        .num_args(1)
+                        .value_delimiter(',')
+                        .action(clap::ArgAction::Append)
+                        .required(false),
+                ),
+        );
+    rig = rig.subcommand(cmd_proj.subcommand(cmd_connect));
 
     let cmd_pkg = Command::new("pkg")
         .about(ABOUT_PKG)
@@ -3005,6 +3218,21 @@ pub fn rig_app() -> Command {
                         .long("max-concurrent")
                         .num_args(1)
                         .value_parser(clap::value_parser!(usize))
+                        .required(false),
+                )
+                .arg(
+                    Arg::new("with-repos")
+                        .help(
+                            "Download the packages of a repository of the lock file\n\
+                            from another server, given as name=URL, e.g.\n\
+                            cran=https://ppm.example.com/cran/latest. A\n\
+                            comma-separated list. Can be repeated.",
+                        )
+                        .long("with-repos")
+                        .visible_alias("index")
+                        .value_name("NAME=URL")
+                        .num_args(1)
+                        .action(clap::ArgAction::Append)
                         .required(false),
                 )
                 .arg(
@@ -3816,7 +4044,7 @@ pub fn rig_app() -> Command {
                         .help("Type of the repository, detected if not given")
                         .long("type")
                         .num_args(1)
-                        .value_parser(REPO_TYPES)
+                        .value_parser(repo_type_values())
                         .required(false),
                 )
                 .arg(
@@ -4503,9 +4731,31 @@ mod tests {
                 .try_get_matches_from(["rig", "proj", cmd, "--without-repos"])
                 .is_ok());
         }
+        // A frozen sync takes `--with-repos`, to download from other
+        // servers, but not `--without-repos`; `--locked` takes neither.
         assert!(rig_app()
-            .try_get_matches_from(["rig", "proj", "sync", "--frozen", "--with-repos", "cran"])
+            .try_get_matches_from([
+                "rig",
+                "proj",
+                "sync",
+                "--frozen",
+                "--with-repos",
+                "cran=https://x.org"
+            ])
+            .is_ok());
+        assert!(rig_app()
+            .try_get_matches_from(["rig", "proj", "sync", "--frozen", "--without-repos=cran"])
             .is_err());
+        assert!(rig_app()
+            .try_get_matches_from(["rig", "proj", "sync", "--locked", "--with-repos", "cran"])
+            .is_err());
+        let matches = rig_app()
+            .try_get_matches_from(["rig", "pkg", "sync", "--index", "cran=https://x.org"])
+            .unwrap();
+        let (_, pkg) = matches.subcommand().unwrap();
+        let (_, sync) = pkg.subcommand().unwrap();
+        let with: Vec<&String> = sync.get_many::<String>("with-repos").unwrap().collect();
+        assert_eq!(with, vec!["cran=https://x.org"]);
 
         // `rig proj add` only has `--with-repos`.
         let add = sub(&["rig", "proj", "add", "--index", "acme=https://x.org", "cli"]);
@@ -5086,6 +5336,7 @@ mod tests {
             "r",
             "rtools",
             "binary",
+            "app-data",
             "data",
             "fonts",
             "cache",

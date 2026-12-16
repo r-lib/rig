@@ -73,31 +73,33 @@ fn build_package(dir: &Path, outdir: &Path) -> Result<PathBuf, Box<dyn Error>> {
     Ok(built)
 }
 
-#[tokio::main]
-async fn upload(
+fn upload(
     url: &str,
     file: &Path,
     overwrite: bool,
     distro: Option<&str>,
 ) -> Result<Value, Box<dyn Error>> {
-    let bytes = tokio::fs::read(file).await?;
-    let filename = file
-        .file_name()
-        .map(|f| f.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "package.tar.gz".to_string());
-    let mut form = reqwest::multipart::Form::new().part(
-        "file0",
-        reqwest::multipart::Part::bytes(bytes).file_name(filename),
-    );
-    if overwrite {
-        form = form.text("overwrite", "true");
-    }
-    if let Some(d) = distro {
-        form = form.text("distro", d.to_string());
-    }
-    let req = crate::auth::api_request(&http_client(), reqwest::Method::POST, url).multipart(form);
-    let (_, body) = api::send(req).await?;
-    Ok(serde_json::from_slice(&body).unwrap_or(Value::Null))
+    crate::utils::block_on(async move {
+        let bytes = tokio::fs::read(file).await?;
+        let filename = file
+            .file_name()
+            .map(|f| f.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "package.tar.gz".to_string());
+        let mut form = reqwest::multipart::Form::new().part(
+            "file0",
+            reqwest::multipart::Part::bytes(bytes).file_name(filename),
+        );
+        if overwrite {
+            form = form.text("overwrite", "true");
+        }
+        if let Some(d) = distro {
+            form = form.text("distro", d.to_string());
+        }
+        let req =
+            crate::auth::api_request(&http_client(), reqwest::Method::POST, url).multipart(form);
+        let (_, body) = api::send(req).await?;
+        Ok(serde_json::from_slice(&body).unwrap_or(Value::Null))
+    })
 }
 
 pub fn sc_ppm_publish(

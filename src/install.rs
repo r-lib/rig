@@ -213,6 +213,10 @@ fn install_from_cache(
     library_path: &Path,
 ) -> Result<(), Box<dyn Error>> {
     let unpacked = crate::built::ensure_unpacked(archive, key, &pkg.name)?;
+    // `ensure_unpacked` checks a fresh unpack, but the entry may come from an
+    // earlier rig that did not.
+    check_package_dir(&unpacked)
+        .map_err(|err| format!("{} is not a usable package: {}", archive.display(), err))?;
 
     // `staging` must not exist yet: [`link_package_tree`] creates it, since
     // the fastest way to populate it (a whole-directory reflink on macOS)
@@ -778,15 +782,89 @@ fn unpack_tar<R: std::io::Read>(reader: R, dest: &Path) -> Result<(), Box<dyn Er
 }
 
 /// The single directory `dir` contains, erroring if it holds anything else.
+/// A symlink to a directory does not count as a directory.
 pub(crate) fn single_subdir(dir: &Path) -> Result<PathBuf, Box<dyn Error>> {
     let entries: Vec<std::fs::DirEntry> = std::fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
-    if entries.len() != 1 || !entries[0].path().is_dir() {
+    if entries.len() != 1 {
         bail!(
             "expected a single package directory, found {} entries",
             entries.len()
         );
     }
+    // `DirEntry::file_type()` does not follow symlinks.
+    let file_type = entries[0].file_type()?;
+    if !file_type.is_dir() {
+        bail!(
+            "expected a single package directory, found {}",
+            describe_file_type(&file_type)
+        );
+    }
     Ok(entries[0].path())
+}
+
+/// What kind of file `file_type` is, for an error message.
+fn describe_file_type(file_type: &std::fs::FileType) -> &'static str {
+    if file_type.is_symlink() {
+        "a symbolic link"
+    } else if file_type.is_dir() {
+        "a directory"
+    } else if file_type.is_file() {
+        "a regular file"
+    } else {
+        "a special file"
+    }
+}
+
+/// Check that `dir` is a package rig can work on: a real directory, not a
+/// symbolic link, holding a `DESCRIPTION` that is a regular file, not a
+/// symbolic link, a directory, a FIFO or a device. A built package never
+/// looks different, so anything else is a broken package, and it is an
+/// error to install it. Returns the metadata of `DESCRIPTION`.
+///
+/// This works by path, so it only holds if nothing changes the files after
+/// the check: nothing does on the binary path, where no package code runs,
+/// and a source build has finished when this runs.
+pub(crate) fn check_package_dir(dir: &Path) -> Result<std::fs::Metadata, Box<dyn Error>> {
+    let meta = std::fs::symlink_metadata(dir)
+        .map_err(|err| format!("cannot find {}: {}", dir.display(), err))?;
+    if !meta.file_type().is_dir() {
+        bail!(
+            "{} is {}, not a directory",
+            dir.display(),
+            describe_file_type(&meta.file_type())
+        );
+    }
+    let desc = dir.join("DESCRIPTION");
+    let meta = std::fs::symlink_metadata(&desc)
+        .map_err(|err| format!("cannot find {}: {}", desc.display(), err))?;
+    if !meta.file_type().is_file() {
+        bail!(
+            "{} is {}, not a regular file",
+            desc.display(),
+            describe_file_type(&meta.file_type())
+        );
+    }
+    Ok(meta)
+}
+
+/// [`check_package_dir`] for what `R CMD INSTALL` built. On Unix, its
+/// `DESCRIPTION` must not have other hard links either, because
+/// [`patch_description`] rewrites it in place, and would write to the other
+/// links as well.
+fn check_built_package(dir: &Path) -> Result<(), Box<dyn Error>> {
+    let _meta = check_package_dir(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if _meta.nlink() > 1 {
+            bail!(
+                "{} has {} hard links, expected one",
+                dir.join("DESCRIPTION").display(),
+                _meta.nlink()
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Record in an installed package's `DESCRIPTION` which artifact it came from.
@@ -954,35 +1032,28 @@ where
     // compiled artifacts (`.o`/`.so`, a generated `src/Makevars`, `config.log`,
     // ...) behind, we want to build directories from a copy -- a copy of the
     // tracked sources for a git checkout, and a regular copy for anything else
-    // (a local directory, or an extracted `url::` archive in the cache).
+    // (a local directory, or an extracted `url::` archive in the cache). The
+    // copy goes into this build's own temporary directory, so that concurrent
+    // builds of the same source never share it.
     //
     // A tarball/zip or an already-built binary is unaffected -- R (or rig's
     // own unpacker) already extracts those into a throwaway location.
     let remote_type = pkg.remote.get(REMOTE_TYPE_FIELD).map(String::as_str);
-    let is_local = remote_type == Some("local");
     let is_git = matches!(remote_type, Some("git") | Some("github"));
     let package_path_abs = if package_path_abs.is_dir() {
-        let staged = if is_local {
-            crate::cache::local_pkg_build_dir(&package_path_abs)?
-        } else {
-            run_dir.path().join(package_name)
-        };
+        let staged = run_dir.path().join(package_name);
         debug!(
             "Staging package {} from {} to {} for an out-of-tree build",
             package_name,
             package_path_abs.display(),
             staged.display()
         );
-        // Removing the old copy, running git and copying the files all block,
-        // so do them off the async runtime, like the build below.
+        // Running git and copying the files block, so do them off the async
+        // runtime, like the build below.
         let copied = {
             let src = package_path_abs.clone();
             let dst = staged.clone();
             tokio::task::spawn_blocking(move || -> Result<(), String> {
-                if dst.exists() {
-                    std::fs::remove_dir_all(&dst)
-                        .map_err(|err| format!("cannot remove {}: {}", dst.display(), err))?;
-                }
                 let copied = if is_git {
                     stage_tracked_source(&src, &dst)
                 } else {
@@ -1033,13 +1104,17 @@ where
         .map_err(|err| format!("cannot run {}: {}", r_binary, err))?;
 
     if status.success() {
+        // Before `cache_build`, so that a broken build is not cached either.
+        let built = build_lib.path().join(package_name);
+        check_built_package(&built)
+            .map_err(|err| format!("the build did not produce a usable package: {}", err))?;
+
         // Before `patch_description`, so that the cached archive is what the
         // package built, and not what rig recorded in it. The provenance fields
         // are added on every install anyway, including on the installs that come
         // out of this cache.
         cache_build(pkg, build_lib.path()).await;
 
-        let built = build_lib.path().join(package_name);
         patch_description(&built, pkg)?;
         move_into_library(&build_lib, &library_path_abs, package_name)?;
 
@@ -1079,19 +1154,23 @@ where
             hint
         ));
 
-        // With `-v`, show the whole build log as well, e.g. for CI and
-        // Docker builds, where the log file is gone after the run. #535
-        if OUTPUT.is_verbose() {
-            let log = std::fs::read(&log_file_path)
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-                .unwrap_or_else(|err| format!("cannot read {}: {}", log_file_path.display(), err));
-            OUTPUT.println(&format!(
-                "--- {} ---\n{}\n--- end of {} ---",
-                log_file_path.display(),
-                log.trim_end(),
-                log_file_path.display()
-            ));
-        }
+        // Show the build log. In an interactive terminal only its tail,
+        // the file is still there to look at. Elsewhere, e.g. on CI and in
+        // Docker builds, the log file is gone after the run, so show all of
+        // it. `-v` always shows all of it. #535
+        let log = std::fs::read(&log_file_path)
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .unwrap_or_else(|err| format!("cannot read {}: {}", log_file_path.display(), err));
+        let max_lines = if OUTPUT.term().animate && !OUTPUT.is_verbose() {
+            Some(BUILD_LOG_TAIL_LINES)
+        } else {
+            None
+        };
+        OUTPUT.println(&format_build_log(
+            &log_file_path.display().to_string(),
+            &log,
+            max_lines,
+        ));
 
         debug!(
             "Installation failed for {} from {}: exit code {}",
@@ -1104,6 +1183,31 @@ where
             "Installation failed for {}",
             package_name
         ))))
+    }
+}
+
+/// How many lines of a failed build log to show in an interactive terminal.
+const BUILD_LOG_TAIL_LINES: usize = 10;
+
+/// Format the build log of a failed install for the user. With `max_lines`,
+/// show only the last that many lines, and point to the log file for the
+/// rest. Without it, show the whole log.
+fn format_build_log(path: &str, log: &str, max_lines: Option<usize>) -> String {
+    let lines: Vec<&str> = log.trim_end().lines().collect();
+    match max_lines {
+        Some(max) if lines.len() > max => format!(
+            "--- last {} lines of {} ---\n{}\n--- see {} for the full log ---",
+            max,
+            path,
+            lines[lines.len() - max..].join("\n"),
+            path
+        ),
+        _ => format!(
+            "--- {} ---\n{}\n--- end of {} ---",
+            path,
+            lines.join("\n"),
+            path
+        ),
     }
 }
 
@@ -1522,8 +1626,7 @@ pub fn install_packages(
         }
     });
 
-    let rt = tokio::runtime::Runtime::new()?;
-    let result = rt.block_on(install_package_tree_with_progress(
+    let result = crate::utils::block_on(install_package_tree_with_progress(
         packages,
         library_path,
         r_binary,
@@ -1547,6 +1650,30 @@ pub fn install_packages(
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn test_format_build_log() {
+        let log: String = (1..=15).map(|i| format!("line {}\n", i)).collect();
+
+        let full = format_build_log("x.log", &log, None);
+        assert!(full.starts_with("--- x.log ---\nline 1\n"));
+        assert!(full.ends_with("line 15\n--- end of x.log ---"));
+
+        let tail = format_build_log("x.log", &log, Some(10));
+        assert_eq!(
+            tail,
+            "--- last 10 lines of x.log ---\n\
+             line 6\nline 7\nline 8\nline 9\nline 10\n\
+             line 11\nline 12\nline 13\nline 14\nline 15\n\
+             --- see x.log for the full log ---"
+        );
+
+        // A short log is shown in full, even with a limit.
+        assert_eq!(
+            format_build_log("x.log", "a\nb\n", Some(10)),
+            "--- x.log ---\na\nb\n--- end of x.log ---"
+        );
+    }
 
     /// A `PackageInfo` for a built package at `path`, with the given provenance.
     fn info(
@@ -1652,6 +1779,181 @@ mod tests {
         .unwrap();
 
         assert!(lib.join("foo/DESCRIPTION").exists());
+    }
+
+    /// A gzipped tarball at `path` with the symlink entry `name` pointing to
+    /// `target`, plus regular files, each given as `(name, content)`.
+    #[cfg(unix)]
+    fn tarball_with_symlink(path: &Path, name: &str, target: &str, files: &[(&str, &str)]) {
+        let file = std::fs::File::create(path).unwrap();
+        let enc = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
+        let mut ar = tar::Builder::new(enc);
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::Symlink);
+        header.set_size(0);
+        header.set_mode(0o777);
+        ar.append_link(&mut header, name, target).unwrap();
+        for (name, content) in files {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(content.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            ar.append_data(&mut header, name, content.as_bytes())
+                .unwrap();
+        }
+        ar.into_inner().unwrap().finish().unwrap();
+    }
+
+    /// A binary whose `DESCRIPTION`, or whose package directory, is a
+    /// symlink is broken, and is neither installed nor kept in the unpack
+    /// cache. The symlink target is not read either.
+    #[cfg(unix)]
+    #[test]
+    fn a_binary_with_a_symlinked_description_or_directory_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let secret = tmp.path().join("secret");
+        std::fs::write(&secret, "secret\n").unwrap();
+        let elsewhere = tmp.path().join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("DESCRIPTION"), DESC).unwrap();
+
+        let cases = [
+            (
+                "desc",
+                "foo/DESCRIPTION",
+                secret.display().to_string(),
+                vec![("foo/R/foo", "x\n")],
+                "DESCRIPTION is a symbolic link, not a regular file",
+            ),
+            (
+                "dir",
+                "foo",
+                elsewhere.display().to_string(),
+                vec![],
+                "expected a single package directory, found a symbolic link",
+            ),
+        ];
+        for (case, name, target, files, msg) in cases {
+            let dir = tmp.path().join(case);
+            let lib = dir.join("lib");
+            std::fs::create_dir_all(&lib).unwrap();
+            let archive = dir.join("foo_1.0.0.tgz");
+            tarball_with_symlink(&archive, name, &target, &files);
+
+            let err = install_from_cache(
+                &info("foo", &archive, Some("abc"), &[]),
+                &archive,
+                key(&archive),
+                &lib,
+            )
+            .unwrap_err();
+            assert!(err.to_string().contains(msg), "{}: {}", case, err);
+            assert_eq!(std::fs::read_dir(&lib).unwrap().count(), 0, "{}", case);
+            assert!(
+                !dir.join("unpacked").join(key(&archive)).exists(),
+                "{}",
+                case
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&secret).unwrap(), "secret\n");
+        assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 1);
+    }
+
+    /// An unpack cache entry made by an earlier rig, which did not check it,
+    /// is checked before it is installed.
+    #[cfg(unix)]
+    #[test]
+    fn a_broken_unpack_cache_entry_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = tmp.path().join("lib");
+        std::fs::create_dir_all(&lib).unwrap();
+        let archive = tmp.path().join("foo_1.0.0.tgz");
+        tarball(&archive, "foo", DESC, &[]);
+        let unpacked = crate::built::ensure_unpacked(&archive, "foo", "foo").unwrap();
+        let secret = tmp.path().join("secret");
+        std::fs::write(&secret, "secret\n").unwrap();
+        std::fs::remove_file(unpacked.join("DESCRIPTION")).unwrap();
+        std::os::unix::fs::symlink(&secret, unpacked.join("DESCRIPTION")).unwrap();
+
+        let err = install_from_cache(
+            &info("foo", &archive, Some("abc"), &[]),
+            &archive,
+            "foo",
+            &lib,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("is a symbolic link"), "{}", err);
+        assert_eq!(std::fs::read_dir(&lib).unwrap().count(), 0);
+    }
+
+    /// A package directory `foo` under `dir`, with a regular `DESCRIPTION`.
+    fn package_dir(dir: &Path) -> PathBuf {
+        let pkg = dir.join("foo");
+        std::fs::create_dir_all(&pkg).unwrap();
+        std::fs::write(pkg.join("DESCRIPTION"), DESC).unwrap();
+        pkg
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_package_needs_a_real_directory_and_a_regular_description() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ok = package_dir(&tmp.path().join("ok"));
+        check_package_dir(&ok).unwrap();
+
+        let err = |dir: &Path| check_package_dir(dir).unwrap_err().to_string();
+
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&ok, &link).unwrap();
+        assert!(err(&link).contains("is a symbolic link, not a directory"));
+
+        let pkg = package_dir(&tmp.path().join("desc-link"));
+        std::fs::remove_file(pkg.join("DESCRIPTION")).unwrap();
+        std::os::unix::fs::symlink(ok.join("DESCRIPTION"), pkg.join("DESCRIPTION")).unwrap();
+        assert!(err(&pkg).contains("is a symbolic link, not a regular file"));
+
+        let pkg = package_dir(&tmp.path().join("desc-dir"));
+        std::fs::remove_file(pkg.join("DESCRIPTION")).unwrap();
+        std::fs::create_dir(pkg.join("DESCRIPTION")).unwrap();
+        assert!(err(&pkg).contains("is a directory, not a regular file"));
+
+        let pkg = package_dir(&tmp.path().join("desc-fifo"));
+        std::fs::remove_file(pkg.join("DESCRIPTION")).unwrap();
+        let fifo = std::ffi::CString::new(pkg.join("DESCRIPTION").to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o644) }, 0);
+        assert!(err(&pkg).contains("is a special file, not a regular file"));
+
+        let pkg = package_dir(&tmp.path().join("no-desc"));
+        std::fs::remove_file(pkg.join("DESCRIPTION")).unwrap();
+        assert!(err(&pkg).contains("cannot find"));
+
+        let file = tmp.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        assert!(err(&file).contains("is a regular file, not a directory"));
+    }
+
+    /// A junction needs no special privileges, unlike a symlink, so this
+    /// runs on every Windows machine.
+    #[cfg(windows)]
+    #[test]
+    fn a_package_directory_must_not_be_a_junction() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ok = package_dir(&tmp.path().join("ok"));
+        check_package_dir(&ok).unwrap();
+
+        let junction = tmp.path().join("junction");
+        let status = std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(&junction)
+            .arg(&ok)
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let err = check_package_dir(&junction).unwrap_err().to_string();
+        assert!(err.contains("not a directory"), "{}", err);
     }
 
     /// A binary archive is decompressed once into the shared unpack cache; a
@@ -2068,6 +2370,83 @@ exit 1"#,
         assert!(leftovers(&lib).is_empty());
     }
 
+    /// A build that leaves a symlink, a FIFO or a hard link where the package
+    /// directory or its `DESCRIPTION` should be is broken: it is not
+    /// installed or cached, and rig does not write through the link (or hang
+    /// on the FIFO).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_broken_build_is_not_installed_or_cached() {
+        let tmp = tempfile::tempdir().unwrap();
+        let other = tmp.path().join("other");
+        let elsewhere = tmp.path().join("elsewhere");
+        let cases = [
+            (
+                "desc-symlink",
+                format!(
+                    r#"mkdir -p "$lib/foo"
+ln -s '{}' "$lib/foo/DESCRIPTION""#,
+                    other.display()
+                ),
+                "is a symbolic link, not a regular file",
+            ),
+            (
+                "dir-symlink",
+                format!(r#"ln -s '{}' "$lib/foo""#, elsewhere.display()),
+                "is a symbolic link, not a directory",
+            ),
+            (
+                "desc-fifo",
+                r#"mkdir -p "$lib/foo"
+mkfifo "$lib/foo/DESCRIPTION""#
+                    .to_string(),
+                "is a special file, not a regular file",
+            ),
+            (
+                "desc-hardlink",
+                format!(
+                    r#"mkdir -p "$lib/foo"
+ln '{}' "$lib/foo/DESCRIPTION""#,
+                    other.display()
+                ),
+                "has 2 hard links",
+            ),
+        ];
+        for (case, body, msg) in cases {
+            std::fs::write(&other, DESC).unwrap();
+            std::fs::create_dir_all(&elsewhere).unwrap();
+            std::fs::write(elsewhere.join("DESCRIPTION"), DESC).unwrap();
+
+            let dir = tmp.path().join(case);
+            std::fs::create_dir_all(&dir).unwrap();
+            let (mut pkg, lib) = source_setup(&dir);
+            let cache = dir.join("built/foo_1.0.0.tar.gz");
+            pkg.built = Some(cache.clone());
+            let r = fake_r(&dir, &body);
+
+            let err = r_cmd_install::<fn(&str)>(&pkg, &lib, &r, None)
+                .await
+                .unwrap_err();
+            assert!(err.to_string().contains(msg), "{}: {}", case, err);
+            assert!(lib.join("foo").symlink_metadata().is_err(), "{}", case);
+            assert!(!cache.exists(), "{}", case);
+            assert!(leftovers(&lib).is_empty(), "{}", case);
+            assert_eq!(std::fs::read_to_string(&other).unwrap(), DESC, "{}", case);
+            assert_eq!(
+                std::fs::read_to_string(elsewhere.join("DESCRIPTION")).unwrap(),
+                DESC,
+                "{}",
+                case
+            );
+            assert_eq!(
+                std::fs::read_dir(&elsewhere).unwrap().count(),
+                1,
+                "{}",
+                case
+            );
+        }
+    }
+
     /// A library `lib` under `tmp`, and an empty temporary library in it.
     fn move_setup(tmp: &Path) -> (PathBuf, TempLibrary) {
         let lib = tmp.join("lib");
@@ -2350,6 +2729,34 @@ cp "$pkg/DESCRIPTION" "$lib/foo/DESCRIPTION"
 echo "$pkg" > "$lib/foo/built-from"
 echo "$o" > "$lib/foo/had-object""#,
         )
+    }
+
+    /// Every build of a local directory gets a copy of its own, so that
+    /// concurrent builds of the same directory cannot get in each other's
+    /// way, and nothing of a build is left behind.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_local_source_directory_is_built_from_a_copy_of_its_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("source");
+        std::fs::create_dir_all(source.join("src")).unwrap();
+        std::fs::write(source.join("DESCRIPTION"), DESC).unwrap();
+        std::fs::write(source.join("src/foo.c"), "").unwrap();
+        let (pkg, lib) = dir_source_setup(tmp.path(), &source, "local");
+        let r = fake_r_building_a_directory(tmp.path());
+
+        let mut built_from = vec![];
+        for _ in 0..2 {
+            r_cmd_install::<fn(&str)>(&pkg, &lib, &r, None)
+                .await
+                .unwrap();
+            let from = std::fs::read_to_string(lib.join("foo/built-from")).unwrap();
+            assert!(!Path::new(from.trim()).exists());
+            built_from.push(from);
+        }
+
+        assert!(!source.join("src/foo.o").exists());
+        assert_ne!(built_from[0], built_from[1]);
     }
 
     /// An extracted `url::` archive in the cache is shared by every build of

@@ -134,6 +134,20 @@ pub async fn get_at<T: DeserializeOwned>(
         .map_err(|e| format!("Cannot parse Package Manager response from {}: {}", url, e).into())
 }
 
+/// `POST` a JSON body to an endpoint and parse the JSON response.
+pub async fn post_at<T: DeserializeOwned>(
+    base: &str,
+    segments: &[&str],
+    body: &Value,
+) -> Result<T, Box<dyn Error>> {
+    let url = api_url(base, segments, &vec![])?;
+    let req =
+        crate::auth::api_request(&http_client(), reqwest::Method::POST, url.as_str()).json(body);
+    let (_, body) = send(req).await?;
+    serde_json::from_slice(&body)
+        .map_err(|e| format!("Cannot parse Package Manager response from {}: {}", url, e).into())
+}
+
 /// `GET` a paged endpoint (`_page`, `_limit`), until `limit` items, or
 /// until there are no more. A page that is shorter than the page size is the
 /// last one.
@@ -167,28 +181,32 @@ pub async fn get_paged_at<T: DeserializeOwned>(
 /// The largest page rig asks for.
 const PAGE_SIZE: usize = 100;
 
-#[tokio::main]
-async fn get_<T: DeserializeOwned>(
+fn get_<T: DeserializeOwned>(
     base: &str,
     segments: &[&str],
     q: &Query,
 ) -> Result<T, Box<dyn Error>> {
-    get_at(base, segments, q).await
+    crate::utils::block_on(async move { get_at(base, segments, q).await })
 }
 
-#[tokio::main]
-async fn get_paged_<T: DeserializeOwned>(
+fn get_paged_<T: DeserializeOwned>(
     base: &str,
     segments: &[&str],
     q: &Query,
     limit: usize,
 ) -> Result<Vec<T>, Box<dyn Error>> {
-    get_paged_at(base, segments, q, limit).await
+    crate::utils::block_on(async move { get_paged_at(base, segments, q, limit).await })
 }
 
 /// `GET <ppm>/__api__/<segments>?<q>`, parsed.
 pub fn get<T: DeserializeOwned>(segments: &[&str], q: &Query) -> Result<T, Box<dyn Error>> {
     get_(&ppm_url(), segments, q)
+}
+
+/// `POST <ppm>/__api__/<segments>` with a JSON body, parsed.
+pub fn post<T: DeserializeOwned>(segments: &[&str], body: &Value) -> Result<T, Box<dyn Error>> {
+    let base = ppm_url();
+    crate::utils::block_on(async move { post_at(&base, segments, body).await })
 }
 
 /// A paged `GET`, see [`get_paged_at`].

@@ -1,0 +1,17 @@
+[package]
+name = "rig-help"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# The `--help` text of rig. The build script renders the Markdown help files
+# in `../src/help/*.md` to colored ANSI `ABOUT_*` / `HELP_*` string constants.
+# rig uses this crate both as a normal dependency and as a build dependency
+# (its own build script needs the help text for the shell completions).
+
+[build-dependencies]
+pulldown-cmark = { version = "0.12", default-features = false }
+
+[dev-dependencies]
+# for the tests of the renderer in build/render.rs
+pulldown-cmark = { version = "0.12", default-features = false }

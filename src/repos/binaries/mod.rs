@@ -80,7 +80,7 @@ use crate::download::{
     ConditionalFetch,
 };
 use crate::output::OUTPUT;
-use crate::repos::feed::{MetadataFeed, RepoId};
+use crate::repos::feed::{resolve_download_url, MetadataFeed, RepoId};
 
 /// How long a cached index or status document is used without asking the
 /// server, matching the default in `crate::download`.
@@ -94,6 +94,7 @@ const PREFETCH_CONCURRENCY: usize = 16;
 
 pub mod blob;
 pub mod loader;
+pub mod offline;
 use crate::rversion::OsVersion;
 use crate::utils::http_client;
 use crate::utils::is_r_package_name;
@@ -175,21 +176,41 @@ pub fn binary_index_url_in(feed: &MetadataFeed, package: &str) -> String {
     format!("{}/{}.tsv.zst", feed.binaries_url, package)
 }
 
+/// The full download URL of `url`, from the binary index of `package` in
+/// `feed`, see [`resolve_download_url`]. The package files of a P3M feed
+/// come from its configured repository, see [`MetadataFeed::files`].
+pub fn resolve_index_url(feed: &MetadataFeed, package: &str, url: &str) -> String {
+    resolve_download_url(
+        &binary_index_url_in(feed, package),
+        url,
+        feed.files.as_deref(),
+    )
+}
+
 /// The cache directory of `feed`'s binary indices: CRAN's are in
 /// `<cache>/metadata/binaries`, a Bioconductor release's in a subdirectory
 /// of it, e.g. `bioc-3.22`, because the same package name may have an index
-/// in both.
+/// in both. Another CRAN feed, e.g. the own metadata of a PPM repository,
+/// has a subdirectory of its own, because its indices differ from P3M's.
 fn binary_index_dir(feed: &MetadataFeed) -> Result<PathBuf, Box<dyn Error>> {
     let dir = get_cache_dir()?.join("metadata").join("binaries");
-    Ok(match &feed.repo {
-        RepoId::Cran => dir,
+    Ok(binary_index_subdir(dir, feed))
+}
+
+fn binary_index_subdir(dir: PathBuf, feed: &MetadataFeed) -> PathBuf {
+    match &feed.repo {
+        RepoId::Cran if feed.allpackages_url == MetadataFeed::cran().allpackages_url => dir,
+        RepoId::Cran => dir.join(format!(
+            "cran-{}",
+            crate::utils::calculate_hash(&feed.allpackages_url)
+        )),
         RepoId::Bioc(v) => dir.join(format!("bioc-{}", v)),
         // A CRAN-like repository has no per-package binary indices, its
         // binaries are in its `PACKAGES` files instead.
         RepoId::Cranlike { url, .. } => {
             dir.join(format!("cranlike-{}", crate::utils::calculate_hash(url)))
         }
-    })
+    }
 }
 
 /// Reject anything that is not a plain R package name.
@@ -440,12 +461,10 @@ fn store_index(
     tsv: &[u8],
     etag: Option<String>,
 ) -> Result<Vec<u8>, Box<dyn Error>> {
-    let mut rows = parse_binaries_tsv(tsv)?;
-    // The blob holds full URLs, relative ones are relative to the index.
-    let index_url = binary_index_url_in(feed, package);
-    for row in rows.iter_mut() {
-        row.url = crate::repos::feed::resolve_download_url(&index_url, &row.url);
-    }
+    // The blob keeps the URLs as they are in the index, relative ones are
+    // relative to the index, e.g. `../2026-11-21+.../src/contrib/cli_3.6.6.tar.gz`
+    // from PPM. They are resolved when read, see [`resolve_index_url`].
+    let rows = parse_binaries_tsv(tsv)?;
     let built = blob::build(package, &rows)?;
     debug!(
         "Built binary index blob for '{}' ({} rows, {} bytes)",
@@ -476,7 +495,7 @@ fn store_index(
 /// from now instead of from when it was downloaded.
 fn restart_ttl(feed: &MetadataFeed, package: &str) {
     if let Ok(etag_path) = etag_file_in(feed, package) {
-        let _ = filetime::set_file_mtime(&etag_path, filetime::FileTime::now());
+        let _ = crate::utils::set_file_mtime(&etag_path, SystemTime::now());
     }
 }
 
@@ -565,47 +584,48 @@ pub fn prefetch_binary_indices_in(feed: &MetadataFeed, packages: &[String], ttl:
 /// Parsing an index and building its blob takes a couple of milliseconds, which
 /// is why it happens on the blocking pool: it overlaps with the requests still
 /// in flight instead of being tacked onto the end of them.
-#[tokio::main]
-async fn prefetch_all(
+fn prefetch_all(
     feed: &MetadataFeed,
     todo: &[(String, Option<String>)],
 ) -> Result<(), Box<dyn Error>> {
-    let client = http_client();
-    futures::stream::iter(todo.iter().map(|(package, etag)| {
-        let client = &client;
-        async move {
-            let url = binary_index_url_in(feed, package);
-            match fetch_optional_if_modified(client, &url, etag.as_deref()).await {
-                Err(err) => debug!("Could not prefetch {}: {}", url, err),
-                Ok(ConditionalFetch::NotFound) => {
-                    debug!("No binary index for package '{}'", package);
-                    mark_missing(feed, package);
-                }
-                Ok(ConditionalFetch::NotModified) => restart_ttl(feed, package),
-                Ok(ConditionalFetch::Fetched { bytes, etag }) => {
-                    let package = package.clone();
-                    let feed = feed.clone();
-                    let stored = tokio::task::spawn_blocking(move || {
-                        store_index(&feed, &package, &bytes, etag)
-                            .map(|_| ())
-                            .map_err(|e| {
-                                format!("Could not store binary index of '{}': {}", package, e)
-                            })
-                    })
-                    .await;
-                    match stored {
-                        Ok(Err(err)) => debug!("{}", err),
-                        Err(err) => debug!("Binary index prefetch task failed: {}", err),
-                        Ok(Ok(())) => {}
+    crate::utils::block_on(async move {
+        let client = http_client();
+        futures::stream::iter(todo.iter().map(|(package, etag)| {
+            let client = &client;
+            async move {
+                let url = binary_index_url_in(feed, package);
+                match fetch_optional_if_modified(client, &url, etag.as_deref()).await {
+                    Err(err) => debug!("Could not prefetch {}: {}", url, err),
+                    Ok(ConditionalFetch::NotFound) => {
+                        debug!("No binary index for package '{}'", package);
+                        mark_missing(feed, package);
+                    }
+                    Ok(ConditionalFetch::NotModified) => restart_ttl(feed, package),
+                    Ok(ConditionalFetch::Fetched { bytes, etag }) => {
+                        let package = package.clone();
+                        let feed = feed.clone();
+                        let stored = tokio::task::spawn_blocking(move || {
+                            store_index(&feed, &package, &bytes, etag)
+                                .map(|_| ())
+                                .map_err(|e| {
+                                    format!("Could not store binary index of '{}': {}", package, e)
+                                })
+                        })
+                        .await;
+                        match stored {
+                            Ok(Err(err)) => debug!("{}", err),
+                            Err(err) => debug!("Binary index prefetch task failed: {}", err),
+                            Ok(Ok(())) => {}
+                        }
                     }
                 }
             }
-        }
-    }))
-    .buffer_unordered(PREFETCH_CONCURRENCY)
-    .count()
-    .await;
-    Ok(())
+        }))
+        .buffer_unordered(PREFETCH_CONCURRENCY)
+        .count()
+        .await;
+        Ok(())
+    })
 }
 
 /// Open a cached blob, treating an unusable one as absent.
@@ -1021,19 +1041,51 @@ impl BinaryIndex {
 }
 
 /// The public P3M instance, and the base of the default status URL.
-const DEFAULT_PPM_URL: &str = "https://packagemanager.posit.co";
+const DEFAULT_PPM_URL: &str = PUBLIC_PPM_URL;
 
-/// Base URL of the Posit Package Manager instance rig reports on.
+/// The public P3M instance.
+pub(crate) const PUBLIC_PPM_URL: &str = "https://p3m.dev";
+
+/// Host names of the public P3M instance. `packagemanager.posit.co` is its
+/// older, longer name; both serve the same repositories.
+const PUBLIC_PPM_HOSTS: [&str; 2] = ["p3m.dev", "packagemanager.posit.co"];
+
+/// Base URL of the Posit Package Manager instance rig uses.
 ///
 /// `PACKAGEMANAGER_ADDRESS` is Posit's own variable for pointing a machine at a
 /// private P3M, so rig honors that rather than inventing a name for the same
-/// thing.
+/// thing. Because an environment variable is easy to lose (`sudo`, services,
+/// the menu bar app), the `ppm-address` key of the rig config file works,
+/// too.
 ///
 /// Note that this does *not* affect the binary index URLs of
 /// [`MetadataFeed`]: the per-package indices are rig's own derived data, and
 /// no P3M instance serves them.
 pub fn ppm_url() -> String {
-    ppm_url_from(std::env::var("PACKAGEMANAGER_ADDRESS").ok().as_deref())
+    let setting = crate::config::get_setting("PACKAGEMANAGER_ADDRESS", "ppm-address")
+        .ok()
+        .flatten();
+    ppm_url_from(setting.as_deref())
+}
+
+/// Whether [`ppm_url`] is the public P3M instance.
+pub fn ppm_is_public_instance() -> bool {
+    ppm_is_public(&ppm_url())
+}
+
+/// Whether `url` is the public P3M instance, under any of its names.
+pub fn ppm_is_public(url: &str) -> bool {
+    let rest = url
+        .trim()
+        .strip_prefix("https://")
+        .or_else(|| url.trim().strip_prefix("http://"));
+    let Some(rest) = rest else {
+        return false;
+    };
+    let rest = rest.trim_end_matches('/');
+    PUBLIC_PPM_HOSTS
+        .iter()
+        .any(|h| rest.eq_ignore_ascii_case(h))
 }
 
 /// URL of the status document of the instance [`ppm_url`] names.
@@ -1120,8 +1172,10 @@ impl PpmDistro {
 /// The public instance keeps the unsuffixed name, so the common case has a
 /// recognizable cache file and existing caches stay valid.
 fn status_cache_name(url: &str) -> String {
-    if url == format!("{}/__api__/status", DEFAULT_PPM_URL) {
-        return "p3m-status.json".to_string();
+    if let Some(base) = url.strip_suffix("/__api__/status") {
+        if ppm_is_public(base) {
+            return "p3m-status.json".to_string();
+        }
     }
     format!(
         "p3m-status-{}.json",
@@ -1457,6 +1511,44 @@ impl PpmStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn binary_index_urls_are_relative_to_the_index() {
+        let feed = MetadataFeed::at(RepoId::Cran, "http://localhost:4242/all");
+        let index = binary_index_url_in(&feed, "cli");
+        assert_eq!(index, "http://localhost:4242/all/binaries/cli.tsv.zst");
+        assert_eq!(
+            resolve_download_url(
+                &index,
+                "../2026-11-21+abc/src/contrib/cli_3.6.6.tar.gz",
+                None
+            ),
+            "http://localhost:4242/all/2026-11-21+abc/src/contrib/cli_3.6.6.tar.gz"
+        );
+        assert_eq!(
+            resolve_download_url(&index, "https://p3m.dev/cran/x.tgz", None),
+            "https://p3m.dev/cran/x.tgz"
+        );
+    }
+
+    #[test]
+    fn cran_feeds_have_separate_index_dirs() {
+        let dir = PathBuf::from("binaries");
+        let p3m = MetadataFeed::cran();
+        assert_eq!(binary_index_subdir(dir.clone(), &p3m), dir);
+
+        let all = MetadataFeed::at(RepoId::Cran, "http://localhost:4242/all");
+        let cran = MetadataFeed::at(RepoId::Cran, "http://localhost:4242/cran");
+        let all_dir = binary_index_subdir(dir.clone(), &all);
+        let cran_dir = binary_index_subdir(dir.clone(), &cran);
+        assert_ne!(all_dir, dir);
+        assert_ne!(all_dir, cran_dir);
+        assert!(all_dir
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("cran-"));
+    }
 
     fn fixture(name: &str) -> Vec<u8> {
         fs::read(PathBuf::from("tests/fixtures/binaries").join(name)).unwrap()
@@ -1844,9 +1936,9 @@ mod tests {
 
         // What the 304 path does, and what a marker older than the TTL means.
         let long_ago = SystemTime::now() - DEFAULT_TTL * 2;
-        filetime::set_file_mtime(&path, filetime::FileTime::from_system_time(long_ago)).unwrap();
+        crate::utils::set_file_mtime(&path, long_ago).unwrap();
         assert!(file_age(&path).unwrap() > DEFAULT_TTL);
-        filetime::set_file_mtime(&path, filetime::FileTime::now()).unwrap();
+        crate::utils::set_file_mtime(&path, SystemTime::now()).unwrap();
         assert!(file_age(&path).unwrap() < DEFAULT_TTL);
     }
 
@@ -1882,6 +1974,19 @@ mod tests {
     // because `cargo test` runs the whole suite in one process and a test that
     // mutates the environment races every test that reads it.
     #[test]
+    fn ppm_is_public_recognizes_both_names() {
+        assert!(ppm_is_public("https://p3m.dev"));
+        assert!(ppm_is_public("https://p3m.dev/"));
+        assert!(ppm_is_public("https://packagemanager.posit.co"));
+        assert!(ppm_is_public("https://packagemanager.posit.co/"));
+        assert!(ppm_is_public("http://P3M.dev"));
+        assert!(!ppm_is_public("https://ppm.example.com"));
+        assert!(!ppm_is_public("http://localhost:4242"));
+        assert!(!ppm_is_public("https://p3m.dev.example.com"));
+        assert!(!ppm_is_public("https://p3m.dev/cran"));
+    }
+
+    #[test]
     fn ppm_url_defaults_and_overrides() {
         assert_eq!(ppm_url_from(None), DEFAULT_PPM_URL);
         assert_eq!(ppm_url_from(Some("")), DEFAULT_PPM_URL);
@@ -1901,6 +2006,11 @@ mod tests {
     fn status_cache_name_is_per_instance() {
         let public = format!("{}/__api__/status", DEFAULT_PPM_URL);
         assert_eq!(status_cache_name(&public), "p3m-status.json");
+        // The old name of the public instance shares its cache entry.
+        assert_eq!(
+            status_cache_name("https://packagemanager.posit.co/__api__/status"),
+            "p3m-status.json"
+        );
 
         // Two instances must not share a cache entry, or one would be resolved
         // against the other's build targets.

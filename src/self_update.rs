@@ -92,28 +92,30 @@ fn tags_from_releases_page(html: &str) -> Vec<String> {
     tags
 }
 
-#[tokio::main]
-async fn latest_stable_tag() -> Result<String, Box<dyn Error>> {
-    let client = http_client_builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()?;
-    let url = format!("https://github.com/{}/releases/latest", REPO);
-    let resp = client.get(&url).send().await?;
-    let location = resp
-        .headers()
-        .get(reqwest::header::LOCATION)
-        .and_then(|v| v.to_str().ok())
-        .ok_or("GitHub did not return a redirect for the latest release")?;
-    tag_from_location_header(location).ok_or_else(|| "cannot parse latest release tag".into())
+fn latest_stable_tag() -> Result<String, Box<dyn Error>> {
+    crate::utils::block_on(async move {
+        let client = http_client_builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+        let url = format!("https://github.com/{}/releases/latest", REPO);
+        let resp = client.get(&url).send().await?;
+        let location = resp
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .ok_or("GitHub did not return a redirect for the latest release")?;
+        tag_from_location_header(location).ok_or_else(|| "cannot parse latest release tag".into())
+    })
 }
 
-#[tokio::main]
-async fn all_tags() -> Result<Vec<String>, Box<dyn Error>> {
-    let client = http_client();
-    let url = format!("https://github.com/{}/releases", REPO);
-    let resp = client.get(&url).send().await?.error_for_status()?;
-    let html = resp.text().await?;
-    Ok(tags_from_releases_page(&html))
+fn all_tags() -> Result<Vec<String>, Box<dyn Error>> {
+    crate::utils::block_on(async move {
+        let client = http_client();
+        let url = format!("https://github.com/{}/releases", REPO);
+        let resp = client.get(&url).send().await?.error_for_status()?;
+        let html = resp.text().await?;
+        Ok(tags_from_releases_page(&html))
+    })
 }
 
 // The rolling nightly release, see `.github/workflows/nightly.yml`. While a
@@ -125,28 +127,29 @@ const NIGHTLY_TAGS: [&str; 3] = ["nightly", "nightly-staging", "nightly"];
 
 // Returns the version of the current nightly build, and the index of the
 // first tag in `NIGHTLY_TAGS` that served it.
-#[tokio::main]
-async fn nightly_version() -> Result<(String, usize), Box<dyn Error>> {
-    let client = http_client();
-    let mut last_err = String::new();
-    for (idx, tag) in NIGHTLY_TAGS.iter().enumerate() {
-        let url = format!(
-            "https://github.com/{}/releases/download/{}/VERSION",
-            REPO, tag
-        );
-        match client.get(&url).send().await {
-            Ok(resp) if resp.status().is_success() => {
-                let version = resp.text().await?.trim().to_string();
-                if version.is_empty() {
-                    bail!("empty nightly version at {}", url);
+fn nightly_version() -> Result<(String, usize), Box<dyn Error>> {
+    crate::utils::block_on(async move {
+        let client = http_client();
+        let mut last_err = String::new();
+        for (idx, tag) in NIGHTLY_TAGS.iter().enumerate() {
+            let url = format!(
+                "https://github.com/{}/releases/download/{}/VERSION",
+                REPO, tag
+            );
+            match client.get(&url).send().await {
+                Ok(resp) if resp.status().is_success() => {
+                    let version = resp.text().await?.trim().to_string();
+                    if version.is_empty() {
+                        bail!("empty nightly version at {}", url);
+                    }
+                    return Ok((version, idx));
                 }
-                return Ok((version, idx));
+                Ok(resp) => last_err = format!("HTTP {} at {}", resp.status(), url),
+                Err(err) => last_err = format!("HTTP error at {}: {}", url, err),
             }
-            Ok(resp) => last_err = format!("HTTP {} at {}", resp.status(), url),
-            Err(err) => last_err = format!("HTTP error at {}: {}", url, err),
         }
-    }
-    bail!("cannot find the nightly build: {}", last_err)
+        bail!("cannot find the nightly build: {}", last_err)
+    })
 }
 
 fn resolve_target_tag(pre_release: bool) -> Result<(String, semver::Version), Box<dyn Error>> {

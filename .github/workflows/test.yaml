@@ -78,7 +78,8 @@ jobs:
         cargo clippy --all-targets -- -D warnings
         cargo test
         cargo test -p xtask
-        cargo xtask gen-help --check
+        cargo test -p rig-help
+        cargo xtask fmt-help --check
         cargo xtask gen-rvenv-shim --check
 
     - name: Build rig
@@ -130,6 +131,8 @@ jobs:
         container: ${{ fromJson(needs.linux-tests-x86_64-setup.outputs.containers) }}
     runs-on: ubuntu-latest
     name: ${{ matrix.container }} (x86_64)
+    # a normal run takes a few minutes, a stalled package mirror takes hours
+    timeout-minutes: 45
 
     steps:
     - name: Checkout
@@ -261,6 +264,8 @@ jobs:
         container: ${{ fromJson(needs.linux-tests-aarch64-setup.outputs.containers) }}
     runs-on: ubuntu-24.04-arm
     name: ${{ matrix.container }} (aarch64)
+    # a normal run takes a few minutes, a stalled package mirror takes hours
+    timeout-minutes: 45
 
     steps:
     - name: Checkout

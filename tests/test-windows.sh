@@ -155,6 +155,20 @@ teardown() {
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "rig.data.rtools$"
 
+    # the data directory holds the R and Rtools installations in user mode
+    run rig -q system dirs --data
+    echo "output = ${output}"
+    [[ "$output" = "(none in admin mode)" ]]
+    run env RIG_MODE=user rig -q system dirs --data
+    echo "output = ${output}"
+    echo "$output" | grep -q "rig.data$"
+    run env RIG_MODE=user RIG_DATA_DIR=C:\\rig-data rig -q system dirs --r
+    echo "output = ${output}"
+    [[ "$output" = "C:\\rig-data\\r" ]]
+    run env RIG_MODE=user RIG_DATA_DIR=C:\\rig-data rig -q system dirs --rtools
+    echo "output = ${output}"
+    [[ "$output" = "C:\\rig-data\\rtools" ]]
+
     # %TEMP% is already per user, so the download dir is not decorated here
     run rig -q system dirs --download
     echo "status = ${status}"

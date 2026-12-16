@@ -284,11 +284,7 @@
         ],
         "tags": [
             "ghcr.io/r-lib/rig/fedora-44-release:latest",
-            "ghcr.io/r-lib/rig/fedora-44:latest",
-            "ghcr.io/r-lib/rig/fedora-latest-release:latest",
-            "ghcr.io/r-lib/rig/fedora-latest:latest",
-            "ghcr.io/r-lib/rig/fedora-release:latest",
-            "ghcr.io/r-lib/rig/fedora:latest"
+            "ghcr.io/r-lib/rig/fedora-44:latest"
         ]
     },
     {
@@ -306,7 +302,48 @@
             "RVERSION=devel"
         ],
         "tags": [
-            "ghcr.io/r-lib/rig/fedora-44-devel:latest",
+            "ghcr.io/r-lib/rig/fedora-44-devel:latest"
+        ]
+    },
+    {
+        "name": "fedora-45-release",
+        "aliases": [
+            "fedora-45-release",
+            "fedora",
+            "fedora-45",
+            "fedora-release",
+            "release"
+        ],
+        "dir": "fedora",
+        "args": [
+            "RELEASE=45",
+            "RVERSION=release"
+        ],
+        "tags": [
+            "ghcr.io/r-lib/rig/fedora-45-release:latest",
+            "ghcr.io/r-lib/rig/fedora-45:latest",
+            "ghcr.io/r-lib/rig/fedora-latest-release:latest",
+            "ghcr.io/r-lib/rig/fedora-latest:latest",
+            "ghcr.io/r-lib/rig/fedora-release:latest",
+            "ghcr.io/r-lib/rig/fedora:latest"
+        ]
+    },
+    {
+        "name": "fedora-45-devel",
+        "aliases": [
+            "fedora-45-devel",
+            "fedora",
+            "fedora-45",
+            "fedora-devel",
+            "devel"
+        ],
+        "dir": "fedora",
+        "args": [
+            "RELEASE=45",
+            "RVERSION=devel"
+        ],
+        "tags": [
+            "ghcr.io/r-lib/rig/fedora-45-devel:latest",
             "ghcr.io/r-lib/rig/fedora-latest-devel:latest",
             "ghcr.io/r-lib/rig/fedora-devel:latest"
         ]

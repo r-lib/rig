@@ -232,41 +232,37 @@ fn build_query(query: &str) -> serde_json::Value {
     })
 }
 
-#[tokio::main]
-async fn search(
-    server: &str,
-    query: &str,
-    from: u32,
-    size: u32,
-) -> Result<SearchResult, Box<dyn Error>> {
-    let url = format!(
-        "{}/package/_search?from={}&size={}",
-        server.trim_end_matches('/'),
-        from.saturating_sub(1),
-        size
-    );
-    let resp = http_client()
-        .post(&url)
-        .timeout(Duration::from_secs(60))
-        .json(&build_query(query))
-        .send()
-        .await?;
-    let status = resp.status();
-    let body = resp.text().await?;
-    if !status.is_success() {
-        let reason = serde_json::from_str::<serde_json::Value>(&body)
-            .ok()
-            .and_then(|v| {
-                v.pointer("/error/root_cause/0/reason")
-                    .and_then(|r| r.as_str())
-                    .map(|r| r.to_string())
-            });
-        match reason {
-            Some(reason) => bail!("Search server failure ({}): {}", status, reason),
-            None => bail!("Search server failure ({})", status),
+fn search(server: &str, query: &str, from: u32, size: u32) -> Result<SearchResult, Box<dyn Error>> {
+    crate::utils::block_on(async move {
+        let url = format!(
+            "{}/package/_search?from={}&size={}",
+            server.trim_end_matches('/'),
+            from.saturating_sub(1),
+            size
+        );
+        let resp = http_client()
+            .post(&url)
+            .timeout(Duration::from_secs(60))
+            .json(&build_query(query))
+            .send()
+            .await?;
+        let status = resp.status();
+        let body = resp.text().await?;
+        if !status.is_success() {
+            let reason = serde_json::from_str::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|v| {
+                    v.pointer("/error/root_cause/0/reason")
+                        .and_then(|r| r.as_str())
+                        .map(|r| r.to_string())
+                });
+            match reason {
+                Some(reason) => bail!("Search server failure ({}): {}", status, reason),
+                None => bail!("Search server failure ({})", status),
+            }
         }
-    }
-    parse_response(&body, query, from, size)
+        parse_response(&body, query, from, size)
+    })
 }
 
 fn parse_response(

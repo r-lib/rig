@@ -110,6 +110,9 @@ const RVENV_CRAN_NAME: &str = "CRAN";
 /// The menu name of the P3M entry in the repositories file.
 const PPM_MENU_NAME: &str = "Posit Public Package Manager";
 
+/// The menu name of the CRAN entry of a private Package Manager instance.
+const INSTANCE_MENU_NAME: &str = "Posit Package Manager";
+
 /// Where a lock file target's P3M binaries live: `Some(None)` for macOS and
 /// Windows, which are served from the top-level repository, `Some(Some(name))`
 /// for Linux, with P3M's name for the target, e.g. `jammy`, which goes into
@@ -148,22 +151,127 @@ fn ppm_binary_path(platform: &str) -> Option<Option<String>> {
 /// file's package URLs point at: an `install.packages()` in the environment
 /// is by definition installing something the lock file does not have, so it
 /// should see current versions.
+#[cfg(test)]
 fn ppm_repo_url(platform: &str) -> Option<String> {
+    ppm_snapshot_url(&format!("{}/cran", ppm_url()), platform, "latest")
+}
+
+/// [`ppm_repo_url`] for the Package Manager repository at `base`, e.g.
+/// `https://p3m.dev/cran`, at `snapshot`.
+fn ppm_snapshot_url(base: &str, platform: &str, snapshot: &str) -> Option<String> {
     match ppm_binary_path(platform)? {
-        None => Some(format!("{}/cran/latest", ppm_url())),
-        Some(linux) => Some(format!("{}/cran/__linux__/{}/latest", ppm_url(), linux)),
+        None => Some(format!("{}/{}", base, snapshot)),
+        Some(linux) => Some(format!("{}/__linux__/{}/{}", base, linux, snapshot)),
     }
 }
 
-/// The P3M Bioconductor repositories of release `bioc_version`, as
-/// `(name, URL)`, under the names R and BiocManager use for them. Like
-/// [`ppm_repo_url`], the `latest` snapshot, and on Linux the binary URL of
-/// the lock file's platform.
-fn bioc_repo_urls(platform: &str, bioc_version: &str) -> Vec<(&'static str, String)> {
-    let base = match ppm_binary_path(platform).flatten() {
-        None => format!("{}/bioconductor/latest", ppm_url()),
-        Some(linux) => format!("{}/bioconductor/__linux__/{}/latest", ppm_url(), linux),
+/// The snapshot of the built-in `cran` or `bioc` entry of a lock file in
+/// the repositories file: [`lock_snapshot`] for a repository of a private
+/// Package Manager, otherwise `latest`.
+fn ppm_lock_snapshot(repo: &LockRepository) -> String {
+    match instance_repo_url(repo) {
+        Some(_) => lock_snapshot(repo),
+        None => "latest".to_string(),
+    }
+}
+
+/// The Package Manager repository of the built-in `cran` or `bioc` entry of
+/// a lock file, without the snapshot, e.g. `https://p3m.dev/cran`. The
+/// repository `default` of the configured Package Manager, unless the entry
+/// has the URL of a repository of a private instance, see
+/// [`crate::proj_repos::ProjRepos::with_instance`].
+fn ppm_repo_base(repo: &LockRepository, default: &str) -> String {
+    match instance_repo_url(repo) {
+        Some(url) => strip_ppm_snapshot(url),
+        None => format!("{}/{}", ppm_url(), default),
+    }
+}
+
+/// The URL of a Package Manager repository without its snapshot (`latest`,
+/// a transaction or a pinned snapshot) and its `__linux__/<distro>` part.
+fn strip_ppm_snapshot(url: &str) -> String {
+    let url = url.trim_end_matches('/');
+    let url = match url.rsplit_once('/') {
+        Some((rest, last)) if last == "latest" || crate::repos::detect::is_fixed_snapshot(last) => {
+            rest
+        }
+        _ => url,
     };
+    let mut segs: Vec<&str> = url.split('/').collect();
+    if segs.len() >= 2 && segs[segs.len() - 2] == "__linux__" {
+        segs.truncate(segs.len() - 2);
+    }
+    segs.join("/")
+}
+
+/// The snapshot of a Package Manager repository of a lock file in the
+/// repositories file: the transaction of a curated repository, which the
+/// lock file was solved at (see [`LockRepository::transaction`]), otherwise
+/// `latest`.
+fn lock_snapshot(repo: &LockRepository) -> String {
+    if let Some(t) = repo.transaction {
+        return t.to_string();
+    }
+    // A fixed snapshot in the URL itself, e.g. a pinned snapshot.
+    let url = repo
+        .url
+        .as_deref()
+        .unwrap_or_default()
+        .trim_end_matches('/');
+    match url.rsplit_once('/') {
+        Some((_, last)) if crate::repos::detect::is_fixed_snapshot(last) => last.to_string(),
+        _ => "latest".to_string(),
+    }
+}
+
+/// The URL of the built-in `cran` or `bioc` entry of a lock file, if it is a
+/// repository of a private Package Manager instance. Any other URL of these
+/// entries is ignored, they are P3M.
+fn instance_repo_url(repo: &LockRepository) -> Option<&str> {
+    use crate::repos::detect::RepoType;
+    let ppm = matches!(
+        repo.repo_type,
+        Some(
+            RepoType::PpmCran
+                | RepoType::PpmCranExtendedOffline
+                | RepoType::PpmBioc
+                | RepoType::PpmBiocExtendedOffline
+                | RepoType::PpmCuratedCranExternal
+                | RepoType::PpmCuratedBiocExternal
+                | RepoType::PpmCuratedCranExtendedOffline
+                | RepoType::PpmCuratedBiocExtendedOffline
+                | RepoType::PpmMixedCranExternal
+                | RepoType::PpmMixedCranExtendedOffline
+                | RepoType::PpmOther
+                | RepoType::PpmGit
+                | RepoType::PpmLocal
+        )
+    );
+    repo.url.as_deref().filter(|_| ppm)
+}
+
+/// The Bioconductor repositories of release `bioc_version` of the Package
+/// Manager repository at `base`, see [`ppm_repo_base`], as `(name, URL)`,
+/// under the names R and BiocManager use for them. Like [`ppm_repo_url`], the
+/// `latest` snapshot, and on Linux the binary URL of the lock file's
+/// platform.
+fn bioc_repo_urls(
+    platform: &str,
+    base: &str,
+    snapshot: &str,
+    bioc_version: &str,
+) -> Vec<(&'static str, String)> {
+    let base = match ppm_binary_path(platform).flatten() {
+        None => format!("{}/{}", base, snapshot),
+        Some(linux) => format!("{}/__linux__/{}/{}", base, linux, snapshot),
+    };
+    bioc_mirror_urls(&base, bioc_version)
+}
+
+/// The Bioconductor repositories of release `bioc_version` under `base`,
+/// e.g. a Bioconductor mirror, as `(name, URL)`, see [`bioc_repo_urls`].
+fn bioc_mirror_urls(base: &str, bioc_version: &str) -> Vec<(&'static str, String)> {
+    let base = base.trim_end_matches('/');
     [
         ("BioCsoft", "bioc"),
         ("BioCann", "data/annotation"),
@@ -1391,22 +1499,46 @@ fn repositories_contents(
     let mut data = vec![];
     // The lock file only lists the repositories that are on. Without `cran`
     // the first of the project's own repositories is the main one.
-    let cran_enabled = repos.iter().any(|r| r.is_cran());
+    let cran = repos.iter().find(|r| r.is_cran());
+    let cran_enabled = cran.is_some();
     let url_repos: Vec<&LockRepository> = repos
         .iter()
         .filter(|r| !r.is_cran() && !r.is_bioc() && r.url.is_some())
         .collect();
-    match ppm_repo_url(platform).filter(|_| cran_enabled) {
+    // A `cran` entry with the URL of a server that is not Package Manager,
+    // e.g. an internal CRAN mirror, is the main repository as it is.
+    let cran_mirror =
+        cran.and_then(|c| c.url.as_deref().filter(|_| instance_repo_url(c).is_none()));
+    match cran
+        .filter(|_| cran_mirror.is_none())
+        .and_then(|c| ppm_snapshot_url(&ppm_repo_base(c, "cran"), platform, &ppm_lock_snapshot(c)))
+    {
         // `rig proj sync` installs P3M binaries for the lock file's target,
         // so an `install.packages()` in the environment should reach the
         // same packages. That means P3M first, at the target's own binary
         // URL -- the project's own repositories keep their names and follow
         // it at lower precedence.
-        Some(url) => data.push(entry(RVENV_CRAN_NAME, &url, PPM_MENU_NAME)),
+        Some(url) => {
+            let menu = if cran.and_then(instance_repo_url).is_some() {
+                INSTANCE_MENU_NAME
+            } else {
+                PPM_MENU_NAME
+            };
+            data.push(entry(RVENV_CRAN_NAME, &url, menu))
+        }
         // A source-only lock file has no P3M target, so there is nothing to
-        // prefer over what the project asks for.
+        // prefer over what the project asks for. A private Package Manager's
+        // CRAN repository is still the main one.
+        None if cran_mirror.is_some() => {
+            let url = cran_mirror.unwrap_or(RVENV_DEFAULT_REPO_URL);
+            data.push(entry(RVENV_CRAN_NAME, url, "CRAN"))
+        }
         None if url_repos.is_empty() && cran_enabled => {
-            data.push(entry(RVENV_CRAN_NAME, RVENV_DEFAULT_REPO_URL, "CRAN"))
+            let url = cran
+                .and_then(|c| instance_repo_url(c).and(c.snapshot_url.as_deref()))
+                .or_else(|| cran.and_then(instance_repo_url))
+                .unwrap_or(RVENV_DEFAULT_REPO_URL);
+            data.push(entry(RVENV_CRAN_NAME, url, "CRAN"))
         }
         None => {}
     }
@@ -1416,19 +1548,55 @@ fn repositories_contents(
         // is.
         if r.is_bioc() {
             if let Some(v) = bioc_version {
-                for (name, url) in bioc_repo_urls(platform, v) {
+                // A Bioconductor mirror, not Package Manager, has the
+                // releases at its root, without snapshots.
+                let urls = match r.url.as_deref().filter(|_| instance_repo_url(r).is_none()) {
+                    Some(mirror) => bioc_mirror_urls(mirror, v),
+                    None => bioc_repo_urls(
+                        platform,
+                        &ppm_repo_base(r, "bioconductor"),
+                        &ppm_lock_snapshot(r),
+                        v,
+                    ),
+                };
+                for (name, url) in urls {
                     data.push(entry(name, &url, name));
                 }
             }
             continue;
         }
-        // CRAN is P3M, above, whatever URL the entry has.
+        // CRAN is above: P3M or the Package Manager or mirror of the entry.
         if r.is_cran() {
             continue;
         }
         let Some(url) = &r.url else {
             continue;
         };
+        // A Bioconductor repository of a private Package Manager, e.g. a
+        // curated one, has R's Bioconductor repositories below it.
+        if matches!(
+            r.repo_type,
+            Some(
+                crate::repos::detect::RepoType::PpmBioc
+                    | crate::repos::detect::RepoType::PpmBiocExtendedOffline
+                    | crate::repos::detect::RepoType::PpmCuratedBiocExternal
+                    | crate::repos::detect::RepoType::PpmCuratedBiocExtendedOffline
+            )
+        ) {
+            if let Some(v) = bioc_version {
+                let base = strip_ppm_snapshot(url);
+                for (sub, url) in bioc_repo_urls(platform, &base, &lock_snapshot(r), v) {
+                    let name = format!("{}-{}", r.name, sub);
+                    if !data.iter().any(|e: &RepoFileEntry| e.name == name) {
+                        data.push(entry(&name, &url, &name));
+                    }
+                }
+            }
+            continue;
+        }
+        // A curated repository is at the transaction the lock file was
+        // solved at, so `install.packages()` sees the same packages.
+        let url = r.snapshot_url.as_ref().unwrap_or(url);
         let is_first = url_repos.first().is_some_and(|f| std::ptr::eq(*f, r));
         let name = if is_first && !first_is_ppm {
             RVENV_CRAN_NAME
@@ -1461,7 +1629,33 @@ fn render(template: &str, venv: &Path, name: &str, r_binary: &Path) -> String {
         .replace("@RVENV@", &r_path(venv).display().to_string())
         .replace("@RVENV_NAME@", name)
         .replace("@R_BINARY@", &r_binary.display().to_string())
+        .replace("@R_HOME@", &r_home_of(r_binary).display().to_string())
         .replace("@RVENV_EXPORTS@", shell_exports().trim_end())
+}
+
+/// The R home directory (`R.home()`) of the R installation that `r_binary`
+/// (its `bin/R` or `bin/Rscript`) belongs to. The `.rvenv/bin/R` wrapper
+/// writes it into an `R_HOME_DIR=` line, which is what Positron reads to
+/// find the R installation behind a `bin/R` script.
+///
+/// If the installation cannot be inspected, guess from the usual layout:
+/// `lib/R` under the installation directory on Linux, the installation
+/// directory itself on macOS.
+fn r_home_of(r_binary: &Path) -> PathBuf {
+    let base = r_binary
+        .parent()
+        .and_then(|bin| bin.parent())
+        .unwrap_or_else(|| Path::new(""));
+    if let Some(home) = crate::common::installed_r_home(&base.to_string_lossy()) {
+        // Rebuilt from its components, to drop the trailing `/` that
+        // `installed_r_home` leaves when the R home is `base` itself.
+        return home.components().collect();
+    }
+    if cfg!(target_os = "linux") {
+        base.join("lib").join("R")
+    } else {
+        base.to_path_buf()
+    }
 }
 
 /// The `export` lines of the `.rvenv/bin/R` wrapper, from
@@ -2372,8 +2566,52 @@ mod tests {
 
     /// The scripts use `@` themselves (`"$@"`, `@echo off`), so look for the
     /// template's placeholders by name rather than for a stray `@`.
+    #[test]
+    fn r_home_of_finds_the_r_home_of_an_installation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let header = |home: &Path| {
+            let inc = home.join("include");
+            fs::create_dir_all(&inc).unwrap();
+            fs::write(inc.join("Rversion.h"), "").unwrap();
+        };
+
+        // Linux: `<root>/<version>/bin/R`, R home in `lib/R`.
+        let linux = tmp.path().join("linux").join("4.6.1");
+        header(&linux.join("lib").join("R"));
+        assert_eq!(
+            r_home_of(&linux.join("bin").join("R")),
+            linux.join("lib").join("R")
+        );
+        assert_eq!(
+            r_home_of(&linux.join("bin").join("Rscript")),
+            linux.join("lib").join("R")
+        );
+
+        // macOS: `bin/R` right in the R home.
+        let macos = tmp.path().join("macos").join("4.6-arm64");
+        header(&macos);
+        assert_eq!(r_home_of(&macos.join("bin").join("R")), macos);
+    }
+
+    #[test]
+    fn r_home_of_guesses_for_a_missing_installation() {
+        let base = Path::new("/no/such/R/4.6");
+        let expected = if cfg!(target_os = "linux") {
+            base.join("lib").join("R")
+        } else {
+            base.to_path_buf()
+        };
+        assert_eq!(r_home_of(&base.join("bin").join("R")), expected);
+    }
+
     fn assert_no_placeholders(body: &str, file: &str) {
-        for placeholder in ["@RVENV@", "@RVENV_NAME@", "@R_BINARY@", "@RVENV_EXPORTS@"] {
+        for placeholder in [
+            "@RVENV@",
+            "@RVENV_NAME@",
+            "@R_BINARY@",
+            "@R_HOME@",
+            "@RVENV_EXPORTS@",
+        ] {
             assert!(
                 !body.contains(placeholder),
                 "{} is still in {}",
@@ -2502,6 +2740,18 @@ mod tests {
             // The environment comes from `rvenv_env_vars`, relative to
             // $RVENV, which the wrapper works out from its own location.
             assert!(body.contains("RVENV=$(cd \"$RVENV/..\" && pwd)"));
+            // Positron reads the first `R_HOME_DIR=` line of a `bin/R`
+            // script to find the R installation.
+            let r_home_line = body
+                .lines()
+                .find(|l| l.starts_with("R_HOME_DIR="))
+                .expect("the wrapper has an R_HOME_DIR line");
+            assert_eq!(
+                r_home_line,
+                format!("R_HOME_DIR=\"{}\"", r_home_of(&cfg.r_binary).display())
+            );
+            // Exporting it would hand it to R, which sets its own.
+            assert!(!body.contains("export R_HOME"));
             for (name, value) in rvenv_env_vars(Path::new("$RVENV")) {
                 if name == "RVENV" {
                     continue;
@@ -2612,6 +2862,47 @@ mod tests {
     }
 
     #[test]
+    fn a_cran_and_bioc_mirror_replace_ppm() {
+        use crate::repos::detect::RepoType;
+        let repos = vec![
+            LockRepository {
+                repo_type: Some(RepoType::Bioc),
+                ..repo_at("bioc", "https://bioc.example.com/")
+            },
+            LockRepository {
+                repo_type: Some(RepoType::Cran),
+                ..repo_at("cran", "https://cran.example.com")
+            },
+        ];
+        let c = repositories_contents("jammy-x86_64", &repos, Some("3.22"));
+        let rows: Vec<(&str, &str)> = c
+            .data
+            .iter()
+            .map(|e| (e.name.as_str(), e.url.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                ("CRAN", "https://cran.example.com"),
+                ("BioCsoft", "https://bioc.example.com/packages/3.22/bioc"),
+                (
+                    "BioCann",
+                    "https://bioc.example.com/packages/3.22/data/annotation"
+                ),
+                (
+                    "BioCexp",
+                    "https://bioc.example.com/packages/3.22/data/experiment"
+                ),
+                (
+                    "BioCworkflows",
+                    "https://bioc.example.com/packages/3.22/workflows"
+                ),
+                ("BioCbooks", "https://bioc.example.com/packages/3.22/books"),
+            ]
+        );
+    }
+
+    #[test]
     fn a_linux_target_gets_its_own_binary_url() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
@@ -2693,6 +2984,144 @@ mod tests {
                     "https://example.com/extra".to_string()
                 ),
             ]
+        );
+    }
+
+    #[test]
+    fn private_instance_repositories_are_used_for_cran_and_bioc() {
+        use crate::repos::detect::RepoType;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let typed = |name: &str, url: &str, t: RepoType| LockRepository {
+            repo_type: Some(t),
+            ..repo_at(name, url)
+        };
+        let repos = vec![
+            typed(
+                "bioc",
+                "https://ppm.acme.com/bioconductor/latest",
+                RepoType::PpmBioc,
+            ),
+            typed(
+                "cran",
+                "https://ppm.acme.com/all/latest",
+                RepoType::PpmOther,
+            ),
+        ];
+        rvenv_sync(root, &test_cfg_for("jammy-x86_64"), &repos, Some("3.23")).unwrap();
+        let written = written_repositories(root);
+        assert_eq!(
+            written[0].2,
+            "https://ppm.acme.com/all/__linux__/jammy/latest"
+        );
+        assert_eq!(
+            written[1].2,
+            "https://ppm.acme.com/bioconductor/__linux__/jammy/latest/packages/3.23/bioc"
+        );
+        assert_eq!(written[0].1, INSTANCE_MENU_NAME);
+    }
+
+    #[test]
+    fn curated_repositories_are_at_the_locked_transaction() {
+        use crate::repos::detect::RepoType;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let curated = |name: &str, url: &str, t: i64| LockRepository {
+            repo_type: Some(RepoType::PpmCuratedCranExternal),
+            transaction: Some(t),
+            snapshot_url: Some(format!("{}/{}", url.strip_suffix("/latest").unwrap(), t)),
+            ..repo_at(name, url)
+        };
+        // The built-in `cran` entry of a private instance, at its binary
+        // URL, and a project repository.
+        let repos = vec![
+            curated("cran", "https://ppm.acme.com/curated/latest", 63),
+            curated("cc", "https://ppm.acme.com/cc/latest", 70),
+        ];
+        rvenv_sync(root, &test_cfg_for("jammy-x86_64"), &repos, None).unwrap();
+        let written = written_repositories(root);
+        assert_eq!(
+            written[0].2,
+            "https://ppm.acme.com/curated/__linux__/jammy/63"
+        );
+        assert_eq!(written[1].2, "https://ppm.acme.com/cc/70");
+    }
+
+    #[test]
+    fn ppm_urls_lose_their_snapshot() {
+        for url in [
+            "https://ppm.acme.com/cb",
+            "https://ppm.acme.com/cb/latest",
+            "https://ppm.acme.com/cb/25/",
+            "https://ppm.acme.com/cb/__linux__/jammy/latest",
+            "https://ppm.acme.com/cb/2026-12-11+NeSUXTUR",
+        ] {
+            assert_eq!(
+                strip_ppm_snapshot(url),
+                "https://ppm.acme.com/cb",
+                "{}",
+                url
+            );
+        }
+    }
+
+    #[test]
+    fn curated_bioc_repositories_are_at_the_locked_transaction() {
+        use crate::repos::detect::RepoType;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let repos = vec![
+            builtin("cran"),
+            LockRepository {
+                repo_type: Some(RepoType::PpmCuratedBiocExternal),
+                transaction: Some(25),
+                snapshot_url: Some("https://ppm.acme.com/cb/25".to_string()),
+                ..repo_at("cb", "https://ppm.acme.com/cb/latest")
+            },
+            // A pinned snapshot in the URL, without a transaction.
+            LockRepository {
+                repo_type: Some(RepoType::PpmCuratedBiocExternal),
+                ..repo_at("pinned", "https://ppm.acme.com/pinned/2026-12-11+NeSUXTUR")
+            },
+        ];
+        rvenv_sync(root, &test_cfg(), &repos, Some("3.23")).unwrap();
+        let written = written_repositories(root);
+        let url = |name: &str| {
+            written
+                .iter()
+                .find(|w| w.0 == name)
+                .map(|w| w.2.clone())
+                .unwrap()
+        };
+        assert_eq!(
+            url("cb-BioCsoft"),
+            "https://ppm.acme.com/cb/25/packages/3.23/bioc"
+        );
+        assert_eq!(
+            url("pinned-BioCsoft"),
+            "https://ppm.acme.com/pinned/2026-12-11+NeSUXTUR/packages/3.23/bioc"
+        );
+    }
+
+    #[test]
+    fn a_private_bioc_repository_has_the_bioc_subrepositories() {
+        use crate::repos::detect::RepoType;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let repos = vec![
+            builtin("cran"),
+            LockRepository {
+                repo_type: Some(RepoType::PpmBioc),
+                ..repo_at("curated-bioc", "https://ppm.acme.com/curated-bioc/latest")
+            },
+        ];
+        rvenv_sync(root, &test_cfg(), &repos, Some("3.23")).unwrap();
+        let written = written_repositories(root);
+        assert_eq!(written.len(), 6);
+        assert_eq!(written[1].0, "curated-bioc-BioCsoft");
+        assert_eq!(
+            written[1].2,
+            "https://ppm.acme.com/curated-bioc/latest/packages/3.23/bioc"
         );
     }
 
@@ -2812,7 +3241,9 @@ mod tests {
     }
 
     #[test]
-    fn a_project_repository_called_cran_does_not_duplicate_the_name() {
+    fn a_cran_entry_with_a_url_does_not_duplicate_the_name() {
+        // The `cran` entry with the URL of a CRAN mirror is the main
+        // repository, instead of P3M, and it is there only once.
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         let repos = vec![
@@ -2824,8 +3255,8 @@ mod tests {
             written_repositories(root),
             vec![(
                 "CRAN".to_string(),
-                PPM_MENU_NAME.to_string(),
-                format!("{}/cran/latest", ppm_url())
+                "CRAN".to_string(),
+                "https://cran.r-project.org".to_string()
             )]
         );
     }

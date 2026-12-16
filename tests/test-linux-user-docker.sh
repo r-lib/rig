@@ -14,6 +14,22 @@ set -e
 
 cd /work
 
+source /etc/os-release
+
+# download.opensuse.org redirects to cdn.opensuse.org, which often stalls in
+# CI, and then zypper hangs refreshing the repositories. Use a full mirror
+# instead, like tests/test-linux-docker.sh. Set OPENSUSE_MIRROR= to keep the
+# default repositories.
+OPENSUSE_MIRROR=${OPENSUSE_MIRROR-https://ftp.gwdg.de/pub/opensuse}
+if [[ "$ID" == "opensuse-leap" && -n "$OPENSUSE_MIRROR" ]]; then
+    sed -i -E "s|https?://download\.opensuse\.org|${OPENSUSE_MIRROR}|" \
+        /etc/zypp/repos.d/*.repo
+    for i in 1 2 3; do
+        zypper --non-interactive --gpg-auto-import-keys refresh && break
+        sleep 10
+    done
+fi
+
 if command -v apt-get >/dev/null 2>&1; then
     apt-get update
     apt-get install -y ca-certificates debianutils libexpat1

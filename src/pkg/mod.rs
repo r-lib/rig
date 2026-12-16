@@ -24,11 +24,11 @@ use crate::dcf::{Package, RDepType, RPackageVersion};
 use crate::output::OUTPUT;
 use crate::proj::BASE_PKGS;
 use crate::repos::cranlike_metadata::{self, ArchivedPackage};
-use crate::repos::detect::{DetectedRepo, RepoType};
+use crate::repos::detect::{describe, DetectedRepo, RepoType};
 use crate::repos::feed::{BiocSetting, CranlikeRepo, MetadataFeed, PkgRepo, RepoId};
 use crate::repos::get_repos_config;
 use crate::repos::interpret_repos_args::ReposSetupArgs;
-use crate::repos::protocol::repos_for;
+use crate::repos::protocol::{repos_for, with_ppm_files};
 use crate::repos::repo_types::resolve_repo;
 use crate::repos::{
     configured_repos, interpret_pkg_repos_args, repos_with_setup, resolve_bioc_vars, PkgReposArgs,
@@ -250,8 +250,9 @@ pub(crate) fn repo_settings() -> Result<HashMap<String, RepoSettings>, Box<dyn E
 /// type, see [`repos_for`]: the type in `settings`, or the one `resolve`
 /// detects. R's `@CRAN@` placeholder is the CRAN cloud mirror. Bioconductor
 /// entries are dropped if `bioc_enabled` is false. A Bioconductor feed needs
-/// `bioc_version`, without it the entry is a CRAN-like repository. Repeated
-/// feeds and URLs are dropped.
+/// `bioc_version`, without it the entry is a CRAN-like repository. A mixed
+/// Package Manager repository is more than its feed, so it is always used
+/// according to its type. Repeated feeds and URLs are dropped.
 fn repos_from_entries(
     entries: &[(String, String)],
     settings: &HashMap<String, RepoSettings>,
@@ -269,11 +270,13 @@ fn repos_from_entries(
             .cloned()
             .unwrap_or_default();
         let extend = setting.extend.unwrap_or(true);
+        let mixed = setting.repo_type == Some(RepoType::PpmMixedCranExternal);
         let feed = setting
             .metadata
             .as_deref()
-            .filter(|_| extend)
-            .and_then(|m| MetadataFeed::from_metadata_url(m, bioc_version));
+            .filter(|_| extend && !mixed)
+            .and_then(|m| MetadataFeed::from_metadata_url(m, bioc_version))
+            .map(|feed| ppm_entry_files(feed, url, setting.repo_type));
         let repos = match feed {
             Some(feed) => vec![PkgRepo::Extended(feed)],
             None => {
@@ -293,6 +296,38 @@ fn repos_from_entries(
         }
     }
     out
+}
+
+// `feed`, the extended metadata of the entry at `url`, with its package files
+// downloaded from that repository, if it is a repository of a private
+// Package Manager instance, see [`with_ppm_files`]. Otherwise they would come
+// from p3m.dev.
+fn ppm_entry_files(feed: MetadataFeed, url: &str, repo_type: Option<RepoType>) -> MetadataFeed {
+    match repo_type {
+        Some(t @ (RepoType::PpmCran | RepoType::PpmBioc | RepoType::PpmOther)) => {
+            with_ppm_files(feed, &describe(url, t))
+        }
+        // A curated repository: the feed, filtered to its packages.
+        Some(t @ (RepoType::PpmCuratedCranExternal | RepoType::PpmCuratedBiocExternal)) => {
+            let d = describe(url, t);
+            let (Some(base), Some(repo)) = (d.ppm_base.clone(), d.ppm_repo.clone()) else {
+                return feed;
+            };
+            let bioc_version = match &feed.repo {
+                crate::repos::feed::RepoId::Bioc(v) => Some(v.clone()),
+                _ => None,
+            };
+            let snapshot = d.snapshot.clone().filter(|s| s != "latest");
+            with_ppm_files(feed, &d).with_curated(crate::repos::feed::CuratedRepo {
+                base,
+                repo,
+                bioc_version,
+                snapshot,
+                latest: false,
+            })
+        }
+        _ => feed,
+    }
 }
 
 // Whether two repositories are the same feed, or have the same URL.
@@ -507,10 +542,11 @@ fn repo_versions(args: &ArgMatches, package: &str) -> Result<Vec<Package>, Box<d
     crate::solver::PackageVersionLoader::load_versions(&loader, package)
 }
 
-/// Whether `pkg` comes from CRAN's metadata feed, so P3M's manifests have
-/// its full DESCRIPTION.
+/// Whether `pkg` comes from CRAN's metadata feed, and from CRAN itself (see
+/// [`crate::dcf::is_cran_source`]), so P3M's manifests have its full
+/// DESCRIPTION.
 fn is_cran(pkg: &Package) -> bool {
-    pkg.repository == Some(RepoId::Cran)
+    pkg.repository == Some(RepoId::Cran) && crate::dcf::is_cran_source(pkg.ppm_source.as_deref())
 }
 
 /// The DESCRIPTION of a non-CRAN package version: the full one from the
@@ -1039,6 +1075,110 @@ mod tests {
                 PkgRepo::Extended(MetadataFeed::cran()),
                 PkgRepo::Cranlike(CranlikeRepo::new("acme", "https://cran.acme.com")),
             ]
+        );
+    }
+
+    #[test]
+    fn private_ppm_entries_download_from_the_instance() {
+        let setting = |metadata: &str, rtype: RepoType| RepoSettings {
+            metadata: Some(metadata.to_string()),
+            repo_type: Some(rtype),
+            extend: None,
+        };
+        let settings = HashMap::from([
+            (
+                "curated-cran".to_string(),
+                setting("https://ppm.r-pkg.org/v1", RepoType::PpmOther),
+            ),
+            (
+                "biocsoft".to_string(),
+                setting("https://ppm-bioc.r-pkg.org/v1/%v", RepoType::PpmBioc),
+            ),
+        ]);
+        let repos = repos_from_entries(
+            &entries(&[
+                ("curated-cran", "https://ppm.acme.com/curated-cran/latest"),
+                (
+                    "BioCsoft",
+                    "https://ppm.acme.com/bioconductor/latest/packages/3.22/bioc",
+                ),
+            ]),
+            &settings,
+            true,
+            Some("3.22"),
+            &no_detect,
+        );
+        assert_eq!(
+            repos,
+            vec![
+                PkgRepo::Extended(
+                    MetadataFeed::cran().with_files("https://ppm.acme.com/curated-cran")
+                ),
+                PkgRepo::Extended(
+                    MetadataFeed::bioc("3.22").with_files("https://ppm.acme.com/bioconductor")
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn curated_ppm_entries_are_filtered() {
+        use crate::repos::feed::CuratedRepo;
+        let setting = |metadata: &str, rtype: RepoType| RepoSettings {
+            metadata: Some(metadata.to_string()),
+            repo_type: Some(rtype),
+            extend: None,
+        };
+        let settings = HashMap::from([
+            (
+                "curated-cran".to_string(),
+                setting("https://ppm.r-pkg.org/v1", RepoType::PpmCuratedCranExternal),
+            ),
+            (
+                "curated-bioc-biocsoft".to_string(),
+                setting(
+                    "https://ppm-bioc.r-pkg.org/v1/%v",
+                    RepoType::PpmCuratedBiocExternal,
+                ),
+            ),
+        ]);
+        let repos = repos_from_entries(
+            &entries(&[
+                (
+                    "curated-cran",
+                    "https://ppm.acme.com/curated-cran/__linux__/jammy/latest",
+                ),
+                (
+                    "curated-bioc-BioCsoft",
+                    "https://ppm.acme.com/curated-bioc/latest/packages/3.22/bioc",
+                ),
+            ]),
+            &settings,
+            true,
+            Some("3.22"),
+            &no_detect,
+        );
+        let curated = |repo: &str, bioc: Option<&str>| CuratedRepo {
+            base: "https://ppm.acme.com".to_string(),
+            repo: repo.to_string(),
+            bioc_version: bioc.map(|v| v.to_string()),
+            ..Default::default()
+        };
+        assert_eq!(
+            repos,
+            vec![
+                PkgRepo::Extended(MetadataFeed::cran().with_curated(curated("curated-cran", None))),
+                PkgRepo::Extended(
+                    MetadataFeed::bioc("3.22").with_curated(curated("curated-bioc", Some("3.22")))
+                ),
+            ]
+        );
+        let PkgRepo::Extended(cran) = &repos[0] else {
+            unreachable!()
+        };
+        assert_eq!(
+            cran.files.as_deref(),
+            Some("https://ppm.acme.com/curated-cran")
         );
     }
 

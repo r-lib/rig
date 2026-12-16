@@ -87,7 +87,7 @@ fn compute_plan(receipt: &Receipt) -> Result<UninstallPlan, Box<dyn Error>> {
         bin_path,
         bindir,
         receipt_path: receipt_path()?,
-        data_dir: crate::cache::get_data_dir()?,
+        data_dir: crate::cache::get_app_data_dir()?,
     })
 }
 

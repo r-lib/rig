@@ -34,6 +34,7 @@ pub fn escalate(task: &str) -> Result<(), Box<dyn Error>> {
             "RIG_HOME",
             "RIG_BINARY_DIR",
             "RIG_CACHE_DIR",
+            "RIG_DATA_DIR",
             "RIG_DOWNLOAD_DIR",
             "RIG_FONTS_SHA256",
             "RIG_FONTS_URL",
@@ -57,6 +58,7 @@ pub fn escalate(task: &str) -> Result<(), Box<dyn Error>> {
             "SSL_CERT_DIR",
             "RIG_PLATFORM",
             "RIG_SYSTEM_CERT_FILE",
+            "PACKAGEMANAGER_ADDRESS",
         ])?;
     }
 

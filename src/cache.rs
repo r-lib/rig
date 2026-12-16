@@ -258,21 +258,6 @@ pub fn url_pkg_dir(url: &str) -> Option<PathBuf> {
     Some(cache.join("url-pkgs").join(&hash[..16]))
 }
 
-/// `<cache>/local-pkgs/<hash-of-path>`, the staging directory an out-of-tree
-/// build of a `local::` path package is done in, so `R CMD INSTALL` never
-/// writes build artifacts (`.o`/`.so`, a generated `src/Makevars`,
-/// `config.log`, ...) into the user's own source directory.
-///
-/// Unlike [`git_mirror_dir`]/[`url_pkg_dir`], this always returns a usable
-/// directory, `--no-cache` included: `get_cache_dir()` already falls back to
-/// the ephemeral no-cache directory in that case, and a local build always
-/// needs somewhere to be staged.
-pub fn local_pkg_build_dir(path: &Path) -> Result<PathBuf, Box<dyn Error>> {
-    let cache = get_cache_dir()?;
-    let hash = crate::utils::calculate_hash(&path.to_string_lossy());
-    Ok(cache.join("local-pkgs").join(&hash[..16]))
-}
-
 static EPHEMERAL_CACHE_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 fn ephemeral_cache_dir() -> Result<PathBuf, Box<dyn Error>> {
@@ -331,11 +316,15 @@ pub fn remove_download_if_no_cache(path: &Path) {
     }
 }
 
-/// Get the project data directory
+/// Get rig's application data directory
 ///
-/// Returns the data directory for the rig application.
-/// This is used for storing persistent application data like configuration files.
-pub fn get_data_dir() -> Result<PathBuf, Box<dyn Error>> {
+/// The platform's per-user application data directory for rig, e.g.
+/// `~/.local/share/rig` on Linux and
+/// `~/Library/Application Support/com.gaborcsardi.rig` on macOS. It holds
+/// the configuration file and the install receipt. This is not the rig data
+/// directory that holds the user-mode R installations, see
+/// `crate::utils::get_rig_data_dir()`.
+pub fn get_app_data_dir() -> Result<PathBuf, Box<dyn Error>> {
     let data_dir = ProjectDirs::from("com", "gaborcsardi", "rig")
         .ok_or("Cannot determine data directory")?
         .data_dir()

@@ -14,6 +14,7 @@
 - [ ] Update NEWS header to remove `(not released yet)`
 - [ ] Build signed and notarized macOS packages locally:
   ```
+  export RIG_ALLPACKAGES_REFRESH=1
   export AC_PASSWORD=...
   export TEAM_ID=...
   sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
@@ -77,5 +78,4 @@
     --urls "https://github.com/r-lib/rig/releases/download/v${VERSION}/rig-windows-${VERSION}.exe" \
     --submit 'Posit.rig'
     ```
-- [ ] Update the `latest` tag and release on GH.
 - [ ] toot

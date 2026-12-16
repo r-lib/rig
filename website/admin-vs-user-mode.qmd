@@ -200,8 +200,15 @@ config key:
   `/usr/local/bin` (admin) or `~/.local/bin` (user). If you change this,
   rig never modifies your shell config files or your `PATH` in the
   Windows registry.
+- **Data directory**: `RIG_DATA_DIR` env var, or the `data-dir` config key.
+  In user mode this is where rig keeps the R installations (in `r`), and on
+  Linux the files the portable R builds share (libraries, CA certificates,
+  fonts). On Windows it also holds Rtools (in `rtools`). Defaults to
+  `~/.local/share/rig` (`%APPDATA%\rig\data` on Windows). In admin mode R goes
+  to its system-wide location and the shared files on Linux to `/opt/rig`.
 - **R install root**: `RIG_R_INSTALL_DIR` env var, or the `r-install-dir`
-  config key. This only takes effect in user mode. In admin mode R is installed
+  config key. This moves only the R installations; the rest stays in the data
+  directory. This only takes effect in user mode. In admin mode R is installed
   by the platform installer (the Apple `.pkg`, the Windows installer, or a Linux
   distribution package) to its fixed system location and cannot be relocated.
 

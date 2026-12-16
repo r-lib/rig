@@ -195,24 +195,25 @@ async fn fetch_api_package(client: &reqwest::Client, url: &str) -> Option<ApiPac
 
 /// Where each file of `requests` was built from, in the same order. `None`
 /// for the ones the API does not know about.
-#[tokio::main]
-pub async fn lookup_remotes(requests: &[RemoteRequest]) -> Vec<Option<RUniverseRemote>> {
-    let client = http_client();
-    let client = &client;
-    let url = |req: &RemoteRequest| format!("{}/api/packages/{}", req.repo_url, req.package);
-    // Each package once, also if it is asked about for several files.
-    let mut urls: Vec<String> = requests.iter().map(url).collect();
-    urls.sort();
-    urls.dedup();
-    let answers = future::join_all(urls.iter().map(|u| fetch_api_package(client, u))).await;
-    let answers: HashMap<&String, Option<ApiPackage>> = urls.iter().zip(answers).collect();
-    requests
-        .iter()
-        .map(|req| {
-            let api = answers.get(&url(req))?.as_ref()?;
-            remote_for(api, &req.version, &req.sha256)
-        })
-        .collect()
+pub fn lookup_remotes(requests: &[RemoteRequest]) -> Vec<Option<RUniverseRemote>> {
+    crate::utils::block_on(async move {
+        let client = http_client();
+        let client = &client;
+        let url = |req: &RemoteRequest| format!("{}/api/packages/{}", req.repo_url, req.package);
+        // Each package once, also if it is asked about for several files.
+        let mut urls: Vec<String> = requests.iter().map(url).collect();
+        urls.sort();
+        urls.dedup();
+        let answers = future::join_all(urls.iter().map(|u| fetch_api_package(client, u))).await;
+        let answers: HashMap<&String, Option<ApiPackage>> = urls.iter().zip(answers).collect();
+        requests
+            .iter()
+            .map(|req| {
+                let api = answers.get(&url(req))?.as_ref()?;
+                remote_for(api, &req.version, &req.sha256)
+            })
+            .collect()
+    })
 }
 
 #[cfg(test)]

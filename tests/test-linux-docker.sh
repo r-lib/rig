@@ -20,6 +20,20 @@ if [[ "$ID" == "rhel" ]]; then
     --activationkey  ${REDHAT_ACTIVATION_KEY}
 fi
 
+# download.opensuse.org redirects to cdn.opensuse.org, which often stalls in
+# CI, and then zypper hangs refreshing the repositories while `rig add`
+# installs R. Use a full mirror instead. Set OPENSUSE_MIRROR= to keep the
+# default repositories.
+OPENSUSE_MIRROR=${OPENSUSE_MIRROR-https://ftp.gwdg.de/pub/opensuse}
+if [[ "$ID" == "opensuse-leap" && -n "$OPENSUSE_MIRROR" ]]; then
+  sed -i -E "s|https?://download\.opensuse\.org|${OPENSUSE_MIRROR}|" \
+    /etc/zypp/repos.d/*.repo
+  for i in 1 2 3; do
+    zypper --non-interactive --gpg-auto-import-keys refresh && break
+    sleep 10
+  done
+fi
+
 cd /work
 
 PATH=/work/tests/bats/bin:$PATH
