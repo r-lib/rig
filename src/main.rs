@@ -5,6 +5,11 @@ use log::debug;
 use simple_error::SimpleError;
 use tabular::*;
 
+// musl's allocator is slow, use mimalloc in the static Linux build.
+#[cfg(all(target_os = "linux", target_env = "musl"))]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[macro_use]
 mod macros;
 
