@@ -38,20 +38,23 @@ const useFonts = () => {
   }, [handle]);
 };
 
+// Content sits above the vertical center: the free space is split 1:2
+// between the gaps above and below it.
 const Page: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div
     style={{
       position: "absolute",
-      top: 300,
+      top: 260,
       bottom: 200,
       left: MARGIN,
       right: MARGIN,
       display: "flex",
       flexDirection: "column",
-      justifyContent: "center",
     }}
   >
+    <div style={{ flex: 1 }} />
     {children}
+    <div style={{ flex: 2 }} />
   </div>
 );
 
