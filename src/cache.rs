@@ -1,6 +1,6 @@
 use std::error::Error;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use directories::ProjectDirs;
 use log::debug;
@@ -258,54 +258,61 @@ pub fn url_pkg_dir(url: &str) -> Option<PathBuf> {
     Some(cache.join("url-pkgs").join(&hash[..16]))
 }
 
-static EPHEMERAL_CACHE_DIR: OnceLock<PathBuf> = OnceLock::new();
+static EPHEMERAL_CACHE_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+static EPHEMERAL_DOWNLOAD_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 fn ephemeral_cache_dir() -> Result<PathBuf, Box<dyn Error>> {
-    if let Some(dir) = EPHEMERAL_CACHE_DIR.get() {
+    ephemeral_dir(&EPHEMERAL_CACHE_DIR, &std::env::temp_dir())
+}
+
+fn ephemeral_dir(slot: &Mutex<Option<PathBuf>>, parent: &Path) -> Result<PathBuf, Box<dyn Error>> {
+    let mut slot = slot.lock().unwrap_or_else(|err| err.into_inner());
+    if let Some(dir) = slot.as_ref() {
         return Ok(dir.clone());
     }
 
-    let dir = std::env::temp_dir().join(ephemeral_cache_dir_name());
-    create_download_dir_checked(&dir)?;
-    debug!("Using the throwaway cache directory {}", dir.display());
-    let _ = EPHEMERAL_CACHE_DIR.set(dir.clone());
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("rig-nocache-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    let dir = match builder.tempdir_in(parent) {
+        Ok(dir) => dir.keep(),
+        Err(err) => bail!(
+            "Cannot create a temporary directory in {}: {}",
+            parent.display(),
+            err
+        ),
+    };
+    debug!("Using the throwaway directory {}", dir.display());
+    *slot = Some(dir.clone());
     Ok(dir)
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-fn ephemeral_cache_dir_name() -> String {
-    format!(
-        "rig-nocache-{}-{}",
-        nix::unistd::geteuid().as_raw(),
-        std::process::id()
-    )
-}
-
-#[cfg(target_os = "windows")]
-fn ephemeral_cache_dir_name() -> String {
-    // `%TEMP%` is already per user on Windows, see `default_download_dir()`.
-    format!("rig-nocache-{}", std::process::id())
-}
-
+/// Remove the throwaway directories of this run, see `--no-cache`.
 pub fn cleanup_ephemeral_cache_dir() {
-    let dir = match EPHEMERAL_CACHE_DIR.get() {
-        Some(dir) => dir,
-        None => return,
-    };
-    match std::fs::remove_dir_all(dir) {
-        Ok(()) => debug!("Removed the throwaway cache directory {}", dir.display()),
-        Err(err) => debug!(
-            "Cannot remove the throwaway cache directory {}: {}",
-            dir.display(),
-            err
-        ),
+    for slot in [&EPHEMERAL_CACHE_DIR, &EPHEMERAL_DOWNLOAD_DIR] {
+        let dir = match slot.lock().unwrap_or_else(|err| err.into_inner()).take() {
+            Some(dir) => dir,
+            None => continue,
+        };
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => debug!("Removed the throwaway directory {}", dir.display()),
+            Err(err) => debug!(
+                "Cannot remove the throwaway directory {}: {}",
+                dir.display(),
+                err
+            ),
+        }
     }
 }
 
 /// Delete a downloaded file (installer/tarball) after it has been used
 /// successfully, but only when `--no-cache` was passed — normal runs keep
-/// it in the persistent download dir for reuse. Best-effort, like
-/// `cleanup_ephemeral_cache_dir`.
+/// it in the persistent download dir for reuse. This frees the space before
+/// rig exits. Best-effort, like `cleanup_ephemeral_cache_dir`.
 pub fn remove_download_if_no_cache(path: &Path) {
     if !no_cache() {
         return;
@@ -513,10 +520,13 @@ pub fn ensure_download_dir() -> Result<PathBuf, Box<dyn Error>> {
 
     if download_dir_is_overridden()? {
         create_dir(&dir)?;
-        return Ok(dir);
+    } else {
+        create_download_dir_checked(&dir)?;
     }
 
-    create_download_dir_checked(&dir)?;
+    if no_cache() {
+        return ephemeral_dir(&EPHEMERAL_DOWNLOAD_DIR, &dir);
+    }
     Ok(dir)
 }
 
@@ -913,6 +923,23 @@ mod artifact_path_tests {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn ephemeral_dir_is_private_and_reused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let slot = Mutex::new(None);
+        let dir = ephemeral_dir(&slot, tmp.path()).unwrap();
+        assert_eq!(dir.parent(), Some(tmp.path()));
+        let name = dir.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with("rig-nocache-"), "{}", name);
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
+        assert_eq!(ephemeral_dir(&slot, tmp.path()).unwrap(), dir);
+
+        // A second run gets its own directory.
+        let other = ephemeral_dir(&Mutex::new(None), tmp.path()).unwrap();
+        assert_ne!(other, dir);
+    }
 
     #[test]
     fn creates_a_private_directory() {

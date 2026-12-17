@@ -106,6 +106,8 @@ reqwest = { version = "0.13", features = [
 ], default-features = false }
 # SQLite database for caching
 rusqlite = { version = "0.44", features = ["bundled"] }
+# whether two paths or handles are the same file, for temporary library locks
+same-file = "1"
 # pubgrub needs a hash map with predictable iteration order
 rustc-hash = "2.1.1"
 # atomically replace the running rig binary itself, for `rig self update`

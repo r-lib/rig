@@ -5,7 +5,6 @@ use std::ffi::OsStr;
 #[cfg(target_os = "windows")]
 use std::ffi::OsString;
 use std::fs;
-use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
@@ -21,6 +20,7 @@ use crate::rversion::Rversion;
 use crate::utils::get_concurrent_downloads;
 use crate::utils::http_client;
 use crate::utils::http_client_builder;
+use crate::utils::temp_download_beside;
 use crate::utils::write_atomically;
 #[cfg(target_os = "windows")]
 use crate::utils::*;
@@ -28,6 +28,15 @@ use crate::utils::*;
 // ------------------------------------------------------------------------
 // synchronous API
 // ------------------------------------------------------------------------
+
+/// The file name to download the installer at `url` as. Installers for
+/// different platforms can have the same file name, so it starts with a hash
+/// of the URL.
+pub fn installer_file_name(url: &str) -> String {
+    let name = crate::utils::basename(url).unwrap_or("foo");
+    let hash = crate::utils::calculate_hash(url);
+    format!("{}-{}", &hash[..16], name)
+}
 
 // `etag` is the current ETag of an R-devel/R-next installer, see
 // `download_installer()`.
@@ -47,7 +56,7 @@ pub fn download_r(version: &Rversion, etag: Option<&str>) -> Result<OsString, Bo
     let mut filename = OsString::new();
     filename.push(version2.arch.unwrap_or("".to_string()));
     filename.push("-");
-    filename.push(basename(&url).unwrap_or("foo"));
+    filename.push(installer_file_name(&url));
     let tmp_dir = crate::cache::ensure_download_dir()?;
     let target = tmp_dir.join(&filename);
     download_installer(&url, &target, etag)?;
@@ -152,9 +161,7 @@ pub fn download_file(
     opath: &OsStr,
 ) -> Result<(), Box<dyn Error>> {
     crate::utils::block_on(async move {
-        let mut path = opath.to_os_string();
-        path.push(".tmp");
-        let path = Path::new(&path);
+        let opath = Path::new(opath);
         let resp = crate::auth::get(client, url).send().await;
         let resp = match resp {
             Ok(resp) => resp,
@@ -174,18 +181,22 @@ pub fn download_file(
         }
 
         // If dirname(path) is / then this is None
-        let dir = Path::new(&path).parent();
+        let dir = opath.parent();
         if let Some(dir) = dir {
             if let Err(err) = std::fs::create_dir_all(dir) {
                 let dir = dir.to_str().unwrap_or("???");
                 bail!("Cannot create directory {}: {}", dir, err)
             };
+            crate::utils::remove_stale_temp_downloads(dir);
         };
-        let file = File::create(path);
-        let mut file = match file {
+        let mut file = match temp_download_beside(opath) {
             Ok(file) => file,
             Err(err) => {
-                bail!("Cannot create file '{}': {}", path.display(), err)
+                bail!(
+                    "Cannot create a temporary file for '{}': {}",
+                    opath.display(),
+                    err
+                )
             }
         };
         let mut stream = resp.bytes_stream();
@@ -197,17 +208,17 @@ pub fn download_file(
                     bail!("HTTP error at {}: {}", url, err)
                 }
             };
-            if let Err(err) = file.write(&chunk) {
-                bail!("Failed to write to file {}: {}", path.display(), err)
+            if let Err(err) = file.write_all(&chunk) {
+                bail!("Failed to write to file {}: {}", file.path().display(), err)
             };
         }
 
-        if let Err(err) = std::fs::rename(Path::new(&path), Path::new(&opath)) {
+        if let Err(err) = file.persist(opath) {
             bail!(
                 "Failed to rename downloaded file {} to {}: {}",
-                path.display(),
-                Path::new(&opath).display(),
-                err
+                err.file.path().display(),
+                opath.display(),
+                err.error
             )
         };
 
@@ -1355,6 +1366,14 @@ mod tests {
     use super::*;
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    #[test]
+    fn test_installer_file_name_tells_urls_apart() {
+        let a = installer_file_name("https://example.com/jammy/r-4.5.1_1_amd64.deb");
+        let b = installer_file_name("https://example.com/noble/r-4.5.1_1_amd64.deb");
+        assert_ne!(a, b);
+        assert!(a.ends_with("-r-4.5.1_1_amd64.deb"), "{}", a);
+    }
 
     #[tokio::test]
     async fn test_blocked_download_says_why() {

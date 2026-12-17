@@ -271,29 +271,18 @@ pub fn ensure_unpacked(
     }
     std::fs::create_dir_all(&unpacked_root)?;
 
-    let tmp = unpacked_root.join(format!(".{}.{}.tmp", key, std::process::id()));
-    if tmp.exists() {
-        std::fs::remove_dir_all(&tmp)?;
-    }
-    std::fs::create_dir_all(&tmp)?;
-    if let Err(err) = crate::install::unpack_package(archive, &tmp) {
-        let _ = std::fs::remove_dir_all(&tmp);
-        return Err(err);
-    }
+    let tmp = tempfile::Builder::new()
+        .prefix(".rig-")
+        .suffix(".tmp")
+        .tempdir_in(&unpacked_root)?;
+    crate::install::unpack_package(archive, tmp.path())?;
 
-    let unpacked = match crate::install::single_subdir(&tmp) {
-        Ok(dir) => dir,
-        Err(err) => {
-            let _ = std::fs::remove_dir_all(&tmp);
-            return Err(err);
-        }
-    };
+    let unpacked = crate::install::single_subdir(tmp.path())?;
     let name = unpacked
         .file_name()
         .and_then(|x| x.to_str())
         .unwrap_or_default();
     if name != pkg_name {
-        let _ = std::fs::remove_dir_all(&tmp);
         bail!(
             "{} does not contain a built {} package, but a top level '{}'",
             archive.display(),
@@ -309,13 +298,11 @@ pub fn ensure_unpacked(
     // Another rig may have finished unpacking the same entry first.
     if !target.is_dir() {
         if let Err(err) = std::fs::rename(&unpacked, &target) {
-            let _ = std::fs::remove_dir_all(&tmp);
             if !target.is_dir() {
                 return Err(err.into());
             }
         }
     }
-    let _ = std::fs::remove_dir_all(&tmp);
     Ok(target)
 }
 
@@ -499,9 +486,7 @@ pub fn store(pkg: &PackageInfo, library_path: &Path, dest: &Path) -> Result<(), 
         std::fs::create_dir_all(parent)?;
     }
 
-    let mut tmp = dest.as_os_str().to_os_string();
-    tmp.push(format!(".{}.tmp", std::process::id()));
-    let tmp = PathBuf::from(tmp);
+    let tmp = crate::utils::temp_file_beside(dest)?;
 
     let is_zip = dest
         .extension()
@@ -509,26 +494,18 @@ pub fn store(pkg: &PackageInfo, library_path: &Path, dest: &Path) -> Result<(), 
         .map(|x| x.eq_ignore_ascii_case("zip"))
         .unwrap_or(false);
 
-    let written = if is_zip {
-        write_zip(&tmp, &source, &pkg.name)
+    let (file, tmp) = tmp.into_parts();
+    if is_zip {
+        write_zip(file, &source, &pkg.name)?;
     } else {
-        write_tar_gz(&tmp, &source, &pkg.name)
-    };
-    if let Err(err) = written {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(err);
+        write_tar_gz(file, &source, &pkg.name)?;
     }
 
-    if let Err(err) = std::fs::rename(&tmp, dest) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(err.into());
-    }
-
+    tmp.persist(dest).map_err(|err| err.error)?;
     Ok(())
 }
 
-fn write_tar_gz(dest: &Path, source: &Path, name: &str) -> Result<(), Box<dyn Error>> {
-    let file = std::fs::File::create(dest)?;
+fn write_tar_gz(file: std::fs::File, source: &Path, name: &str) -> Result<(), Box<dyn Error>> {
     // R compresses a built package with gzip at level 9.
     let enc = flate2::write::GzEncoder::new(file, flate2::Compression::new(9));
     let mut ar = tar::Builder::new(enc);
@@ -541,8 +518,7 @@ fn write_tar_gz(dest: &Path, source: &Path, name: &str) -> Result<(), Box<dyn Er
     Ok(())
 }
 
-fn write_zip(dest: &Path, source: &Path, name: &str) -> Result<(), Box<dyn Error>> {
-    let file = std::fs::File::create(dest)?;
+fn write_zip(file: std::fs::File, source: &Path, name: &str) -> Result<(), Box<dyn Error>> {
     let mut zw = zip::ZipWriter::new(file);
     zip_dir(&mut zw, source, name)?;
     zw.finish()?;

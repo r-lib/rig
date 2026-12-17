@@ -2739,6 +2739,7 @@ dependencies = [
  "rpassword",
  "rusqlite",
  "rustc-hash",
+ "same-file",
  "self-replace",
  "semver",
  "serde",
