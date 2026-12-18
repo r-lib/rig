@@ -9,9 +9,7 @@
   A platform or R version new to the lock file now gets the versions of
   the most similar target already in the lock file: the same OS and Linux
   distro first, e.g. the closest Ubuntu release, then the closest R
-  version. Before, a new R version got the latest versions of everything.
-  If a locked version does not fit any more, rig picks the closest version
-  that does, instead of the latest (#541).
+  version (#541).
 
 # rig 0.12.0
 
