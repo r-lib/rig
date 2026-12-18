@@ -79,6 +79,7 @@ mod rproj;
 mod run;
 mod rvenv;
 mod rversion;
+mod sandbox;
 mod scan_deps;
 mod self_uninstall;
 mod self_update;
@@ -159,6 +160,12 @@ fn main_() -> i32 {
         if let Err(e) = utils::set_mode(utils::Mode::Admin) {
             OUTPUT.error(&format!("{}", e));
             return 1;
+        }
+    }
+
+    if let Some(mode) = args.get_one::<String>("sandbox") {
+        if let Some(mode) = sandbox::SandboxMode::parse(mode) {
+            sandbox::set_sandbox_mode(mode);
         }
     }
 

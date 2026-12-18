@@ -91,6 +91,13 @@ configuration file takes precedence over rig's built-in default.
   packages [`rig proj sync`](proj.qmd#rig-proj-sync) installs at the same time, unless overridden with
   its own `--max-concurrent` flag. Defaults to the number of CPU cores.
 
+- `metadata-lock-timeout` (`RIG_METADATA_LOCK_TIMEOUT`): when several rig
+  processes share a cache, only one of them updates the metadata of a
+  repository at a time, and the others wait for it to finish. This entry is
+  the longest time, in seconds, that rig waits. After that it updates the
+  metadata itself, without waiting any longer. Defaults to `600`, i.e. 10
+  minutes.
+
 - `prefer-binary` (`RIG_PREFER_BINARY`): the default for `--prefer-binary` in [`rig
   pkg install`](pkg.qmd#rig-pkg-install) and the [`rig proj`](proj.qmd) commands: `true` looks back through the three
   newest versions of a package for one with a binary build, a number gives
@@ -149,6 +156,20 @@ configuration file takes precedence over rig's built-in default.
   public P3M, `https://p3m.dev`. Unlike the environment variable, the
   configuration entry also works when rig runs through `sudo`, or from the
   macOS menu bar app.
+
+- `sandbox` (`RIG_SANDBOX`, `--sandbox`): Linux only. Whether rig builds source
+  packages in a lightweight sandbox, restricting writes outside the build
+  directory (in keeping with CRAN policy). Builds can still read everything
+  the user can and use the network.
+
+  The sandbox is best effort. Newer kernels give more protection, e.g. from
+  Linux 7.1 the sandbox also stops builds from connecting to Unix sockets
+  outside the sandbox.
+
+  - `off`, the default: no sandbox.
+  - `auto`: use the sandbox if the host machine supports it (which generally
+    requires Linux 6.2 or later), and warn if it does not.
+  - `required`: require use of the sandbox and fail otherwise.
 
 - `positron-setup`: [user mode](../admin-vs-user-mode.qmd) only. Set it to `false` to stop rig from updating
   Positron's settings: adding its R installation root to
