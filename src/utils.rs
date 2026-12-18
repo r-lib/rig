@@ -131,25 +131,90 @@ pub fn append_to_file(path: &Path, extra: Vec<String>) -> Result<(), Box<dyn Err
     Ok(())
 }
 
+pub fn temp_file_beside(path: &Path) -> std::io::Result<tempfile::NamedTempFile> {
+    temp_file_with_prefix(path, ".rig-")
+}
+
+fn temp_file_with_prefix(path: &Path, prefix: &str) -> std::io::Result<tempfile::NamedTempFile> {
+    let dir = match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    };
+    let mut builder = tempfile::Builder::new();
+    builder
+        .prefix(prefix)
+        .rand_bytes(TEMP_DOWNLOAD_RAND_LEN)
+        .suffix(".tmp");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o666));
+    }
+    builder.tempfile_in(dir)
+}
+
+const TEMP_DOWNLOAD_PREFIX: &str = ".rig-download-";
+const TEMP_DOWNLOAD_RAND_LEN: usize = 6;
+
+/// Whether `name` is the name of a file of [`temp_download_beside`].
+fn is_temp_download_name(name: &str) -> bool {
+    name.strip_prefix(TEMP_DOWNLOAD_PREFIX)
+        .and_then(|rest| rest.strip_suffix(".tmp"))
+        .is_some_and(|id| {
+            id.len() == TEMP_DOWNLOAD_RAND_LEN && id.bytes().all(|b| b.is_ascii_alphanumeric())
+        })
+}
+
+/// A temporary file to download `path` into. See
+/// [`remove_stale_temp_downloads`].
+pub fn temp_download_beside(path: &Path) -> std::io::Result<tempfile::NamedTempFile> {
+    temp_file_with_prefix(path, TEMP_DOWNLOAD_PREFIX)
+}
+
+/// Remove the files of [`temp_download_beside`] in `dir` that nobody has
+/// written to for a day: they were left by a rig that was killed while
+/// writing them, e.g. by CTRL+C. Not fatal: errors are only logged.
+pub fn remove_stale_temp_downloads(dir: &Path) {
+    const MAX_AGE: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(_) => return,
+    };
+    for entry in entries.flatten() {
+        if !entry
+            .file_name()
+            .to_str()
+            .is_some_and(is_temp_download_name)
+        {
+            continue;
+        }
+        // Does not follow symlinks.
+        let stale = entry.metadata().is_ok_and(|meta| {
+            meta.is_file()
+                && meta
+                    .modified()
+                    .ok()
+                    .and_then(|mtime| mtime.elapsed().ok())
+                    .is_some_and(|age| age > MAX_AGE)
+        });
+        if !stale {
+            continue;
+        }
+        let path = entry.path();
+        match std::fs::remove_file(&path) {
+            Ok(()) => debug!("Removed stale temporary file {}", path.display()),
+            Err(err) => debug!("Cannot remove {}: {}", path.display(), err),
+        }
+    }
+}
+
 pub fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    // The process id and a counter, so that threads of the same process
-    // that write the same file at the same time use different files.
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let mut tmp = path.as_os_str().to_os_string();
-    tmp.push(format!(".{}.{}.tmp", std::process::id(), n));
-    let tmp = PathBuf::from(tmp);
-    if let Err(err) = std::fs::write(&tmp, bytes) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(err.into());
-    }
-    if let Err(err) = std::fs::rename(&tmp, path) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(err.into());
-    }
+    let mut tmp = temp_file_beside(path)?;
+    tmp.write_all(bytes)?;
+    tmp.persist(path).map_err(|err| err.error)?;
     Ok(())
 }
 
@@ -1091,6 +1156,78 @@ mod tests {
             std::env::remove_var("RIG_MODE");
         }
         f(dir.path());
+    }
+
+    #[test]
+    fn test_temp_file_beside_is_short_unique_and_cleaned_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x".repeat(250));
+        let a = temp_file_beside(&path).unwrap();
+        let b = temp_file_beside(&path).unwrap();
+        assert_ne!(a.path(), b.path());
+        assert_eq!(a.path().parent(), Some(dir.path()));
+        assert!(a.path().file_name().unwrap().len() < 32);
+        drop(a);
+        drop(b);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn test_remove_stale_temp_downloads_keeps_recent_and_other_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 24 * 60 * 60);
+        let make = |name: &str, mtime: Option<std::time::SystemTime>| {
+            let path = dir.path().join(name);
+            let file = std::fs::File::create(&path).unwrap();
+            if let Some(mtime) = mtime {
+                file.set_modified(mtime).unwrap();
+            }
+            path
+        };
+        let stale = make(".rig-download-abc123.tmp", Some(old));
+        let recent = make(".rig-download-def456.tmp", None);
+        let other = make("R-4.5.1.pkg", Some(old));
+        // Not rig's, even if the names look alike.
+        let not_a_download = make(".rig-abc123.tmp", Some(old));
+        let other_shape = make(".rig-download-notes.txt.tmp", Some(old));
+        let stale_dir = dir.path().join(".rig-download-ghi789.tmp");
+        std::fs::create_dir(&stale_dir).unwrap();
+
+        remove_stale_temp_downloads(dir.path());
+
+        assert!(!stale.exists());
+        assert!(recent.exists());
+        assert!(other.exists());
+        assert!(not_a_download.exists());
+        assert!(other_shape.exists());
+        assert!(stale_dir.exists());
+    }
+
+    #[test]
+    fn test_temp_download_beside_matches_the_cleanup() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = temp_download_beside(&dir.path().join("R.pkg")).unwrap();
+        let name = file.path().file_name().unwrap().to_str().unwrap();
+        assert!(is_temp_download_name(name), "{}", name);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_write_atomically_uses_the_umask_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sub").join("file");
+        write_atomically(&path, b"hello").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"hello");
+        let reference = dir.path().join("reference");
+        std::fs::write(&reference, b"").unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&path), mode(&reference));
+        let names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, vec![std::ffi::OsString::from("file")]);
     }
 
     #[test]
