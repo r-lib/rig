@@ -618,13 +618,15 @@ pub fn fetch(
                 requirement: String::new(),
                 platform: platform.to_string(),
                 source: ReceiptSource {
-                    url: resolved.url.clone(),
+                    url: Some(resolved.url.clone()),
                     sha256: Some(actual),
+                    reference: None,
                 },
                 entrypoints,
                 env: vec![],
                 installed_at: super::store::now(),
                 rig_version: env!("CARGO_PKG_VERSION").to_string(),
+                ..Default::default()
             },
         };
 

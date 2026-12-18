@@ -23,7 +23,7 @@ pub struct Receipt {
     pub tool: ReceiptTool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 pub struct ReceiptTool {
     pub name: String,
@@ -35,6 +35,23 @@ pub struct ReceiptTool {
     pub requirement: String,
     /// The platform of the files, e.g. `macos-aarch64`.
     pub platform: String,
+    /// R package tools: the full version of the R they run with, e.g.
+    /// `4.5.2`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub r_version: String,
+    /// R package tools: the architecture of that R, e.g. `arm64`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub r_arch: String,
+    /// R package tools: the `--with` packages, as given.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub with: Vec<String>,
+    /// R package tools: `--exclude-newer`, as given.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub exclude_newer: String,
+    /// R package tools: `--startup-files`, R reads its startup files as
+    /// usual.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub startup_files: bool,
     pub source: ReceiptSource,
     #[serde(default)]
     pub entrypoints: Vec<Entrypoint>,
@@ -47,12 +64,18 @@ pub struct ReceiptTool {
     pub rig_version: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 pub struct ReceiptSource {
-    pub url: String,
+    /// External tools: the URL of the download.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
+    /// R package tools: the `--from` reference, as given, empty for a
+    /// package from a repository.
+    #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
 }
 
 /// A command of a tool.
@@ -61,10 +84,11 @@ pub struct ReceiptSource {
 pub struct Entrypoint {
     /// The command name, e.g. `pandoc`.
     pub name: String,
-    /// `exe` for an executable file. (R-package tools will add `rscript`.)
+    /// `exe` for an executable file, `rscript` or `rapp` for the commands
+    /// of R packages.
     pub kind: String,
     /// The executable, relative to the tool's directory, with `/`
-    /// separators.
+    /// separators. For R package tools, the launcher.
     pub path: String,
     /// The link in the binary directory. Empty in the cache, where nothing
     /// is linked.
@@ -116,12 +140,34 @@ pub fn tool_install_dir(backend: Backend, name: &str) -> Result<PathBuf, Box<dyn
 }
 
 /// The receipt of an installed tool, `None` if the tool is not installed.
+/// R package names are matched without regard to case, so `rig tool
+/// uninstall rapp` finds `Rapp`; the receipt has the real name.
 pub fn read_installed(backend: Backend, name: &str) -> Result<Option<Receipt>, Box<dyn Error>> {
-    let path = tool_install_dir(backend, name)?.join(RECEIPT_FILE);
-    if !path.exists() {
-        return Ok(None);
+    read_installed_in(&get_tool_dir()?, backend, name)
+}
+
+pub fn read_installed_in(
+    root: &Path,
+    backend: Backend,
+    name: &str,
+) -> Result<Option<Receipt>, Box<dyn Error>> {
+    let dir = root.join(backend.key());
+    let path = dir.join(name).join(RECEIPT_FILE);
+    if path.exists() {
+        return Ok(Some(Receipt::read(&path)?));
     }
-    Ok(Some(Receipt::read(&path)?))
+    if backend == Backend::R {
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let fname = entry.file_name().to_string_lossy().to_string();
+                let path = entry.path().join(RECEIPT_FILE);
+                if fname.eq_ignore_ascii_case(name) && path.exists() {
+                    return Ok(Some(Receipt::read(&path)?));
+                }
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// All installed tools, sorted by backend and name. A directory with a bad
@@ -133,7 +179,7 @@ pub fn installed_tools() -> Result<Vec<(PathBuf, Receipt)>, Box<dyn Error>> {
 
 pub fn installed_tools_in(root: &Path) -> Result<Vec<(PathBuf, Receipt)>, Box<dyn Error>> {
     let mut out = Vec::new();
-    for backend in [Backend::Bin] {
+    for backend in Backend::all() {
         let dir = root.join(backend.key());
         let entries = match std::fs::read_dir(&dir) {
             Ok(entries) => entries,
@@ -323,8 +369,9 @@ mod tests {
                 requirement: "~3.14".to_string(),
                 platform: "macos-aarch64".to_string(),
                 source: ReceiptSource {
-                    url: "https://example.com/pandoc.zip".to_string(),
+                    url: Some("https://example.com/pandoc.zip".to_string()),
                     sha256: Some("abc".to_string()),
+                    reference: None,
                 },
                 entrypoints: vec![Entrypoint {
                     name: "pandoc".to_string(),
@@ -335,6 +382,37 @@ mod tests {
                 env: vec![],
                 installed_at: "2026-12-14T00:00:00Z".to_string(),
                 rig_version: "0.12.0".to_string(),
+                ..Default::default()
+            },
+        }
+    }
+
+    fn r_receipt() -> Receipt {
+        Receipt {
+            tool: ReceiptTool {
+                name: "todo".to_string(),
+                backend: "r".to_string(),
+                version: "1.0.0".to_string(),
+                requirement: ">=1.0".to_string(),
+                platform: "macos-aarch64".to_string(),
+                r_version: "4.5.2".to_string(),
+                r_arch: "arm64".to_string(),
+                with: vec!["cli".to_string()],
+                exclude_newer: "2026-06-01".to_string(),
+                startup_files: true,
+                source: ReceiptSource {
+                    reference: Some("r-lib/todo@v1.0.0".to_string()),
+                    ..Default::default()
+                },
+                entrypoints: vec![Entrypoint {
+                    name: "todo".to_string(),
+                    kind: "rapp".to_string(),
+                    path: "bin/todo".to_string(),
+                    install_path: "/Users/me/.local/bin/todo".to_string(),
+                }],
+                env: vec![],
+                installed_at: "2026-12-17T10:00:00Z".to_string(),
+                rig_version: "0.13.0".to_string(),
             },
         }
     }
@@ -350,6 +428,90 @@ mod tests {
         assert!(text.contains("install-path"), "{}", text);
         assert_eq!(Receipt::read(&path).unwrap(), r);
         assert_eq!(r.tool.id(), "bin:pandoc");
+        // The fields of R package tools are left out.
+        for key in [
+            "r-version",
+            "r-arch",
+            "with",
+            "exclude-newer",
+            "startup-files",
+            "ref",
+        ] {
+            assert!(!text.contains(&format!("{} =", key)), "{}", text);
+        }
+    }
+
+    #[test]
+    fn r_receipt_round_trip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(RECEIPT_FILE);
+        let r = r_receipt();
+        r.write(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for line in [
+            "backend = \"r\"",
+            "r-version = \"4.5.2\"",
+            "r-arch = \"arm64\"",
+            "exclude-newer = \"2026-06-01\"",
+            "startup-files = true",
+            "ref = \"r-lib/todo@v1.0.0\"",
+            "kind = \"rapp\"",
+        ] {
+            assert!(text.contains(line), "{}", text);
+        }
+        assert!(!text.contains("url ="), "{}", text);
+        assert_eq!(Receipt::read(&path).unwrap(), r);
+        assert_eq!(r.tool.id(), "todo");
+    }
+
+    #[test]
+    fn old_bin_receipts_still_read() {
+        let text = r#"[tool]
+name = "pandoc"
+backend = "bin"
+version = "3.8"
+requirement = ""
+platform = "macos-aarch64"
+installed-at = "2026-12-14T00:00:00Z"
+rig-version = "0.12.0"
+
+[tool.source]
+url = "https://example.com/pandoc.zip"
+sha256 = "abc"
+
+[[tool.entrypoints]]
+name = "pandoc"
+kind = "exe"
+path = "bin/pandoc"
+"#;
+        let receipt: Receipt = toml::from_str(text).unwrap();
+        assert_eq!(
+            receipt.tool.source.url.as_deref(),
+            Some("https://example.com/pandoc.zip")
+        );
+        assert!(receipt.tool.r_version.is_empty());
+        assert!(receipt.tool.with.is_empty());
+    }
+
+    #[test]
+    fn installed_r_tools_are_found_without_regard_to_case() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("r").join("todo");
+        std::fs::create_dir_all(&dir).unwrap();
+        r_receipt().write(&dir.join(RECEIPT_FILE)).unwrap();
+        let bin = tmp.path().join("bin").join("pandoc");
+        std::fs::create_dir_all(&bin).unwrap();
+        receipt().write(&bin.join(RECEIPT_FILE)).unwrap();
+
+        let found = read_installed_in(tmp.path(), Backend::R, "TODO").unwrap();
+        assert_eq!(found.unwrap().tool.name, "todo");
+        assert!(read_installed_in(tmp.path(), Backend::R, "pandoc")
+            .unwrap()
+            .is_none());
+
+        let tools = installed_tools_in(tmp.path()).unwrap();
+        let ids: Vec<String> = tools.iter().map(|(_, r)| r.tool.id()).collect();
+        assert_eq!(ids, vec!["bin:pandoc", "todo"]);
     }
 
     #[test]
