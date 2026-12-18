@@ -720,6 +720,26 @@ pub fn get_concurrent_installs() -> Result<usize, Box<dyn Error>> {
         .unwrap_or(1))
 }
 
+/// How long to wait for another rig process to finish updating the metadata
+/// of a repository, from `RIG_METADATA_LOCK_TIMEOUT` or the
+/// `metadata-lock-timeout` config entry, in seconds. Defaults to 10 minutes.
+pub fn get_metadata_lock_timeout() -> Result<std::time::Duration, Box<dyn Error>> {
+    match crate::config::get_setting("RIG_METADATA_LOCK_TIMEOUT", "metadata-lock-timeout")? {
+        None => Ok(std::time::Duration::from_secs(10 * 60)),
+        Some(val) => val
+            .parse::<u64>()
+            .map(std::time::Duration::from_secs)
+            .map_err(|_| {
+                format!(
+                    "Invalid metadata-lock-timeout (RIG_METADATA_LOCK_TIMEOUT) value: '{}', \
+                     expected a number of seconds",
+                    val
+                )
+                .into()
+            }),
+    }
+}
+
 pub fn unset_r_envvars() {
     let evs = vec![
         "R_ARCH",

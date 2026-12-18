@@ -34,7 +34,7 @@ use crate::repos::feed::{
 use crate::repos::policy::VersionPolicy;
 use crate::repos::vulns::{self, Vuln, VulnSource};
 use crate::solver::PackageVersionLoader;
-use crate::utils::{calculate_hash, create_parent_dir_if_needed};
+use crate::utils::{calculate_hash, create_parent_dir_if_needed, get_metadata_lock_timeout};
 
 // `rig proj lock` now solves several `(R version, platform)` targets in
 // parallel, each opening its own connection to the same on-disk cache
@@ -51,28 +51,73 @@ fn open_db<P: AsRef<Path>>(path: P) -> Result<Connection, Box<dyn Error>> {
     Ok(conn)
 }
 
+/// How often to check whether the metadata update lock is free.
+const METADATA_LOCK_POLL: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// Take an exclusive lock on updating the metadata stored under `key`, held
 /// until the returned `File` is dropped. `name` is the repository's name, for
-/// the message shown while waiting for the lock.
+/// the messages shown while waiting for the lock.
+///
+/// If another process holds the lock for longer than the
+/// `metadata-lock-timeout` setting ([`get_metadata_lock_timeout`]), e.g.
+/// because its download stalled, this warns and returns `None`, and the
+/// caller updates the metadata without the lock.
 ///
 /// Callers must check freshness again after taking the lock.
-fn lock_metadata_update(key: &str, name: &str) -> Result<File, Box<dyn Error>> {
+fn lock_metadata_update(key: &str, name: &str) -> Result<Option<File>, Box<dyn Error>> {
     let lock_path = repo_local_file(key)?.with_extension("lock");
-    create_parent_dir_if_needed(&lock_path)?;
+    lock_metadata_file(&lock_path, name, get_metadata_lock_timeout()?)
+}
+
+/// [`lock_metadata_update`], with the lock file at `lock_path`, waiting at
+/// most `timeout` for it.
+fn lock_metadata_file(
+    lock_path: &Path,
+    name: &str,
+    timeout: std::time::Duration,
+) -> Result<Option<File>, Box<dyn Error>> {
+    create_parent_dir_if_needed(lock_path)?;
     let lock_file = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(&lock_path)?;
-    if lock_file.try_lock_exclusive().is_err() {
-        debug!("Metadata update lock of {} is taken, waiting", key);
-        OUTPUT.status(&format!(
-            "Waiting for another rig process to update the metadata of repository {}",
-            name
-        ));
-        lock_file.lock_exclusive()?;
+        .open(lock_path)?;
+    let contended = fs4::lock_contended_error().raw_os_error();
+    let deadline = std::time::Instant::now() + timeout;
+    let mut announced = false;
+    loop {
+        match lock_file.try_lock_exclusive() {
+            Ok(()) => return Ok(Some(lock_file)),
+            Err(e) if e.raw_os_error() != contended => return Err(e.into()),
+            Err(_) => {}
+        }
+        if !announced {
+            debug!(
+                "Metadata update lock {} is taken, waiting",
+                lock_path.display()
+            );
+            OUTPUT.status(&format!(
+                "Waiting for another rig process to update the metadata of repository {}",
+                name
+            ));
+            announced = true;
+        }
+        if std::time::Instant::now() >= deadline {
+            let secs = timeout.as_secs();
+            let waited = if secs >= 60 && secs.is_multiple_of(60) {
+                format!("{} minutes", secs / 60)
+            } else {
+                format!("{} seconds", secs)
+            };
+            OUTPUT.warn(&format!(
+                "Gave up waiting for another rig process to update the metadata of \
+                 repository {} after {}, updating it here",
+                name, waited
+            ));
+            return Ok(None);
+        }
+        std::thread::sleep(METADATA_LOCK_POLL);
     }
-    Ok(lock_file)
 }
 
 pub(crate) fn package_type_to_path(
@@ -3087,6 +3132,27 @@ fn repo_local_file(url: &str) -> Result<PathBuf, Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_lock_metadata_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("sub").join("repo-x.lock");
+        let short = std::time::Duration::from_millis(500);
+
+        // A free lock is taken at once, creating its directory.
+        let held = lock_metadata_file(&path, "test", short).unwrap();
+        assert!(held.is_some());
+
+        // A held lock times out after about `short`, and returns no lock.
+        let start = std::time::Instant::now();
+        let waited = lock_metadata_file(&path, "test", short).unwrap();
+        assert!(waited.is_none());
+        assert!(start.elapsed() >= short);
+
+        // Once released, it can be taken again.
+        drop(held);
+        assert!(lock_metadata_file(&path, "test", short).unwrap().is_some());
+    }
 
     #[test]
     fn test_parse_packages_zstd() {

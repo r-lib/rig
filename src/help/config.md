@@ -91,6 +91,13 @@ configuration file takes precedence over rig's built-in default.
   packages [`rig proj sync`](proj.qmd#rig-proj-sync) installs at the same time, unless overridden with
   its own `--max-concurrent` flag. Defaults to the number of CPU cores.
 
+- `metadata-lock-timeout` (`RIG_METADATA_LOCK_TIMEOUT`): when several rig
+  processes share a cache, only one of them updates the metadata of a
+  repository at a time, and the others wait for it to finish. This entry is
+  the longest time, in seconds, that rig waits. After that it updates the
+  metadata itself, without waiting any longer. Defaults to `600`, i.e. 10
+  minutes.
+
 - `prefer-binary` (`RIG_PREFER_BINARY`): the default for `--prefer-binary` in [`rig
   pkg install`](pkg.qmd#rig-pkg-install) and the [`rig proj`](proj.qmd) commands: `true` looks back through the three
   newest versions of a package for one with a binary build, a number gives
