@@ -52,10 +52,11 @@ fn open_db<P: AsRef<Path>>(path: P) -> Result<Connection, Box<dyn Error>> {
 }
 
 /// Take an exclusive lock on updating the metadata stored under `key`, held
-/// until the returned `File` is dropped.
+/// until the returned `File` is dropped. `name` is the repository's name, for
+/// the message shown while waiting for the lock.
 ///
 /// Callers must check freshness again after taking the lock.
-fn lock_metadata_update(key: &str) -> Result<File, Box<dyn Error>> {
+fn lock_metadata_update(key: &str, name: &str) -> Result<File, Box<dyn Error>> {
     let lock_path = repo_local_file(key)?.with_extension("lock");
     create_parent_dir_if_needed(&lock_path)?;
     let lock_file = std::fs::OpenOptions::new()
@@ -64,10 +65,11 @@ fn lock_metadata_update(key: &str) -> Result<File, Box<dyn Error>> {
         .write(true)
         .open(&lock_path)?;
     if lock_file.try_lock_exclusive().is_err() {
-        debug!(
-            "Waiting for another process to update the metadata of {}",
-            key
-        );
+        debug!("Metadata update lock of {} is taken, waiting", key);
+        OUTPUT.status(&format!(
+            "Waiting for another rig process to update the metadata of repository {}",
+            name
+        ));
         lock_file.lock_exclusive()?;
     }
     Ok(lock_file)
@@ -693,7 +695,7 @@ pub(crate) fn ensure_cranlike_index_ttl(
 
     // Another process may be updating it already, see
     // [`lock_metadata_update`].
-    let _lock = lock_metadata_update(&format!("{}/{}", key, pkg_type))?;
+    let _lock = lock_metadata_update(&format!("{}/{}", key, pkg_type), &repo.name)?;
     if is_repo_cache_recent_(&db, &key, pkg_type, ttl_hours).unwrap_or(false) {
         debug!("Metadata of {} was updated by another process", key);
         return Ok(());
@@ -2169,7 +2171,7 @@ fn ensure_packages_cached(
 
     // The metadata is stale. Another process may be updating it already, in
     // which case it is fresh once we get the lock, so check again.
-    let _lock = lock_metadata_update(cache_key)?;
+    let _lock = lock_metadata_update(cache_key, display_name)?;
     let should_download = match is_repo_cache_recent(&repo_db, repo_url_key, pkg_type) {
         Ok(is_recent) => {
             if is_recent {
