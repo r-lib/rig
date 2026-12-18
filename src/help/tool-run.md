@@ -19,7 +19,9 @@ the default R version, or the one `--r-version` names. Later runs with the
 same arguments use the same environment, without the network, except for
 `@latest`, which looks for new versions first. `--from` takes the same
 references as `rig tool install --from`, e.g. `rig tool run --from r-lib/mypkg
-mycommand`.
+mycommand`. `--startup-files` lets R read its startup files as usual, see `rig
+tool install`. Without it, an installed tool uses the setting it was
+installed with.
 
 Give the options of `rig tool run` before the tool. All arguments after the
 tool go to the command. rig exits with the exit status of the command.

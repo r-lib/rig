@@ -277,6 +277,14 @@ an R project with its own `.Rprofile` and `.Renviron`. The launcher sets:
 The current directory stays the same: tools usually work on the user's
 files.
 
+`--startup-files` (for `rig tool install` and `rig tool run`) turns this
+off: the launcher sets neither `R_PROFILE_USER` nor `R_ENVIRON_USER`, so
+R reads its startup files as usual. It still sets the library variables,
+which startup files may then change. The receipt keeps the setting
+(`startup-files = true`), for `--reinstall` and `rig tool upgrade`;
+`--no-startup-files` switches back. `rig tool run` with an installed tool
+uses the receipt's setting, unless the option is given.
+
 If the front matter asks for `vanilla`, `no_environ` or `no_init_file`,
 rig passes the option to `Rscript`. Then the matching variable from the
 list above makes no difference, and rig leaves it out.
