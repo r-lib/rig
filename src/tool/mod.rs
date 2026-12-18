@@ -1,22 +1,25 @@
 //! `rig tool`: install and run command line tools, like `uv tool`.
 //!
-//! For now only external tools (`bin:` prefix, see [`bin`]).
-//! The registry also defines groups of tools (`@` prefix, e.g. `@check`),
-//! for installing, upgrading and uninstalling several tools at once.
-//! One version of a tool is installed in the tool directory and linked into
-//! the binary directory. Every version rig downloads stays in the cache,
-//! unpacked, so switching versions and `rig tool run tool@version` are fast
-//! and work offline.
+//! Two kinds of tools: external tools (`bin:` prefix, see [`bin`]) and the
+//! commands of R packages (no prefix, see [`rpkg`]). The registry also
+//! defines groups of external tools (`@` prefix, e.g. `@check`), for
+//! installing, upgrading and uninstalling several tools at once. One
+//! version of a tool is installed in the tool directory and linked into the
+//! binary directory. Every version of an external tool that rig downloads
+//! stays in the cache, unpacked, so switching versions and `rig tool run
+//! tool@version` are fast and work offline. `rig tool run` keeps the
+//! environments of R package tools in the cache, too.
 //!
 //! In admin mode the tools are installed system-wide, see
 //! `crate::utils::get_tool_dir()`, and the links go next to R's quick
 //! links. rig downloads them as the user, into the user's cache, then
 //! re-runs itself with `sudo` (or gsudo) to copy them into place, see
-//! [`AdminPlan`].
+//! [`AdminPlan`]. R package tools can only be installed in user mode for
+//! now.
 
 use std::collections::HashSet;
 use std::error::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::ArgMatches;
 
@@ -24,6 +27,7 @@ use crate::output::OUTPUT;
 
 mod bin;
 mod links;
+mod rpkg;
 mod rtools;
 mod run;
 pub mod spec;
@@ -250,17 +254,29 @@ fn requirement_of(receipt: &Receipt) -> Result<VersionReq, Box<dyn Error>> {
     }
 }
 
-/// Check that the links of the commands of `tool` can be made, and return
-/// its entry points with the links filled in. Changes nothing.
-fn check_links(tool: &store::ReceiptTool, force: bool) -> Result<Vec<Entrypoint>, Box<dyn Error>> {
-    let backend = tool
-        .backend()
-        .ok_or_else(|| format!("Unknown tool backend `{}`", tool.backend))?;
+/// Check that the commands `entrypoints` of the tool in `install_dir` can be
+/// linked into the binary directory, and fill in their `install_path`s.
+/// Nothing changes if one is in the way, unless `force`. Returns the
+/// launchers of `Rapp::install_pkg_cli_apps()` to remove first, with
+/// `force`: on Windows those are `.bat` files, which rig's `.exe` links
+/// would hide on the `PATH`.
+fn check_links(
+    entrypoints: &mut [Entrypoint],
+    install_dir: &Path,
+    force: bool,
+) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let tool_dir = crate::utils::get_tool_dir()?;
-    let install_dir = store::tool_install_dir(backend, &tool.name)?;
     let bin_dir = binary_dir()?;
-    let mut entrypoints = tool.entrypoints.clone();
-    for ep in &mut entrypoints {
+    let mut remove = vec![];
+    let rapp_clash = |path: &Path, pkg: &str| {
+        format!(
+            "{} was made by `Rapp::install_pkg_cli_apps()` for the package {}. \
+             Use `--force` to replace it.",
+            path.display(),
+            pkg
+        )
+    };
+    for ep in entrypoints.iter_mut() {
         links::check_name(&ep.name)?;
         let link = links::link_path(&bin_dir, &ep.name);
         match links::owner(&link, &tool_dir) {
@@ -277,6 +293,9 @@ fn check_links(tool: &store::ReceiptTool, force: bool) -> Result<Vec<Entrypoint>
             }
             LinkOwner::Other => {
                 if !force {
+                    if let Some(pkg) = links::rapp_launcher_package(&link) {
+                        bail!("{}", rapp_clash(&link, &pkg));
+                    }
                     bail!(
                         "{} already exists, and rig did not install it. Use `--force` to replace it.",
                         link.display()
@@ -284,9 +303,57 @@ fn check_links(tool: &store::ReceiptTool, force: bool) -> Result<Vec<Entrypoint>
                 }
             }
         }
+        if cfg!(windows) {
+            let bat = links::rapp_bat_path(&bin_dir, &ep.name);
+            if let Some(pkg) = links::rapp_launcher_package(&bat) {
+                if !force {
+                    bail!("{}", rapp_clash(&bat, &pkg));
+                }
+                remove.push(bat);
+            }
+        }
         ep.install_path = link.to_string_lossy().to_string();
     }
-    Ok(entrypoints)
+    Ok(remove)
+}
+
+/// Update the links of the tool in `install_dir` after it was installed:
+/// remove the links of the commands that the `old` version had and the new
+/// one does not have, then create the links of `entrypoints`.
+fn update_links(
+    old: Option<&Receipt>,
+    entrypoints: &[Entrypoint],
+    install_dir: &Path,
+    remove: &[PathBuf],
+) -> Result<(), Box<dyn Error>> {
+    let tool_dir = crate::utils::get_tool_dir()?;
+    let bin_dir = binary_dir()?;
+    if let Some(old) = old {
+        for ep in &old.tool.entrypoints {
+            if entrypoints.iter().any(|n| n.name == ep.name) {
+                continue;
+            }
+            let link = links::link_path(&bin_dir, &ep.name);
+            if matches!(links::owner(&link, &tool_dir), LinkOwner::Tool { dir, .. } if dir == install_dir)
+            {
+                links::remove_link(&link)?;
+            }
+        }
+    }
+    for path in remove {
+        std::fs::remove_file(path)
+            .map_err(|err| format!("Cannot remove {}: {}", path.display(), err))?;
+    }
+    for ep in entrypoints {
+        let link = links::link_path(&bin_dir, &ep.name);
+        let target = install_dir.join(&ep.path);
+        if ep.kind == "exe" || cfg!(unix) {
+            links::create_link(&link, &target)?;
+        } else {
+            links::create_shim_copy(&link, &target)?;
+        }
+    }
+    Ok(())
 }
 
 /// Install the cached version `entry`, replacing the installed version, if
@@ -301,12 +368,11 @@ fn install_entry(
     let backend = tool
         .backend()
         .ok_or_else(|| format!("Unknown tool backend `{}`", tool.backend))?;
-    let tool_dir = crate::utils::get_tool_dir()?;
     let install_dir = store::tool_install_dir(backend, &tool.name)?;
-    let bin_dir = binary_dir()?;
 
     // Check the links first, so nothing changes if one is in the way.
-    let entrypoints = check_links(tool, force)?;
+    let mut entrypoints = tool.entrypoints.clone();
+    let remove = check_links(&mut entrypoints, &install_dir, force)?;
 
     // Put the files in place: a new directory, then swap it in.
     if let Some(parent) = install_dir.parent() {
@@ -335,24 +401,7 @@ fn install_entry(
         bail!("Cannot install {}: {}", tool.id(), err);
     }
     store::replace_dir(&tmp, &install_dir)?;
-
-    // Remove the links of commands the new version does not have.
-    if let Some(old) = installed {
-        for ep in &old.tool.entrypoints {
-            if entrypoints.iter().any(|n| n.name == ep.name) {
-                continue;
-            }
-            let link = links::link_path(&bin_dir, &ep.name);
-            if matches!(links::owner(&link, &tool_dir), LinkOwner::Tool { dir, .. } if dir == install_dir)
-            {
-                links::remove_link(&link)?;
-            }
-        }
-    }
-    for ep in &entrypoints {
-        let link = links::link_path(&bin_dir, &ep.name);
-        links::create_link(&link, &install_dir.join(&ep.path))?;
-    }
+    update_links(installed, &entrypoints, &install_dir, &remove)?;
 
     let names: Vec<&str> = entrypoints.iter().map(|e| e.name.as_str()).collect();
     OUTPUT.success(&format!(
@@ -379,20 +428,369 @@ fn check_path() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// The options of R package tools, from the command line.
+struct ROptions {
+    from: Option<String>,
+    with: Vec<String>,
+    r_version: Option<String>,
+    exclude_newer: Option<String>,
+    /// `--startup-files` or `--no-startup-files`, `None` for neither.
+    startup_files: Option<bool>,
+}
+
+impl ROptions {
+    fn from_args(args: &ArgMatches) -> Result<ROptions, Box<dyn Error>> {
+        let opt = |id: &str| {
+            args.try_get_one::<String>(id)
+                .ok()
+                .flatten()
+                .cloned()
+                .filter(|s| !s.is_empty())
+        };
+        let exclude_newer = opt("exclude-newer");
+        if let Some(value) = &exclude_newer {
+            value.parse::<crate::exclude_newer::ExcludeNewerSpec>()?;
+        }
+        let flag = |id: &str| args.try_get_one::<bool>(id).ok().flatten() == Some(&true);
+        let startup_files = if flag("startup-files") {
+            Some(true)
+        } else if flag("no-startup-files") {
+            Some(false)
+        } else {
+            None
+        };
+        Ok(ROptions {
+            from: opt("from"),
+            with: args
+                .try_get_many::<String>("with")
+                .ok()
+                .flatten()
+                .map(|v| v.cloned().collect())
+                .unwrap_or_default(),
+            r_version: opt("r-version"),
+            exclude_newer,
+            startup_files,
+        })
+    }
+
+    /// Fail if an R package option is given for an external tool.
+    fn check_bin(&self, tool: &str) -> Result<(), Box<dyn Error>> {
+        if !self.with.is_empty()
+            || self.r_version.is_some()
+            || self.exclude_newer.is_some()
+            || self.startup_files.is_some()
+        {
+            bail!(
+                "`--with`, `--r-version`, `--exclude-newer` and `--startup-files` are \
+                 only for R package tools, not for {}",
+                tool
+            );
+        }
+        Ok(())
+    }
+}
+
+/// What an R package tool request means: the environment to build, the
+/// version requirement, and the command, if the request names one.
+struct RRequest {
+    spec: rpkg::EnvSpec,
+    req: VersionReq,
+}
+
+/// Build the request for the R package `tool` (a `ToolSpec` without a
+/// prefix), or for `opts.from`, if given. Anything not given on the command
+/// line comes from the `installed` tool, if `keep` is set: the `--from`
+/// reference, if the request has no version, the `--with` packages,
+/// `--exclude-newer` and `--startup-files`.
+fn r_request(
+    tool: Option<&ToolSpec>,
+    opts: &ROptions,
+    installed: Option<&Receipt>,
+    keep: bool,
+) -> Result<RRequest, Box<dyn Error>> {
+    let kept = installed.filter(|_| keep);
+    let (pkg, dep, req, requirement, from) = match (&opts.from, tool) {
+        (Some(from), _) if rpkg::is_repo_reference(from) => {
+            let ts = ToolSpec::parse(from)?;
+            if ts.backend != Backend::R {
+                bail!("Invalid R package `{}`", from);
+            }
+            let pkg = rpkg::real_package_name(&ts.name);
+            let dep = rpkg::requirement_dep(&ts.req);
+            let requirement = requirement_text(&ts.req);
+            (pkg, dep, ts.req, requirement, None)
+        }
+        (Some(from), _) => {
+            let (pkg, dep) = rpkg::reference_dep(from)?;
+            (pkg, dep, VersionReq::Any, String::new(), Some(from.clone()))
+        }
+        (None, Some(ts)) => {
+            let pkg = rpkg::real_package_name(&ts.name);
+            let reference = kept
+                .and_then(|rc| rc.tool.source.reference.clone())
+                .filter(|r| !r.is_empty() && ts.req == VersionReq::Any);
+            match reference {
+                Some(reference) => {
+                    let (pkg, dep) = rpkg::reference_dep(&reference)?;
+                    (pkg, dep, VersionReq::Any, String::new(), Some(reference))
+                }
+                None => {
+                    let dep = rpkg::requirement_dep(&ts.req);
+                    let requirement = requirement_text(&ts.req);
+                    (pkg, dep, ts.req.clone(), requirement, None)
+                }
+            }
+        }
+        (None, None) => bail!("No R package given"),
+    };
+    let with = if opts.with.is_empty() {
+        kept.map(|rc| rc.tool.with.clone()).unwrap_or_default()
+    } else {
+        opts.with.clone()
+    };
+    let mut with_deps = vec![];
+    for w in &with {
+        with_deps.push(rpkg::reference_dep(w)?);
+    }
+    let exclude_newer = opts.exclude_newer.clone().or_else(|| {
+        kept.map(|rc| rc.tool.exclude_newer.clone())
+            .filter(|e| !e.is_empty())
+    });
+    Ok(RRequest {
+        spec: rpkg::EnvSpec {
+            pkg,
+            dep,
+            requirement,
+            from,
+            with,
+            with_deps,
+            exclude_newer,
+            startup_files: opts
+                .startup_files
+                .or_else(|| kept.map(|rc| rc.tool.startup_files))
+                .unwrap_or(false),
+        },
+        req,
+    })
+}
+
+/// The `package has no command` error, with the package's commands.
+fn no_command_error(pkg: &str, command: &str, names: &[String]) -> Box<dyn Error> {
+    let first = names.first().map(String::as_str).unwrap_or("<command>");
+    format!(
+        "package `{}` has no command `{}`. Its commands: {}.\n\
+         Run one with e.g. `rig tool run --from {} {}`.",
+        pkg,
+        command,
+        names.join(", "),
+        pkg,
+        first
+    )
+    .into()
+}
+
+/// Remove `dir`, quietly, after a failed build.
+fn remove_failed(dir: &Path) {
+    if let Err(err) = std::fs::remove_dir_all(dir) {
+        log::debug!("Cannot remove {}: {}", dir.display(), err);
+    }
+}
+
+/// R package tools can only be installed in user mode for now.
+fn check_r_user_mode() -> Result<(), Box<dyn Error>> {
+    if crate::utils::get_mode()? == Mode::Admin {
+        bail!(
+            "R package tools only work in user mode for now. Switch to user mode \
+             with `rig system user-mode`, or add `--user` to the command."
+        );
+    }
+    Ok(())
+}
+
+/// Install the R package tool of `request`. `command`: the command that the
+/// package must have, with `--from`. Returns whether anything changed.
+fn install_r(
+    tool: Option<&ToolSpec>,
+    command: Option<&str>,
+    opts: &ROptions,
+    force: bool,
+    reinstall: bool,
+    args: &ArgMatches,
+) -> Result<bool, Box<dyn Error>> {
+    check_r_user_mode()?;
+    // The installed tool, under the name as given, or the name in --from.
+    let lookup = match (&opts.from, tool) {
+        (Some(from), _) if rpkg::is_repo_reference(from) => Some(ToolSpec::parse(from)?.name),
+        (Some(_), _) => None,
+        (None, Some(ts)) => Some(ts.name.clone()),
+        (None, None) => None,
+    };
+    let mut installed = match &lookup {
+        Some(name) => store::read_installed(Backend::R, name)?,
+        None => None,
+    };
+    let request = r_request(tool, opts, installed.as_ref(), true)?;
+    let spec = &request.spec;
+    if installed.is_none() || lookup.as_deref() != Some(spec.pkg.as_str()) {
+        installed = store::read_installed(Backend::R, &spec.pkg)?;
+    }
+
+    // The R version: --r-version, else the installed tool's, unless
+    // --reinstall, else the default R version.
+    let pin = match (&opts.r_version, &installed) {
+        (Some(rv), _) => rpkg::resolve_r(Some(rv))?,
+        (None, Some(rc)) if !reinstall => {
+            match rpkg::find_pin(&rc.tool.r_version, &rc.tool.r_arch)? {
+                Some(pin) => pin,
+                None => rpkg::resolve_r(None)?,
+            }
+        }
+        _ => rpkg::resolve_r(None)?,
+    };
+
+    if let Some(rc) = &installed {
+        let t = &rc.tool;
+        let same = request.req != VersionReq::Latest
+            && request.req.matches_str(&t.version)
+            && t.source.reference.as_deref().unwrap_or("") == spec.from.as_deref().unwrap_or("")
+            && t.with == spec.with
+            && t.exclude_newer == spec.exclude_newer.clone().unwrap_or_default()
+            && t.startup_files == spec.startup_files
+            && t.r_version == pin.version
+            && t.r_arch == pin.arch;
+        if same && !reinstall {
+            if let Some(command) = command {
+                if !t.entrypoints.iter().any(|e| e.name == command) {
+                    let names: Vec<String> = t.entrypoints.iter().map(|e| e.name.clone()).collect();
+                    return Err(no_command_error(&t.name, command, &names));
+                }
+            }
+            OUTPUT.info(&format!(
+                "{} {} is already installed (R {})",
+                t.name, t.version, t.r_version
+            ));
+            return Ok(false);
+        }
+    }
+
+    let install_dir = store::tool_install_dir(Backend::R, &spec.pkg)?;
+    if let Some(parent) = install_dir.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    // Start from the installed tool's lock file, so only what has to change
+    // does, unless the newest versions are wanted.
+    let lock = match &installed {
+        Some(_) if request.req != VersionReq::Latest => {
+            let old_dir =
+                store::tool_install_dir(Backend::R, &installed.as_ref().unwrap().tool.name)?;
+            std::fs::read(old_dir.join(crate::rvenv::RPROJ_LOCK_FILE)).ok()
+        }
+        _ => None,
+    };
+    let tmp = store::temp_sibling(&install_dir, "new");
+    OUTPUT.status(&format!(
+        "Installing {} for R {}",
+        spec.from.as_deref().unwrap_or(&spec.pkg),
+        pin.version
+    ));
+    let build_opts = rpkg::BuildOptions {
+        lock,
+        upgrade: false,
+        stop_if_unchanged: false,
+        args,
+    };
+    let result = (|| -> Result<Staged, Box<dyn Error>> {
+        let built = rpkg::build_env(&tmp, &install_dir, spec, &pin, &build_opts)?
+            .ok_or("Internal error: no environment")?;
+        if let Some(command) = command {
+            if !built.commands.iter().any(|c| c.name == command) {
+                let names: Vec<String> = built.commands.iter().map(|c| c.name.clone()).collect();
+                return Err(no_command_error(&built.receipt.tool.name, command, &names));
+            }
+        }
+        let mut receipt = built.receipt;
+        let remove = check_links(&mut receipt.tool.entrypoints, &install_dir, force)?;
+        receipt.write(&tmp.join(store::RECEIPT_FILE))?;
+        Ok((receipt, remove))
+    })();
+    let (receipt, remove) = match result {
+        Ok(x) => x,
+        Err(err) => {
+            remove_failed(&tmp);
+            return Err(err);
+        }
+    };
+    // A tool installed under another case of its name, e.g. `rapp` before
+    // the real name was known.
+    if let Some(rc) = &installed {
+        if rc.tool.name != receipt.tool.name {
+            uninstall_one(Backend::R, &rc.tool.name)?;
+            installed = None;
+        }
+    }
+    store::replace_dir(&tmp, &install_dir)?;
+    update_links(
+        installed.as_ref(),
+        &receipt.tool.entrypoints,
+        &install_dir,
+        &remove,
+    )?;
+    let names: Vec<&str> = receipt
+        .tool
+        .entrypoints
+        .iter()
+        .map(|e| e.name.as_str())
+        .collect();
+    OUTPUT.success(&format!(
+        "Installed {} {} for R {} (commands: {})",
+        receipt.tool.name,
+        receipt.tool.version,
+        receipt.tool.r_version,
+        names.join(", ")
+    ));
+    Ok(true)
+}
+
 fn sc_tool_install(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
     crate::utils::set_skip_path_setup(args.get_flag("without-path"));
+    crate::utils::ignore_proj_library_root();
     if apply_admin_plan()? {
         return Ok(0);
     }
     let mut plan = needs_admin_plan()?.then(AdminPlan::default);
+    let tools = strings(args, "tools");
     let force = args.get_flag("force");
     let reinstall = args.get_flag("reinstall");
+    let opts = ROptions::from_args(args)?;
+    if opts.from.is_some() && tools.len() != 1 {
+        bail!("Give exactly one command with `--from`");
+    }
     let registry = Registry::load()?;
-    let targets = expand_specs(args, "tools", &registry)?;
     let platform = store::current_platform();
     let mut changed = false;
 
-    for Target { spec, group } in targets {
+    // With --from, the argument is a command of the tool.
+    let targets: Vec<(Target, Option<&str>)> = match &opts.from {
+        Some(from) if from.starts_with(spec::BIN_PREFIX) => {
+            let spec = ToolSpec::parse(from)?;
+            vec![(Target { spec, group: None }, Some(tools[0].as_str()))]
+        }
+        Some(_) => {
+            changed |= install_r(None, Some(&tools[0]), &opts, force, reinstall, args)?;
+            vec![]
+        }
+        None => expand_args(&tools, &registry)?
+            .into_iter()
+            .map(|t| (t, None))
+            .collect(),
+    };
+
+    for (Target { spec, group }, command) in targets {
+        if spec.backend == Backend::R {
+            changed |= install_r(Some(&spec), None, &opts, force, reinstall, args)?;
+            continue;
+        }
+        opts.check_bin(&spec.id())?;
         // A group installs the tools that run here, and skips the others.
         if let Some(group) = &group {
             if let Err(err) = registry
@@ -414,6 +812,7 @@ fn sc_tool_install(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
             if !reinstall
                 && spec.req != VersionReq::Latest
                 && spec.req.matches_str(&rc.tool.version)
+                && command.is_none_or(|c| rc.tool.entrypoints.iter().any(|e| e.name == c))
             {
                 OUTPUT.info(&format!(
                     "{} {} is already installed",
@@ -424,6 +823,29 @@ fn sc_tool_install(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
             }
         }
         let entry = ensure_cached(&registry, &spec.name, &spec.req, &platform)?;
+        if let Some(command) = command {
+            if !entry
+                .receipt
+                .tool
+                .entrypoints
+                .iter()
+                .any(|e| e.name == command)
+            {
+                let names: Vec<&str> = entry
+                    .receipt
+                    .tool
+                    .entrypoints
+                    .iter()
+                    .map(|e| e.name.as_str())
+                    .collect();
+                bail!(
+                    "{} has no command `{}`. Its commands: {}",
+                    spec.id(),
+                    command,
+                    names.join(", ")
+                );
+            }
+        }
         if let Some(rc) = &installed {
             if !reinstall && rc.tool.version == entry.receipt.tool.version {
                 OUTPUT.info(&format!(
@@ -436,7 +858,9 @@ fn sc_tool_install(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
         }
         match &mut plan {
             Some(plan) => {
-                check_links(&entry.receipt.tool, force)?;
+                let install_dir = store::tool_install_dir(spec.backend, &spec.name)?;
+                let mut entrypoints = entry.receipt.tool.entrypoints.clone();
+                check_links(&mut entrypoints, &install_dir, force)?;
                 plan.items.push(PlanItem {
                     cache_dir: entry.dir,
                     requirement: requirement_text(&spec.req),
@@ -471,7 +895,7 @@ fn uninstall_one(backend: Backend, name: &str) -> Result<(), Box<dyn Error>> {
         bail!("{} is not installed", id);
     };
     let tool_dir = crate::utils::get_tool_dir()?;
-    let install_dir = store::tool_install_dir(backend, name)?;
+    let install_dir = store::tool_install_dir(backend, &receipt.tool.name)?;
     let bin_dir = binary_dir()?;
     for ep in &receipt.tool.entrypoints {
         let link = links::link_path(&bin_dir, &ep.name);
@@ -488,7 +912,11 @@ fn uninstall_one(backend: Backend, name: &str) -> Result<(), Box<dyn Error>> {
     if let Err(err) = std::fs::remove_dir_all(&old) {
         OUTPUT.warn(&format!("Cannot remove {}: {}", old.display(), err));
     }
-    OUTPUT.success(&format!("Uninstalled {} {}", id, receipt.tool.version));
+    OUTPUT.success(&format!(
+        "Uninstalled {} {}",
+        receipt.tool.id(),
+        receipt.tool.version
+    ));
     Ok(())
 }
 
@@ -527,8 +955,91 @@ fn sc_tool_uninstall(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
     Ok(0)
 }
 
+/// A built tool, ready to swap in: its receipt and the Rapp launchers to
+/// remove first, see [`check_links`].
+type Staged = (Receipt, Vec<PathBuf>);
+
+/// Upgrade the R package tool of the receipt `rc`. Returns whether it
+/// changed.
+fn upgrade_r(rc: &Receipt, args: &ArgMatches) -> Result<bool, Box<dyn Error>> {
+    check_r_user_mode()?;
+    let t = &rc.tool;
+    let Some(pin) = rpkg::find_pin(&t.r_version, &t.r_arch)? else {
+        bail!(
+            "R {} of tool {} is not installed, run `rig tool install --reinstall {}` \
+             to use another R version",
+            t.r_version,
+            t.name,
+            t.name
+        );
+    };
+    let tool = ToolSpec {
+        backend: Backend::R,
+        name: t.name.clone(),
+        req: requirement_of(rc)?,
+    };
+    let opts = ROptions {
+        from: t.source.reference.clone().filter(|r| !r.is_empty()),
+        with: vec![],
+        r_version: None,
+        exclude_newer: None,
+        startup_files: None,
+    };
+    let mut request = r_request(Some(&tool), &opts, Some(rc), true)?;
+    // Keep the receipt's requirement, also for a `--from` reference.
+    request.spec.requirement = t.requirement.clone();
+    let spec = &request.spec;
+
+    let install_dir = store::tool_install_dir(Backend::R, &t.name)?;
+    let lock = std::fs::read(install_dir.join(crate::rvenv::RPROJ_LOCK_FILE)).ok();
+    let tmp = store::temp_sibling(&install_dir, "new");
+    OUTPUT.status(&format!("Upgrading {}", t.name));
+    let build_opts = rpkg::BuildOptions {
+        lock,
+        upgrade: true,
+        stop_if_unchanged: true,
+        args,
+    };
+    let result = (|| -> Result<Option<Staged>, Box<dyn Error>> {
+        let Some(built) = rpkg::build_env(&tmp, &install_dir, spec, &pin, &build_opts)? else {
+            return Ok(None);
+        };
+        let mut receipt = built.receipt;
+        let remove = check_links(&mut receipt.tool.entrypoints, &install_dir, false)?;
+        receipt.write(&tmp.join(store::RECEIPT_FILE))?;
+        Ok(Some((receipt, remove)))
+    })();
+    let (receipt, remove) = match result {
+        Ok(Some(x)) => x,
+        Ok(None) => {
+            remove_failed(&tmp);
+            OUTPUT.info(&format!("{} {} is up to date", t.name, t.version));
+            return Ok(false);
+        }
+        Err(err) => {
+            remove_failed(&tmp);
+            return Err(err);
+        }
+    };
+    store::replace_dir(&tmp, &install_dir)?;
+    update_links(Some(rc), &receipt.tool.entrypoints, &install_dir, &remove)?;
+    if receipt.tool.version == t.version {
+        OUTPUT.success(&format!(
+            "Upgraded the dependencies of {} {}",
+            t.name, t.version
+        ));
+    } else {
+        OUTPUT.success(&format!(
+            "Upgraded {} {} -> {}",
+            t.name, t.version, receipt.tool.version
+        ));
+    }
+    Ok(true)
+}
+
 fn sc_tool_upgrade(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
     crate::utils::set_skip_path_setup(args.get_flag("without-path"));
+    crate::utils::ignore_proj_library_root();
     if apply_admin_plan()? {
         return Ok(0);
     }
@@ -573,6 +1084,10 @@ fn sc_tool_upgrade(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
 
     let mut changed = false;
     for rc in todo {
+        if rc.tool.backend() == Some(Backend::R) {
+            changed |= upgrade_r(&rc, args)?;
+            continue;
+        }
         let req = requirement_of(&rc)?;
         let entry = ensure_cached(&registry, &rc.tool.name, &req, &platform)?;
         let old = crate::dcf::RPackageVersion::from_str(&rc.tool.version).ok();
@@ -587,7 +1102,9 @@ fn sc_tool_upgrade(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
         }
         match &mut plan {
             Some(plan) => {
-                check_links(&entry.receipt.tool, false)?;
+                let install_dir = store::tool_install_dir(Backend::Bin, &rc.tool.name)?;
+                let mut entrypoints = entry.receipt.tool.entrypoints.clone();
+                check_links(&mut entrypoints, &install_dir, false)?;
                 plan.items.push(PlanItem {
                     cache_dir: entry.dir,
                     requirement: rc.tool.requirement.clone(),
@@ -619,6 +1136,12 @@ struct ListEntry {
     requirement: String,
     path: String,
     entrypoints: Vec<ListEntrypoint>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    r_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    with: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -745,9 +1268,18 @@ struct VersionEntry {
 
 fn sc_tool_list_available_versions(args: &ArgMatches, tool: &str) -> Result<i32, Box<dyn Error>> {
     let spec = ToolSpec::parse(tool)?;
+    // R package tools have no version list: the repository metadata does
+    // not say which versions of a package have commands.
+    if spec.backend != Backend::Bin {
+        return Err(format!(
+            "`--available-versions` only works for `bin:` tools, not for the R package `{}`",
+            spec.name
+        )
+        .into());
+    }
+    let platform = store::current_platform();
     let registry = Registry::load()?;
     let recipe = registry.get(&spec.name)?;
-    let platform = store::current_platform();
     recipe.check_platform(&spec.name, &platform)?;
     let versions = bin::released_versions(recipe, &spec.name, &spec.req, &platform)?;
     let installed = store::read_installed(spec.backend, &spec.name)
@@ -806,6 +1338,10 @@ fn sc_tool_list(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
             version: rc.tool.version.clone(),
             requirement: rc.tool.requirement.clone(),
             path: dir.to_string_lossy().to_string(),
+            r_version: (rc.tool.backend() == Some(Backend::R)).then(|| rc.tool.r_version.clone()),
+            with: (rc.tool.backend() == Some(Backend::R)).then(|| rc.tool.with.clone()),
+            source: (rc.tool.backend() == Some(Backend::R))
+                .then(|| rc.tool.source.reference.clone().unwrap_or_default()),
             entrypoints: rc
                 .tool
                 .entrypoints
@@ -829,10 +1365,14 @@ fn sc_tool_list(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
     }
     let show_paths = args.get_flag("show-paths");
     for e in entries {
+        let r = match &e.r_version {
+            Some(v) => format!(" (R {})", v),
+            None => String::new(),
+        };
         if show_paths {
-            println!("{} v{} ({})", e.id, e.version, e.path);
+            println!("{} v{}{} ({})", e.id, e.version, r, e.path);
         } else {
-            println!("{} v{}", e.id, e.version);
+            println!("{} v{}{}", e.id, e.version, r);
         }
         for ep in e.entrypoints {
             if show_paths {
@@ -851,7 +1391,16 @@ fn sc_tool_run(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
         .cloned()
         .ok_or("No tool to run")?;
     let rest = strings(args, "args");
-    let (spec, command) = match args.get_one::<String>("from") {
+    let opts = ROptions::from_args(args)?;
+    let is_bin = match &opts.from {
+        Some(from) => from.starts_with(spec::BIN_PREFIX),
+        None => first.starts_with(spec::BIN_PREFIX),
+    };
+    if !is_bin {
+        return run_r(&first, &rest, &opts, args);
+    }
+    opts.check_bin(opts.from.as_deref().unwrap_or(&first))?;
+    let (spec, command) = match &opts.from {
         Some(from) => (ToolSpec::parse(from)?, first),
         None => {
             let spec = ToolSpec::parse(&first)?;
@@ -893,6 +1442,191 @@ fn sc_tool_run(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
         );
     };
     run::run_command(&exe, &rest, &receipt.tool.env)
+}
+
+/// The installed R package tool that `rig tool run` can use, with its
+/// directory: the version matches, and so does everything else that was
+/// given on the command line. Never touches the network. `tool` is the
+/// package, if `--from` is not a reference to a package outside the
+/// repositories.
+fn installed_for_run(
+    tool: Option<&ToolSpec>,
+    opts: &ROptions,
+) -> Result<Option<(PathBuf, Receipt)>, Box<dyn Error>> {
+    let rc = match (tool, &opts.from) {
+        (Some(ts), _) => match store::read_installed(Backend::R, &ts.name)? {
+            Some(rc) if ts.req != VersionReq::Latest && ts.req.matches_str(&rc.tool.version) => rc,
+            _ => return Ok(None),
+        },
+        (None, Some(from)) => {
+            let found = store::installed_tools()?.into_iter().find(|(_, rc)| {
+                rc.tool.backend() == Some(Backend::R)
+                    && rc.tool.source.reference.as_deref() == Some(from.as_str())
+            });
+            match found {
+                Some((_, rc)) => rc,
+                None => return Ok(None),
+            }
+        }
+        (None, None) => return Ok(None),
+    };
+    let t = &rc.tool;
+    if (!opts.with.is_empty() && t.with != opts.with)
+        || (opts.exclude_newer.is_some()
+            && Some(t.exclude_newer.as_str()) != opts.exclude_newer.as_deref())
+    {
+        return Ok(None);
+    }
+    if let Some(rv) = &opts.r_version {
+        let pin = rpkg::resolve_r(Some(rv))?;
+        if pin.version != t.r_version || pin.arch != t.r_arch {
+            return Ok(None);
+        }
+    }
+    Ok(Some((store::tool_install_dir(Backend::R, &t.name)?, rc)))
+}
+
+/// The cache environment of `rig tool run`, built if needed. `reference`
+/// is the package as given, `tool` the parsed package, if it is not a
+/// `--from` reference to a package outside the repositories.
+fn cache_env_for_run(
+    reference: &str,
+    tool: Option<&ToolSpec>,
+    opts: &ROptions,
+    args: &ArgMatches,
+) -> Result<(PathBuf, Receipt), Box<dyn Error>> {
+    let pin = rpkg::resolve_r(opts.r_version.as_deref())?;
+    let key = rpkg::cache_key(reference, &opts.with, &pin, opts.exclude_newer.as_deref());
+    let dir = rpkg::cache_env_dir(&key)?;
+    let latest = tool.is_some_and(|ts| ts.req == VersionReq::Latest);
+    let existing = rpkg::read_cache_env(&dir)
+        .filter(|_| matches!(crate::rvenv::rvenv_sync_needed(&dir), Ok(None)));
+    // `@latest` locks again, to pick up new versions. Otherwise the
+    // environment is used as it is, without touching the network.
+    if let Some(receipt) = &existing {
+        if !latest {
+            return Ok((dir, receipt.clone()));
+        }
+    }
+    let request = r_request(tool, opts, None, false)?;
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let lock = existing
+        .as_ref()
+        .and_then(|_| std::fs::read(dir.join(crate::rvenv::RPROJ_LOCK_FILE)).ok());
+    let tmp = store::temp_sibling(&dir, "new");
+    let build_opts = rpkg::BuildOptions {
+        upgrade: lock.is_some(),
+        stop_if_unchanged: lock.is_some(),
+        lock,
+        args,
+    };
+    match rpkg::build_env(&tmp, &dir, &request.spec, &pin, &build_opts) {
+        Ok(Some(built)) => {
+            store::replace_dir(&tmp, &dir)?;
+            Ok((dir, built.receipt))
+        }
+        Ok(None) => {
+            remove_failed(&tmp);
+            Ok((dir, existing.ok_or("Internal error: no environment")?))
+        }
+        Err(err) => {
+            remove_failed(&tmp);
+            Err(err)
+        }
+    }
+}
+
+/// `rig tool run` for an R package tool.
+fn run_r(
+    first: &str,
+    rest: &[String],
+    opts: &ROptions,
+    args: &ArgMatches,
+) -> Result<i32, Box<dyn Error>> {
+    crate::utils::ignore_proj_library_root();
+    let (reference, tool) = match &opts.from {
+        Some(from) if rpkg::is_repo_reference(from) => (from.clone(), Some(ToolSpec::parse(from)?)),
+        Some(from) => (from.clone(), None),
+        None => (first.to_string(), Some(ToolSpec::parse(first)?)),
+    };
+    if let Some(ts) = &tool {
+        if ts.backend != Backend::R {
+            bail!("Invalid R package `{}`", reference);
+        }
+    }
+    let installed = if args.get_flag("isolated") {
+        None
+    } else {
+        installed_for_run(tool.as_ref(), opts)?
+    };
+    // --startup-files, else the installed tool's setting. Cache
+    // environments are shared, they do not keep it.
+    let (root, receipt, startup_files) = match installed {
+        Some((root, receipt)) => {
+            let startup_files = opts.startup_files.unwrap_or(receipt.tool.startup_files);
+            (root, receipt, startup_files)
+        }
+        None => {
+            // Installing packages must not write to stdout, which belongs to
+            // the command.
+            let _guard = crate::stdout_redirect::StdoutToStderr::new();
+            let (root, receipt) = cache_env_for_run(&reference, tool.as_ref(), opts, args)?;
+            (root, receipt, opts.startup_files.unwrap_or(false))
+        }
+    };
+    // `rig tool run foo` runs the command `foo` of the package `foo`.
+    let command = match &opts.from {
+        Some(_) => first.to_string(),
+        None => receipt.tool.name.clone(),
+    };
+    let Some(line) = rpkg::tool_command_line(&root, &receipt, &command, startup_files)? else {
+        let names: Vec<String> = receipt
+            .tool
+            .entrypoints
+            .iter()
+            .map(|e| e.name.clone())
+            .collect();
+        return Err(no_command_error(&receipt.tool.name, &command, &names));
+    };
+    let mut all_args = line.args.clone();
+    all_args.extend(rest.iter().cloned());
+    run::run_command(&line.rscript, &all_args, &line.full_env())
+}
+
+/// The R package tools that use the R installation `name`, for `rig rm`.
+fn tools_using_r(name: &str) -> Vec<String> {
+    let Ok(tools) = store::installed_tools() else {
+        return vec![];
+    };
+    let Ok(version) = crate::common::get_r_version_data_version(name) else {
+        return vec![];
+    };
+    let arch = crate::proj::rvenv_r_arch(name);
+    tools
+        .into_iter()
+        .filter(|(_, rc)| {
+            rc.tool.backend() == Some(Backend::R)
+                && rc.tool.r_version == version
+                && rc.tool.r_arch == arch
+        })
+        .map(|(_, rc)| rc.tool.name)
+        .collect()
+}
+
+/// Warn if R package tools use the R installation `name`, which `rig rm` is
+/// about to remove.
+pub fn warn_tools_using_r(name: &str) {
+    let tools = tools_using_r(name);
+    if !tools.is_empty() {
+        OUTPUT.warn(&format!(
+            "These tools use R {}: {}. Reinstall them for another R version with \
+             `rig tool install --reinstall <tool>`.",
+            name,
+            tools.join(", ")
+        ));
+    }
 }
 
 fn sc_tool_dir(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {

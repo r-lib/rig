@@ -1,0 +1,8 @@
+Package: rtool
+Title: A Test Package With Commands for 'rig tool'
+Version: 1.0.0
+Authors@R: person("rig", "authors", email = "rig@example.com", role = c("aut", "cre"))
+Description: Has an Rscript command and an Rapp command, for the tests of
+    'rig tool'. It does not depend on 'Rapp', so 'rig tool' adds it.
+License: MIT
+Encoding: UTF-8

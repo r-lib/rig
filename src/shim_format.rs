@@ -19,6 +19,16 @@
 //   target=<absolute path of the real R.exe / Rscript.exe>
 //   marker=<rig version or alias name, only for the default-version links>
 //   env:<NAME>=<value>     (any number of these, set in this order)
+//   arg=<argument>         (any number of these, passed in this order,
+//                           before the shim's own arguments)
+//   missing=<message>      (printed instead of running the target, if the
+//                           target does not exist)
+//
+// `arg` is for the commands of R package tools (`rig tool`), which run
+// `Rscript.exe` with fixed options and the path of the script. Each line is
+// one argument, as it is, so it needs no quoting here; the shim quotes the
+// arguments for `CreateProcess`. `missing` says how to fix a tool whose R
+// was removed.
 //
 // `marker` is only non-empty for the default-version links (`R.exe`,
 // `RS.exe`, `Rscript.exe`); it records the rig version/alias name that is
@@ -43,6 +53,8 @@ pub struct ShimConfig {
     #[allow(dead_code)] // only read by the `rig` binary, not the shim itself
     pub marker: String,
     pub env: Vec<(String, String)>,
+    pub args: Vec<String>,
+    pub missing: String,
 }
 
 /// The config file of the shim at `exe`: `R-4.5.2.exe` -> `R-4.5.2.shim`.
@@ -71,6 +83,14 @@ pub fn format_config(cfg: &ShimConfig) -> Result<String, Box<dyn Error>> {
         }
         out.push_str(&format!("env:{}={}\n", k, v));
     }
+    for a in &cfg.args {
+        check("argument", a)?;
+        out.push_str(&format!("arg={}\n", a));
+    }
+    if !cfg.missing.is_empty() {
+        check("message", &cfg.missing)?;
+        out.push_str(&format!("missing={}\n", cfg.missing));
+    }
     Ok(out)
 }
 
@@ -78,6 +98,8 @@ pub fn parse_config(text: &str) -> Result<ShimConfig, String> {
     let mut target: Option<String> = None;
     let mut marker = String::new();
     let mut env = Vec::new();
+    let mut args = Vec::new();
+    let mut missing = String::new();
     for line in text.lines() {
         let line = line.strip_suffix('\r').unwrap_or(line);
         if line.is_empty() || line.starts_with('#') {
@@ -93,6 +115,10 @@ pub fn parse_config(text: &str) -> Result<ShimConfig, String> {
             marker = value.to_string();
         } else if let Some(name) = key.strip_prefix("env:") {
             env.push((name.to_string(), value.to_string()));
+        } else if key == "arg" {
+            args.push(value.to_string());
+        } else if key == "missing" {
+            missing = value.to_string();
         } else {
             return Err(format!("unknown key: {:?}", key));
         }
@@ -102,6 +128,8 @@ pub fn parse_config(text: &str) -> Result<ShimConfig, String> {
             target,
             marker,
             env,
+            args,
+            missing,
         }),
         _ => Err("no target".to_string()),
     }
@@ -235,6 +263,8 @@ pub fn read_legacy_footer(path: &Path) -> Result<Option<ShimConfig>, Box<dyn Err
         target,
         marker,
         env,
+        args: vec![],
+        missing: String::new(),
     }))
 }
 
@@ -292,6 +322,8 @@ mod tests {
                 ("R_LIBS_SITE".to_string(), "".to_string()),
                 ("RVENV".to_string(), " C:\\proj\\.rvenv ".to_string()),
             ],
+            args: vec![],
+            missing: String::new(),
         };
         let text = format_config(&cfg).unwrap();
         assert_eq!(parse_config(&text).unwrap(), cfg);
@@ -305,12 +337,50 @@ mod tests {
             target: "C:\\R\nx".to_string(),
             marker: String::new(),
             env: vec![],
+            args: vec![],
+            missing: String::new(),
+        };
+        assert!(format_config(&cfg).is_err());
+        let cfg = ShimConfig {
+            target: "C:\\R.exe".to_string(),
+            marker: String::new(),
+            env: vec![],
+            args: vec!["a\nb".to_string()],
+            missing: String::new(),
         };
         assert!(format_config(&cfg).is_err());
         assert!(parse_config("marker=4.5\n").is_err());
         assert!(parse_config("target=\n").is_err());
         assert!(parse_config("target=C:\\R.exe\nbogus\n").is_err());
         assert!(parse_config("target=C:\\R.exe\nother=1\n").is_err());
+    }
+
+    #[test]
+    fn config_with_args() {
+        let cfg = ShimConfig {
+            target: "C:\\Program Files\\R\\R-4.5.2\\bin\\x64\\Rscript.exe".to_string(),
+            marker: String::new(),
+            env: vec![("RAPP_LAUNCHER_NAME".to_string(), "todo".to_string())],
+            args: vec![
+                "--default-packages=base,todo".to_string(),
+                "-e".to_string(),
+                "Rapp::run()".to_string(),
+                // Spaces, quotes and `=` stay as they are, one per line.
+                "C:/Users/Jane \"J\" Doe/tools/r/todo/.rvenv/lib/todo/exec/todo.R".to_string(),
+                "".to_string(),
+            ],
+            missing:
+                "R 4.5.2 of tool todo is not installed, run `rig tool install --reinstall todo`"
+                    .to_string(),
+        };
+        let text = format_config(&cfg).unwrap();
+        assert!(text.contains("\narg=-e\narg=Rapp::run()\n"), "{}", text);
+        assert_eq!(parse_config(&text).unwrap(), cfg);
+        assert_eq!(parse_config(&text.replace('\n', "\r\n")).unwrap(), cfg);
+        // The order of the arguments is kept.
+        let parsed = parse_config("target=x\narg=b\narg=a\n").unwrap();
+        assert_eq!(parsed.args, vec!["b", "a"]);
+        assert!(parsed.missing.is_empty());
     }
 
     #[test]

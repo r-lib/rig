@@ -3,13 +3,16 @@ Install and run command line tools
 ## Description
 
 Install and run command line tools that are often needed for R development,
-e.g. Quarto, Pandoc or Air.
+e.g. Quarto, Pandoc or Air, and the command line apps of R packages.
 
-External tools have a `bin:` prefix, e.g. `bin:pandoc`, because some of them
-have the same name as an R package. Later `rig tool` will also install tools
-from R packages, these will have no prefix.
-
-`rig tool list --available` lists the tools that rig can install.
+There are two kinds of tools. External tools have a `bin:` prefix, e.g.
+`bin:pandoc`, because some of them have the same name as an R package. `rig
+tool list --available` lists them. A name without a prefix, e.g. `lintr`, is
+an R package. rig installs the package and its dependencies into a
+separate, locked library for the tool, pins the R version, and links the
+package's commands into the binary directory. The commands are the `.R` files
+in the package's `exec` directory that start with an `Rapp` or `Rscript` shebang,
+the same as for Rapp's `install_pkg_cli_apps()`.
 
 Tool groups have an `@` prefix. A group stands for several tools in `rig tool
 install`, `rig tool upgrade` and `rig tool uninstall`, see [Tool groups](#tool-groups) below.
@@ -30,7 +33,8 @@ version with `rig tool run`, does not need to download it again.
   `/usr/local/bin` (`C:\Program Files\R\bin` on Windows). rig downloads the
   tools as you, into your cache, then uses `sudo` (an administrator prompt on
   Windows) to install them. `rig tool install`, `rig tool upgrade` and `rig tool
-  uninstall` need an administrator shell, the other commands do not.
+  uninstall` need an administrator shell, the other commands do not. R package
+  tools only work in user mode for now.
 
 To pick a version, add it after an `@`: `bin:pandoc@3.8` is exactly version
 3.8, `bin:pandoc@latest` is the newest version. You can also use a
@@ -53,5 +57,7 @@ rig tool install bin:quarto bin:pandoc
 rig tool install @check
 rig tool list
 rig tool run bin:air --version
+rig tool install lintr
+rig tool install --from r-lib/lintr lintr
 rig tool upgrade --all
 ```

@@ -5,6 +5,8 @@
   `bin:ghostscript`, `bin:jarl`, `bin:pandoc`, `bin:q2` (Quarto 2),
   `bin:qpdf`, `bin:quarto` and `bin:tidy`. Tool groups install several
   tools at once: `@check` has the tools that `R CMD check` uses.
+  `rig tool` also installs and runs the command line apps of R packages,
+  e.g. `rig tool install lintr`, in user mode.
 
 # rig 0.12.1
 
