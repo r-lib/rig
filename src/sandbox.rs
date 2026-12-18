@@ -130,8 +130,10 @@ impl Sandbox {
 
 #[cfg(target_os = "linux")]
 mod linux {
+    use std::collections::HashSet;
     use std::error::Error;
     use std::path::Path;
+    use std::sync::{Mutex, OnceLock};
 
     use log::debug;
 
@@ -202,8 +204,9 @@ mod linux {
             }
 
             // Writing to these is harmless, allowed by CRAN policy, and
-            // required for many build tools.
-            for device in ["/dev/null", "/dev/zero", "/dev/full", "/dev/tty"] {
+            // required for many build tools. Not `/dev/tty`: the build has no
+            // controlling terminal, see `apply()`.
+            for device in ["/dev/null", "/dev/zero", "/dev/full"] {
                 if let Ok(fd) = PathFd::new(device) {
                     let access = handled & AccessFs::from_file(ABI::V9);
                     ruleset = ruleset.add_rule(PathBeneath::new(fd, access))?;
@@ -219,14 +222,25 @@ mod linux {
 
         /// Run `cmd` -- and all its subprocesses -- in the sandbox.
         ///
+        /// `cmd` also runs in a new session, without a controlling terminal,
+        /// and with its standard input from `/dev/null`. Otherwise it could
+        /// type commands into the user's shell with the `TIOCSTI` ioctl,
+        /// through standard input or `/dev/tty`, and these would run outside
+        /// the sandbox. In its own session `cmd` does not get the terminal's
+        /// SIGINT, so use `run()`, which stops the build on Ctrl-C.
+        ///
         /// The sandbox must live until `cmd` has been started.
         pub fn apply(&self, cmd: &mut tokio::process::Command) {
             use std::os::fd::AsRawFd;
             let fd = self.ruleset.as_raw_fd();
+            cmd.stdin(std::process::Stdio::null());
             // This runs in the child between `fork` and `exec` so must use
             // async-signal-safe calls and avoid allocation.
             unsafe {
                 cmd.pre_exec(move || {
+                    if libc::setsid() == -1 {
+                        return Err(std::io::Error::last_os_error());
+                    }
                     if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
                         return Err(std::io::Error::last_os_error());
                     }
@@ -237,6 +251,66 @@ mod linux {
                 });
             }
         }
+
+        /// Run `cmd` in the sandbox and wait for it.
+        ///
+        /// `cmd` runs in its own process group, see `apply()`. If the user
+        /// presses Ctrl-C, rig kills the process groups of all running builds
+        /// and exits. When `cmd` exits, rig kills whatever is left in its
+        /// process group, i.e. processes that the build left running.
+        pub async fn run(
+            &self,
+            cmd: &mut tokio::process::Command,
+        ) -> std::io::Result<std::process::ExitStatus> {
+            self.apply(cmd);
+            handle_ctrl_c();
+            let mut child = cmd.spawn()?;
+            // After `setsid()` the group id is the pid of the child.
+            let pgid = child.id().map(|pid| pid as libc::pid_t);
+            if let Some(pgid) = pgid {
+                builds().insert(pgid);
+            }
+            let status = child.wait().await;
+            if let Some(pgid) = pgid {
+                builds().remove(&pgid);
+                kill_group(pgid);
+            }
+            status
+        }
+    }
+
+    /// The process groups of the sandboxed builds that are running now.
+    fn builds() -> std::sync::MutexGuard<'static, HashSet<libc::pid_t>> {
+        static BUILDS: OnceLock<Mutex<HashSet<libc::pid_t>>> = OnceLock::new();
+        BUILDS
+            .get_or_init(|| Mutex::new(HashSet::new()))
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+    }
+
+    fn kill_group(pgid: libc::pid_t) {
+        // Fails with ESRCH if the group is gone, which is fine.
+        unsafe {
+            libc::kill(-pgid, libc::SIGKILL);
+        }
+    }
+
+    /// Make Ctrl-C kill the running builds, which are in their own sessions,
+    /// so the terminal does not signal them.
+    fn handle_ctrl_c() {
+        static HANDLER: OnceLock<()> = OnceLock::new();
+        HANDLER.get_or_init(|| {
+            // `ctrlc` calls this on its own thread, not in a signal handler.
+            let res = ctrlc::set_handler(|| {
+                for pgid in builds().iter() {
+                    kill_group(*pgid);
+                }
+                std::process::exit(130);
+            });
+            if let Err(err) = res {
+                debug!("Cannot set up a SIGINT handler for builds: {}", err);
+            }
+        });
     }
 
     /// Whether a kernel with Landlock ABI `abi` can sandbox a build.
@@ -342,6 +416,46 @@ mod linux {
             assert!(inside.join("g").exists());
         }
 
+        /// A build cannot reach the user's terminal, so it cannot type into
+        /// the user's shell.
+        #[tokio::test]
+        async fn a_sandboxed_build_has_no_terminal() {
+            let tmp = tempfile::tempdir().unwrap();
+            let Some(sandbox) = sandbox(&[tmp.path()]) else {
+                return;
+            };
+            assert!(sh(&sandbox, "test ! -t 0 && ! read x").await);
+            assert!(!sh(&sandbox, ": > /dev/tty").await);
+            assert!(!sh(&sandbox, ": < /dev/tty").await);
+        }
+
+        /// `run()` kills the processes that a build leaves running.
+        #[tokio::test]
+        async fn run_kills_what_the_build_left_running() {
+            let tmp = tempfile::tempdir().unwrap();
+            let Some(sandbox) = sandbox(&[tmp.path()]) else {
+                return;
+            };
+            let pidfile = tmp.path().join("pid");
+            let mut cmd = tokio::process::Command::new("/bin/sh");
+            cmd.arg("-c")
+                .arg(format!("sleep 100 & echo $! > {}", pidfile.display()));
+            assert!(sandbox.run(&mut cmd).await.unwrap().success());
+            let pid = std::fs::read_to_string(&pidfile).unwrap();
+            let stat = format!("/proc/{}/stat", pid.trim());
+            // It may take a moment for init to reap it.
+            let gone = (0..50).any(|_| {
+                let alive = std::fs::read_to_string(&stat)
+                    .map(|s| !s.contains(") Z "))
+                    .unwrap_or(false);
+                if alive {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                !alive
+            });
+            assert!(gone);
+        }
+
         #[test]
         fn landlock_abi_3_is_the_minimum() {
             assert!(check_abi(0).is_err());
@@ -384,6 +498,15 @@ mod unsupported {
 
         /// Run `cmd`, and everything it starts, in the sandbox.
         pub fn apply(&self, _cmd: &mut tokio::process::Command) {}
+
+        /// Run `cmd` in the sandbox and wait for it.
+        pub async fn run(
+            &self,
+            cmd: &mut tokio::process::Command,
+        ) -> std::io::Result<std::process::ExitStatus> {
+            self.apply(cmd);
+            cmd.status().await
+        }
     }
 }
 

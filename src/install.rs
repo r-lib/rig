@@ -1105,16 +1105,17 @@ where
         .arg(&package_path_r)
         .env("R_LIBS", &r_libs)
         .current_dir(run_dir.path())
+        .stdin(Stdio::null())
         .stdout(Stdio::from(log_file))
         .stderr(Stdio::from(log_file_stderr));
-    if let Some(sandbox) = &sandbox {
-        cmd.env("TMPDIR", run_dir.path());
-        sandbox.apply(&mut cmd);
+    let status = match &sandbox {
+        Some(sandbox) => {
+            cmd.env("TMPDIR", run_dir.path());
+            sandbox.run(&mut cmd).await
+        }
+        None => cmd.status().await,
     }
-    let status = cmd
-        .status()
-        .await
-        .map_err(|err| format!("cannot run {}: {}", r_binary, err))?;
+    .map_err(|err| format!("cannot run {}: {}", r_binary, err))?;
     // Close the Landlock ruleset. Off Linux, `Sandbox` holds nothing to close.
     #[allow(clippy::drop_non_drop)]
     drop(sandbox);
