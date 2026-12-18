@@ -1,5 +1,6 @@
 R development often needs programs besides R: Quarto and Pandoc to render
-documents, Air to format R code, Jarl to lint it.
+documents, Air to format R code, Jarl to lint it. Some R packages also come
+with command line apps.
 `rig tool` installs these programs into your home directory, keeps them up
 to date, and runs any version of them on demand. It works like
 [`uv tool`](https://docs.astral.sh/uv/concepts/tools/), the tool manager of
@@ -38,8 +39,8 @@ or musl-based systems like Alpine Linux. `bin:quarto` needs glibc 2.27 or
 newer, `bin:air` glibc 2.28 or newer.
 
 External tools have the `bin:` prefix, because some of them, e.g. `quarto`
-and `pandoc`, are also names of R packages. Later `rig tool` will also
-install command line tools from R packages, these will not have a prefix.
+and `pandoc`, are also names of R packages. The command line apps of R
+packages have no prefix, see [R package tools](#r-package-tools) below.
 
 ## Installing tools
 
@@ -118,6 +119,64 @@ Give the options of `rig tool run` before the tool. Everything after the
 tool goes to the tool's command. Use `--` if you want to make this
 explicit.
 
+## R package tools
+
+A tool name without a prefix is an R package. rig installs the package and
+its dependencies into a separate, locked library for the tool, and links a
+launcher for each of the package's commands into the binary directory:
+
+```sh
+rig tool install mypkg
+rig tool install --from r-lib/mypkg mypkg
+rig tool install --from ./mypkg mycommand
+```
+
+The commands of a package are the `.R` (or `.r`) files in its `exec`
+directory whose first line is an `Rapp` or `Rscript` shebang, e.g.
+`#!/usr/bin/env Rscript`. rig finds them and runs them the same way as
+[Rapp](https://github.com/r-lib/Rapp)'s `install_pkg_cli_apps()`, so a
+package that works with Rapp works with `rig tool` too. The name of a
+command is the file name without `.R`, unless the script's front matter
+sets another one:
+
+```r
+#!/usr/bin/env Rapp
+#| name: todo
+#| description: Manage a simple todo list.
+```
+
+`--from` names the package if it is not a package of a repository, or if
+the command is not named like the package. It takes the same references as
+`rig proj add`: `<owner>/<repo>` for GitHub, `url::<url>`, a local path, and
+so on. The argument after it is then a command of the package. `--with`
+adds packages that a command needs, but the package does not depend on.
+`--exclude-newer` ignores package versions published after a date.
+
+Each R package tool is pinned to an R version: the default R version when
+you install it, or the one `--r-version` names. That R version must be
+installed. Changing the default R version does not change the tools.
+`rig tool install --reinstall <tool>` moves a tool to the current default R
+version. `rig rm` warns you if you remove an R version that tools use.
+
+The launchers use the tool's own library only, and they do not read
+`~/.Rprofile`, or the `.Rprofile` and `.Renviron` files of the current
+directory, so a tool works the same way in every R project. They do read
+`~/.Renviron`, which often has tokens like `GITHUB_PAT`.
+
+`rig tool upgrade` locks the tool's library again, with all packages
+allowed to upgrade, within the version requirement. `rig tool run` builds
+an environment in the cache for a package that is not installed, and uses
+it again for later runs with the same arguments, without the network:
+
+```sh
+rig tool run --from r-lib/mypkg mycommand --help
+```
+
+`rig tool list --available` does not list R packages: any package with
+commands can be a tool, and the repository metadata does not say which
+packages have commands. For the same reason
+`rig tool list --available-versions` only works for `bin:` tools.
+
 ## Uninstalling tools
 
 ```sh
@@ -126,7 +185,8 @@ rig tool uninstall --all
 ```
 
 This removes the tool and its commands from the binary directory. The
-downloaded versions stay in the cache.
+downloaded versions stay in the cache, and so do the R packages of R
+package tools.
 
 ## Similarity to `uv tool`
 

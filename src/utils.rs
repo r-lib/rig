@@ -662,6 +662,9 @@ pub fn get_tool_dir() -> Result<PathBuf, Box<dyn Error>> {
 /// its default, in-project location.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn get_proj_library_root() -> Result<Option<String>, Box<dyn Error>> {
+    if IGNORE_PROJ_LIBRARY_ROOT.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
     if let Ok(val) = std::env::var("RIG_PROJ_LIBRARY_ROOT") {
         return Ok(Some(val.trim_end_matches('/').to_string()));
     }
@@ -678,6 +681,9 @@ pub fn get_proj_library_root() -> Result<Option<String>, Box<dyn Error>> {
 /// its default, in-project location.
 #[cfg(target_os = "windows")]
 pub fn get_proj_library_root() -> Result<Option<String>, Box<dyn Error>> {
+    if IGNORE_PROJ_LIBRARY_ROOT.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
     if let Ok(val) = std::env::var("RIG_PROJ_LIBRARY_ROOT") {
         return Ok(Some(val.trim_end_matches('\\').to_string()));
     }
@@ -903,6 +909,15 @@ fish_add_path --prepend --move \"$HOME/.local/bin\"
 // on macOS and Linux, the user PATH on Windows) alone. Set once from the
 // parsed arguments; the PATH is edited from helpers that take no arguments.
 static SKIP_PATH_SETUP: AtomicBool = AtomicBool::new(false);
+
+/// Set by `rig tool`: the library of an R package tool is always inside the
+/// tool's directory, so [`get_proj_library_root`] ignores
+/// `RIG_PROJ_LIBRARY_ROOT` and the `proj-library-root` config key then.
+static IGNORE_PROJ_LIBRARY_ROOT: AtomicBool = AtomicBool::new(false);
+
+pub fn ignore_proj_library_root() {
+    IGNORE_PROJ_LIBRARY_ROOT.store(true, Ordering::Relaxed);
+}
 
 pub fn set_skip_path_setup(skip: bool) {
     SKIP_PATH_SETUP.store(skip, Ordering::Relaxed);

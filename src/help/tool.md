@@ -3,14 +3,17 @@ Install and run command line tools
 ## Description
 
 Install and run command line tools that are often needed for R development,
-e.g. Quarto, Pandoc or Air. `rig tool` works like `uv tool`, the tool manager
-of the uv Python package manager.
+e.g. Quarto, Pandoc or Air, and the command line apps of R packages. `rig
+tool` works like `uv tool`, the tool manager of the uv Python package manager.
 
-External tools have a `bin:` prefix, e.g. `bin:pandoc`, because some of them
-have the same name as an R package. Later `rig tool` will also install tools
-from R packages, these will have no prefix.
-
-`rig tool list --available` lists the tools that rig can install.
+There are two kinds of tools. External tools have a `bin:` prefix, e.g.
+`bin:pandoc`, because some of them have the same name as an R package. `rig
+tool list --available` lists them. A name without a prefix, e.g. `lintr`, is
+an R package. rig installs the package and its dependencies into a
+separate, locked library for the tool, pins the R version, and links the
+package's commands into the binary directory. The commands are the `.R` files
+in the package's `exec` directory that start with an `Rapp` or `Rscript` shebang,
+the same as for Rapp's `install_pkg_cli_apps()`.
 
 Each tool has one installed version, in its own directory in the tool
 directory (see `rig tool dir`). rig links its commands into the binary
@@ -36,5 +39,7 @@ rig tool list --available
 rig tool install bin:quarto bin:pandoc
 rig tool list
 rig tool run bin:air --version
+rig tool install lintr
+rig tool install --from r-lib/lintr lintr
 rig tool upgrade --all
 ```

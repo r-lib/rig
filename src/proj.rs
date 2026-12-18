@@ -5937,7 +5937,10 @@ fn r_add_args(r_version: &str, arch: &str) -> Vec<String> {
 ///
 /// The architecture has to match too: an R of another architecture cannot use
 /// the packages the lock file resolved, whatever its version.
-fn find_r_installation(r_version: &str, arch: &str) -> Result<Option<String>, Box<dyn Error>> {
+pub(crate) fn find_r_installation(
+    r_version: &str,
+    arch: &str,
+) -> Result<Option<String>, Box<dyn Error>> {
     let installed = sc_get_list_details()?;
     if let Some(exact) = installed
         .iter()

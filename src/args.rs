@@ -431,6 +431,46 @@ fn cmd_tool() -> Command {
             .action(clap::ArgAction::Append)
     };
 
+    let with_arg = || {
+        Arg::new("with")
+            .help(
+                "Also install this package into the tool's library, for R package\n\
+                tools. Same syntax as --from. Can be given more than once.",
+            )
+            .long("with")
+            .value_name("PACKAGE")
+            .num_args(1)
+            .action(clap::ArgAction::Append)
+    };
+    let tool_r_version_arg = || {
+        Arg::new("r-version")
+            .help(
+                "R version for R package tools, an installed version or alias.\n\
+                Default: the default R version.",
+            )
+            .long("r-version")
+            .value_name("VERSION")
+            .num_args(1)
+    };
+    let startup_files_args = || {
+        [
+            Arg::new("startup-files")
+                .help(
+                    "Let R read its startup files (.Rprofile, .Renviron) as usual,\n\
+                    for R package tools. By default the commands skip all\n\
+                    .Rprofile files and the .Renviron of the current directory.",
+                )
+                .long("startup-files")
+                .action(clap::ArgAction::SetTrue)
+                .overrides_with("no-startup-files"),
+            Arg::new("no-startup-files")
+                .help("Undo --startup-files, the default")
+                .long("no-startup-files")
+                .action(clap::ArgAction::SetTrue)
+                .overrides_with("startup-files"),
+        ]
+    };
+
     let without_path = || {
         Arg::new("without-path")
             .help(
@@ -447,7 +487,25 @@ fn cmd_tool() -> Command {
         .long_about(HELP_TOOL_INSTALL)
         .display_order(0)
         .aliases(["add"])
-        .arg(tools_arg("Tools to install, e.g. bin:pandoc or bin:pandoc@3.8").required(true))
+        .arg(
+            tools_arg("Tools to install, e.g. bin:pandoc, bin:pandoc@3.8 or lintr, or the command, with --from")
+                .required(true),
+        )
+        .arg(
+            Arg::new("from")
+                .help(
+                    "R package to install, if it is not a package of a repository,\n\
+                    e.g. r-lib/lintr, url::<url> or ./path. Same references as\n\
+                    `rig proj add`. The argument is then a command of the package.",
+                )
+                .long("from")
+                .value_name("PACKAGE")
+                .num_args(1),
+        )
+        .arg(with_arg())
+        .arg(tool_r_version_arg())
+        .arg(exclude_newer_arg())
+        .args(startup_files_args())
         .arg(
             Arg::new("force")
                 .help("Replace commands in the binary directory that rig did not install, or that belong to another tool")
@@ -467,7 +525,10 @@ fn cmd_tool() -> Command {
         .long_about(HELP_TOOL_UNINSTALL)
         .display_order(0)
         .aliases(["rm", "remove"])
-        .arg(tools_arg("Tools to uninstall, e.g. bin:pandoc").required_unless_present("all"))
+        .arg(
+            tools_arg("Tools to uninstall, e.g. bin:pandoc or lintr")
+                .required_unless_present("all"),
+        )
         .arg(
             Arg::new("all")
                 .help("Uninstall all tools")
@@ -480,7 +541,7 @@ fn cmd_tool() -> Command {
         .about(ABOUT_TOOL_UPGRADE)
         .long_about(HELP_TOOL_UPGRADE)
         .display_order(0)
-        .arg(tools_arg("Tools to upgrade, e.g. bin:pandoc").required_unless_present("all"))
+        .arg(tools_arg("Tools to upgrade, e.g. bin:pandoc or lintr").required_unless_present("all"))
         .arg(
             Arg::new("all")
                 .help("Upgrade all tools")
@@ -503,14 +564,14 @@ fn cmd_tool() -> Command {
         )
         .arg(
             Arg::new("available")
-                .help("List the tools that rig can install, instead of the installed ones")
+                .help("List the external tools that rig can install, instead of the installed ones")
                 .long("available")
                 .action(clap::ArgAction::SetTrue)
                 .conflicts_with("show-paths"),
         )
         .arg(
             Arg::new("available-versions")
-                .help("List the versions of a tool that rig can install, e.g. bin:pandoc")
+                .help("List the versions of a tool that rig can install, e.g. bin:pandoc or lintr")
                 .long("available-versions")
                 .value_name("TOOL")
                 .num_args(1)
@@ -529,11 +590,18 @@ fn cmd_tool() -> Command {
         .display_order(0)
         .arg(
             Arg::new("from")
-                .help("Tool that has the command, e.g. bin:quarto, if it is not named like the command")
+                .help(
+                    "Tool or R package that has the command, if it is not named like\n\
+                    the command, e.g. bin:quarto, lintr, r-lib/lintr or ./path",
+                )
                 .long("from")
                 .value_name("TOOL")
                 .num_args(1),
         )
+        .arg(with_arg())
+        .arg(tool_r_version_arg())
+        .arg(exclude_newer_arg())
+        .args(startup_files_args())
         .arg(
             Arg::new("isolated")
                 .help("Do not use the installed tool, run a version from the cache")
@@ -542,7 +610,7 @@ fn cmd_tool() -> Command {
         )
         .arg(
             Arg::new("command")
-                .help("Tool to run, e.g. bin:pandoc or bin:pandoc@3.8, or the command, with --from")
+                .help("Tool to run, e.g. bin:pandoc, bin:pandoc@3.8 or lintr, or the command, with --from")
                 .value_name("TOOL")
                 .required(true),
         )

@@ -133,12 +133,25 @@ pub(crate) fn write_shim_link_env(
     marker: &str,
     envs: &[(String, String)],
 ) -> Result<(), Box<dyn Error>> {
-    let config = crate::shim_format::ShimConfig {
-        target: target.to_string(),
-        marker: marker.to_string(),
-        env: envs.to_vec(),
-    };
-    let text = crate::shim_format::format_config(&config)?;
+    write_shim_config(
+        path,
+        &crate::shim_format::ShimConfig {
+            target: target.to_string(),
+            marker: marker.to_string(),
+            env: envs.to_vec(),
+            args: vec![],
+            missing: String::new(),
+        },
+    )
+}
+
+// Write a shim at `path` with the full `config`, e.g. with fixed arguments,
+// for the commands of R package tools (`rig tool`).
+pub(crate) fn write_shim_config(
+    path: &Path,
+    config: &crate::shim_format::ShimConfig,
+) -> Result<(), Box<dyn Error>> {
+    let text = crate::shim_format::format_config(config)?;
     let config_path = crate::shim_format::config_path(path);
     if std::fs::read(&config_path).ok().as_deref() != Some(text.as_bytes()) {
         std::fs::write(&config_path, text)?;

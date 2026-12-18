@@ -1,13 +1,13 @@
 //! Parsing `rig tool` arguments: `bin:pandoc`, `bin:pandoc@3.1.11`,
-//! `bin:pandoc@latest`, `bin:pandoc@~3.1`, `bin:pandoc@>= 3, < 4`.
+//! `bin:pandoc@latest`, `bin:pandoc@~3.1`, `bin:pandoc@>= 3, < 4`, and R
+//! packages, which have no prefix: `lintr`, `lintr@>=3.1`.
 
 use std::error::Error;
 use std::fmt;
 
 use crate::dcf::{RPackageVersion, VersionConstraint, VersionConstraintType};
 
-/// The prefix of external tools. R-package tools, which `rig tool` will
-/// support later, have no prefix.
+/// The prefix of external tools. R package tools have no prefix.
 pub const BIN_PREFIX: &str = "bin:";
 
 /// Where a tool comes from. Each backend keeps its tools in its own
@@ -17,6 +17,8 @@ pub const BIN_PREFIX: &str = "bin:";
 pub enum Backend {
     /// External tools, from the tool registry (`src/data/tools.json`).
     Bin,
+    /// The commands of R packages, see [`super::rpkg`].
+    R,
 }
 
 impl Backend {
@@ -25,12 +27,14 @@ impl Backend {
     pub fn key(self) -> &'static str {
         match self {
             Backend::Bin => "bin",
+            Backend::R => "r",
         }
     }
 
     pub fn from_key(key: &str) -> Option<Backend> {
         match key {
             "bin" => Some(Backend::Bin),
+            "r" => Some(Backend::R),
             _ => None,
         }
     }
@@ -38,7 +42,13 @@ impl Backend {
     pub fn prefix(self) -> &'static str {
         match self {
             Backend::Bin => BIN_PREFIX,
+            Backend::R => "",
         }
+    }
+
+    /// All backends, in the order `rig tool list` shows them.
+    pub fn all() -> [Backend; 2] {
+        [Backend::Bin, Backend::R]
     }
 }
 
@@ -108,6 +118,21 @@ impl VersionReq {
         }
     }
 
+    /// The requirement in `rproj.toml` syntax, `*` for none. A bare version
+    /// is exact here, but means the caret form in `rproj.toml`.
+    pub fn rproj_requirement(&self) -> String {
+        match self {
+            VersionReq::Any | VersionReq::Latest => "*".to_string(),
+            VersionReq::Constraints { text, .. } => {
+                if text.starts_with(|c: char| c.is_ascii_digit()) && !text.contains(',') {
+                    format!("== {}", text)
+                } else {
+                    text.clone()
+                }
+            }
+        }
+    }
+
     /// The exact version, if the requirement asks for exactly one.
     pub fn exact(&self) -> Option<String> {
         match self {
@@ -143,16 +168,9 @@ pub struct ToolSpec {
 impl ToolSpec {
     pub fn parse(spec: &str) -> Result<ToolSpec, Box<dyn Error>> {
         let spec = spec.trim();
-        let rest = match spec.strip_prefix(BIN_PREFIX) {
-            Some(rest) => rest,
-            None => bail!(
-                "Cannot use `{}`: tools from R packages are not supported yet. \
-                 External tools need the `{}` prefix, e.g. `{}pandoc`. See \
-                 `rig tool --help` for the available tools.",
-                spec,
-                BIN_PREFIX,
-                BIN_PREFIX
-            ),
+        let (backend, rest) = match spec.strip_prefix(BIN_PREFIX) {
+            Some(rest) => (Backend::Bin, rest),
+            None => (Backend::R, spec),
         };
         let (name, req) = match rest.split_once('@') {
             Some((name, req)) => (name.trim(), VersionReq::parse(req)?),
@@ -161,17 +179,45 @@ impl ToolSpec {
         if name.is_empty() {
             bail!("Invalid tool `{}`: the tool name is missing", spec);
         }
-        if !name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
-        {
-            bail!("Invalid tool name `{}`", name);
+        match backend {
+            Backend::Bin => {
+                if !name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+                {
+                    bail!("Invalid tool name `{}`", name);
+                }
+                Ok(ToolSpec {
+                    backend,
+                    name: name.to_lowercase(),
+                    req,
+                })
+            }
+            Backend::R => {
+                if !crate::utils::is_r_package_name(name) {
+                    let hint = if name.contains(':') {
+                        format!(
+                            " External tools need the `{}` prefix, e.g. `{}pandoc`.",
+                            BIN_PREFIX, BIN_PREFIX
+                        )
+                    } else if name.contains('/') {
+                        " Use `--from` for a package that is not in a repository, \
+                         e.g. `--from r-lib/lintr lintr`."
+                            .to_string()
+                    } else {
+                        String::new()
+                    };
+                    bail!("Invalid tool `{}`: not an R package name.{}", spec, hint);
+                }
+                // R package names are case sensitive. The real name comes from
+                // the repository metadata later, see `rpkg::real_package_name`.
+                Ok(ToolSpec {
+                    backend,
+                    name: name.to_string(),
+                    req,
+                })
+            }
         }
-        Ok(ToolSpec {
-            backend: Backend::Bin,
-            name: name.to_lowercase(),
-            req,
-        })
     }
 
     /// The tool, without the version requirement, e.g. `bin:pandoc`.
@@ -186,7 +232,8 @@ impl fmt::Display for ToolSpec {
     }
 }
 
-/// `bin:pandoc` for the `pandoc` tool of the `Bin` backend.
+/// `bin:pandoc` for the `pandoc` tool of the `Bin` backend, `lintr` for the
+/// `lintr` package.
 pub fn tool_id(backend: Backend, name: &str) -> String {
     format!("{}{}", backend.prefix(), name)
 }
@@ -215,9 +262,46 @@ mod tests {
     }
 
     #[test]
-    fn needs_the_prefix() {
-        let err = ToolSpec::parse("pandoc").unwrap_err().to_string();
+    fn no_prefix_is_an_r_package() {
+        let s = ToolSpec::parse("lintr").unwrap();
+        assert_eq!(s.backend, Backend::R);
+        assert_eq!(s.name, "lintr");
+        assert_eq!(s.id(), "lintr");
+        assert_eq!(s.to_string(), "lintr");
+
+        // The case is kept, R package names are case sensitive.
+        let s = ToolSpec::parse("Rapp@>=0.4").unwrap();
+        assert_eq!(s.name, "Rapp");
+        assert!(s.req.matches(&v("0.4.1")));
+        assert_eq!(s.to_string(), "Rapp@>=0.4");
+
+        let s = ToolSpec::parse("data.table@1.17.0").unwrap();
+        assert_eq!(s.name, "data.table");
+        assert_eq!(s.req.exact().as_deref(), Some("1.17.0"));
+
+        let s = ToolSpec::parse("lintr@~3.1").unwrap();
+        assert!(s.req.matches(&v("3.1.2")));
+        assert!(!s.req.matches(&v("3.2.0")));
+        assert_eq!(
+            ToolSpec::parse("lintr@latest").unwrap().req,
+            VersionReq::Latest
+        );
+    }
+
+    #[test]
+    fn invalid_r_package_names() {
+        let err = ToolSpec::parse("pandoc:x").unwrap_err().to_string();
         assert!(err.contains("bin:pandoc"), "{}", err);
+        let err = ToolSpec::parse("r-lib/lintr").unwrap_err().to_string();
+        assert!(err.contains("--from"), "{}", err);
+        assert!(ToolSpec::parse("my-pkg").is_err());
+        assert!(ToolSpec::parse("1pkg").is_err());
+        assert!(ToolSpec::parse("x").is_err());
+        assert!(ToolSpec::parse("@1.0").is_err());
+    }
+
+    #[test]
+    fn bin_needs_a_name() {
         assert!(ToolSpec::parse("bin:").is_err());
         assert!(ToolSpec::parse("bin:@1.0").is_err());
         assert!(ToolSpec::parse("bin:pan/doc").is_err());
@@ -257,6 +341,22 @@ mod tests {
         let r = VersionReq::parse(">=1.6").unwrap();
         assert!(r.matches(&v("1.11.9")));
         assert!(!r.matches(&v("1.5.57")));
+    }
+
+    #[test]
+    fn rproj_requirements() {
+        assert_eq!(VersionReq::Any.rproj_requirement(), "*");
+        assert_eq!(VersionReq::Latest.rproj_requirement(), "*");
+        let r = VersionReq::parse("3.2.0").unwrap();
+        assert_eq!(r.rproj_requirement(), "== 3.2.0");
+        let r = VersionReq::parse(">=3.1").unwrap();
+        assert_eq!(r.rproj_requirement(), ">=3.1");
+        let r = VersionReq::parse("~3.1").unwrap();
+        assert_eq!(r.rproj_requirement(), "~3.1");
+        // Each of them parses as an `rproj.toml` requirement.
+        for text in ["== 3.2.0", ">=3.1", "~3.1", ">= 3, < 4"] {
+            assert!(crate::rproj::parse_constraints(text).is_ok(), "{}", text);
+        }
     }
 
     #[test]

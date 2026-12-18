@@ -258,7 +258,15 @@ fn main__(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
         Some(("default", sub)) => sc_default(sub, args)?,
         Some(("list", sub)) => sc_list(sub, args)?,
         Some(("proj", sub)) => sc_proj(sub, args)?,
-        Some(("rm", sub)) => sc_rm(sub)?,
+        Some(("rm", sub)) => {
+            // Before removing anything, while the versions are still there.
+            for ver in sub.get_many::<String>("version").into_iter().flatten() {
+                if let Ok(Some(name)) = common::find_installed(ver) {
+                    tool::warn_tools_using_r(&name);
+                }
+            }
+            sc_rm(sub)?
+        }
         Some(("self", sub)) => sc_self(sub, args)?,
         Some(("system", sub)) => sc_system(sub, args)?,
         Some(("rtools", sub)) => sc_system_rtools(sub, args)?,

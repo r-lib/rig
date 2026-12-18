@@ -15,8 +15,33 @@ rig keeps the version requirement you give, and `rig tool upgrade` stays
 within it. E.g. after `rig tool install 'bin:pandoc@~3.8'`, `rig tool upgrade
 bin:pandoc` installs the newest 3.8.x version.
 
+## R packages
+
+A tool without a prefix is an R package, e.g. `lintr` or `lintr@>=3.1`. rig
+installs it, with its dependencies, into a private library in the tool's
+directory, with a lock file, and writes a launcher for each command of the
+package. The launchers run the package's scripts with `Rscript`, the same way
+as Rapp's launchers, and set up the tool's library. They do not read the
+`.Rprofile` and `.Renviron` files of the current directory, or `~/.Rprofile`, so
+a tool works the same way in every R project. They do read `~/.Renviron`.
+
+Each tool uses the R version it was installed with: the default R version,
+or the one `--r-version` names. The R version must be installed already.
+Changing the default R version does not change the tools. `--reinstall` moves
+a tool to the current default R version, or to the one `--r-version` names.
+
+`--from` names the package if it is not a package of a repository, or if the
+command is not named like the package. It takes the same references as `rig
+proj add`, e.g. `r-lib/lintr`, `r-lib/lintr@v3.2.0`, `url::<url>` or a local path
+like `./mypkg`. The argument after the options is then a command of the
+package. `--with` adds more packages to the tool's library, e.g. ones that a
+command needs, but the package does not depend on. `--exclude-newer` ignores
+package versions published after a date. rig keeps the `--from`, `--with` and
+`--exclude-newer` settings for `--reinstall` and `rig tool upgrade`.
+
 rig does not replace a file in the binary directory that it did not
-install, or that belongs to another tool. Use `--force` to replace it.
+install, or that belongs to another tool, or a launcher that
+`Rapp::install_pkg_cli_apps()` wrote. Use `--force` to replace it.
 
 Some tools need a newer system than others. E.g. the Linux builds of
 `bin:qpdf` need glibc 2.34 or newer, so rig does not install it on RHEL 8,
@@ -33,4 +58,9 @@ rig tool install bin:quarto
 rig tool install bin:pandoc@3.8.3
 rig tool install 'bin:pandoc@>= 3.7, < 3.9'
 rig tool install bin:air bin:jarl
+rig tool install lintr
+rig tool install --r-version 4.5 'lintr@>=3.1'
+rig tool install --from r-lib/lintr lintr
+rig tool install --from ./mypkg mycommand
+rig tool install --with cli mypkg
 ```
