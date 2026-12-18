@@ -81,7 +81,8 @@ libc = "0.2"
 log = "0.4"
 # cross-process/cross-thread file locking, for the git-mirror cache
 fs4 = { version = "0.9", features = ["sync"] }
-# whether a held lock file is still the one at its path
+# whether a held lock file is still the one at its path, for cache and
+# temporary library locks
 same-file = "1"
 # symlinks, getuid & co.
 nix = { version = "0.28.0", features = ["fs", "user"] }
@@ -108,8 +109,6 @@ reqwest = { version = "0.13", features = [
 ], default-features = false }
 # SQLite database for caching
 rusqlite = { version = "0.44", features = ["bundled"] }
-# whether two paths or handles are the same file, for temporary library locks
-same-file = "1"
 # pubgrub needs a hash map with predictable iteration order
 rustc-hash = "2.1.1"
 # atomically replace the running rig binary itself, for `rig self update`
