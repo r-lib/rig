@@ -172,6 +172,11 @@ openssl-probe = "0.2.1"
 # static musl build works
 keyring = { version = "3.6", features = ["async-secret-service", "crypto-rust", "async-io"] }
 
+# musl's malloc is slow for many small allocations, especially from several
+# threads, so the static musl build uses mimalloc instead (see src/main.rs).
+[target.'cfg(all(target_os = "linux", target_env = "musl"))'.dependencies]
+mimalloc = { version = "0.1", default-features = false }
+
 [build-dependencies]
 # the --help text, for the shell completions (src/args.rs)
 rig-help = { path = "rig-help" }

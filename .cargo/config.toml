@@ -4,8 +4,7 @@ xtask = "run --package xtask --"
 
 [env]
 # `rig_app()` builds the whole clap command tree in one function, so in an
-# unoptimized build its stack frame is large, and on Windows the 2 MB stack
-# of a test thread is too small for the tests that parse arguments. `main()`
-# and build.rs run on a 32 MB thread for the same reason, see src/main.rs.
-# This sets the stack size of the test threads.
+# unoptimized build its stack frame is large. The unit tests call it on the
+# test harness threads, which get a 2 MB stack by default, and on Windows that
+# is not enough. Give test threads the same 32 MB stack that `main()` uses.
 RUST_MIN_STACK = "33554432"
