@@ -11,6 +11,11 @@
 //! anything unrecognized left over at the cache root (e.g. stray files from
 //! an older rig's layout) falls back to `metadata` too, so this module stays
 //! correct without an update here.
+//!
+//! `locks` holds the lock files of rig processes that share the cache (see
+//! [`crate::cache::lock_file_path`]). A plain `rig cache clean` leaves it
+//! alone, and `rig cache clean --category locks` deletes only the lock files
+//! that no process holds.
 
 use std::error::Error;
 use std::fs;
@@ -19,7 +24,9 @@ use std::path::Path;
 use clap::ArgMatches;
 use tabular::{row, Table};
 
-use crate::cache::{cache_dir_is_rigs, real_cache_dir, CACHE_DIR_TAG};
+use fs4::fs_std::FileExt;
+
+use crate::cache::{cache_dir_is_rigs, real_cache_dir, CACHE_DIR_TAG, LOCKS_DIR};
 use crate::output::OUTPUT;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,10 +38,11 @@ enum CacheCategory {
     GitMirrors,
     UrlPkgs,
     Scripts,
+    Locks,
 }
 
 impl CacheCategory {
-    const ALL: [CacheCategory; 7] = [
+    const ALL: [CacheCategory; 8] = [
         CacheCategory::Built,
         CacheCategory::Packages,
         CacheCategory::Metadata,
@@ -42,6 +50,7 @@ impl CacheCategory {
         CacheCategory::GitMirrors,
         CacheCategory::UrlPkgs,
         CacheCategory::Scripts,
+        CacheCategory::Locks,
     ];
 
     fn label(self) -> &'static str {
@@ -53,6 +62,7 @@ impl CacheCategory {
             CacheCategory::GitMirrors => "Git mirrors",
             CacheCategory::UrlPkgs => "URL packages",
             CacheCategory::Scripts => "Script environments",
+            CacheCategory::Locks => "Lock files",
         }
     }
 
@@ -67,6 +77,7 @@ impl CacheCategory {
             CacheCategory::GitMirrors => "git-mirrors",
             CacheCategory::UrlPkgs => "url-pkgs",
             CacheCategory::Scripts => "scripts",
+            CacheCategory::Locks => LOCKS_DIR,
         }
     }
 }
@@ -81,6 +92,7 @@ fn classify_entry(name: &str) -> CacheCategory {
         "git-mirrors" => CacheCategory::GitMirrors,
         "url-pkgs" => CacheCategory::UrlPkgs,
         "scripts" => CacheCategory::Scripts,
+        LOCKS_DIR => CacheCategory::Locks,
         _ => CacheCategory::Metadata,
     }
 }
@@ -190,6 +202,8 @@ struct CacheInfo {
     url_pkgs_count: u64,
     scripts_size: u64,
     scripts_count: u64,
+    locks_size: u64,
+    locks_count: u64,
     total_size: u64,
     total_count: u64,
 }
@@ -220,6 +234,8 @@ pub fn sc_cache_info(args: &ArgMatches) -> Result<(), Box<dyn Error>> {
             url_pkgs_count: totals[5].count,
             scripts_size: totals[6].size,
             scripts_count: totals[6].count,
+            locks_size: totals[7].size,
+            locks_count: totals[7].count,
             total_size: total.size,
             total_count: total.count,
         };
@@ -307,6 +323,8 @@ fn require_rigs(cache_dir: &Path, is_rigs: bool) -> Result<(), Box<dyn Error>> {
 
 /// Delete the entries of a cache directory, only those of `category` if given,
 /// and return how many were deleted. The cache directory tag always stays.
+/// The lock files stay too, unless `category` is `locks`, and then only the
+/// ones that no process holds go, see [`remove_unused_locks`].
 fn remove_entries(entries: fs::ReadDir, category: Option<&str>) -> u32 {
     let mut removed = 0u32;
     for entry in entries.flatten() {
@@ -315,10 +333,15 @@ fn remove_entries(entries: fs::ReadDir, category: Option<&str>) -> u32 {
         if name == CACHE_DIR_TAG {
             continue;
         }
-        if let Some(category) = category {
-            if classify_entry(&name).key() != category {
+        let entry_category = classify_entry(&name);
+        match category {
+            Some(category) if entry_category.key() != category => continue,
+            Some(_) if entry_category == CacheCategory::Locks => {
+                removed += remove_unused_locks(&entry.path());
                 continue;
             }
+            None if entry_category == CacheCategory::Locks => continue,
+            _ => {}
         }
 
         let path = entry.path();
@@ -331,6 +354,46 @@ fn remove_entries(entries: fs::ReadDir, category: Option<&str>) -> u32 {
             Ok(()) => removed += 1,
             Err(err) => OUTPUT.warn(&format!("Cannot remove {}: {}", path.display(), err)),
         }
+    }
+    removed
+}
+
+/// Delete the lock files in `dir` that no process holds, and return how many
+/// were deleted. Each one is deleted while locked here, so no other process
+/// takes it in the meantime. A process that opened it earlier and takes it
+/// once it is released here notices that it was deleted, see
+/// [`crate::cache::lock_file_is_current`].
+fn remove_unused_locks(dir: &Path) -> u32 {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(_) => return 0,
+    };
+    let mut removed = 0u32;
+    let mut in_use = 0u32;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let file = match fs::OpenOptions::new().write(true).open(&path) {
+            Ok(file) => file,
+            Err(err) => {
+                OUTPUT.warn(&format!("Cannot remove {}: {}", path.display(), err));
+                continue;
+            }
+        };
+        if file.try_lock_exclusive().is_err() {
+            in_use += 1;
+            continue;
+        }
+        match fs::remove_file(&path) {
+            Ok(()) => removed += 1,
+            Err(err) => OUTPUT.warn(&format!("Cannot remove {}: {}", path.display(), err)),
+        }
+    }
+    if in_use > 0 {
+        OUTPUT.status(&format!(
+            "Kept {} lock {} in use by other rig processes",
+            in_use,
+            if in_use == 1 { "file" } else { "files" }
+        ));
     }
     removed
 }
@@ -351,6 +414,7 @@ mod tests {
         assert_eq!(classify_entry("git-mirrors"), CacheCategory::GitMirrors);
         assert_eq!(classify_entry("url-pkgs"), CacheCategory::UrlPkgs);
         assert_eq!(classify_entry("scripts"), CacheCategory::Scripts);
+        assert_eq!(classify_entry("locks"), CacheCategory::Locks);
     }
 
     fn cache_with_entries() -> tempfile::TempDir {
@@ -384,6 +448,37 @@ mod tests {
         assert!(tmp.path().join("p3m").exists());
         assert!(tmp.path().join("stray.txt").exists());
         assert!(tmp.path().join(CACHE_DIR_TAG).exists());
+    }
+
+    #[test]
+    fn remove_entries_keeps_the_locks() {
+        let tmp = cache_with_entries();
+        let locks = tmp.path().join(LOCKS_DIR);
+        fs::create_dir(&locks).unwrap();
+        fs::write(locks.join("free.lock"), b"").unwrap();
+
+        remove_entries(fs::read_dir(tmp.path()).unwrap(), None);
+        assert!(locks.join("free.lock").exists());
+        remove_entries(fs::read_dir(tmp.path()).unwrap(), Some("metadata"));
+        assert!(locks.join("free.lock").exists());
+    }
+
+    #[test]
+    fn remove_entries_removes_only_the_unused_locks() {
+        let tmp = cache_with_entries();
+        let locks = tmp.path().join(LOCKS_DIR);
+        fs::create_dir(&locks).unwrap();
+        fs::write(locks.join("free.lock"), b"").unwrap();
+        let held = crate::cache::open_lock_file(&locks.join("held.lock")).unwrap();
+        held.lock_exclusive().unwrap();
+
+        let removed = remove_entries(fs::read_dir(tmp.path()).unwrap(), Some(LOCKS_DIR));
+        assert_eq!(removed, 1);
+        assert!(!locks.join("free.lock").exists());
+        assert!(locks.join("held.lock").exists());
+        // Nothing else goes.
+        assert!(tmp.path().join("packages").exists());
+        assert!(tmp.path().join("stray.txt").exists());
     }
 
     #[test]

@@ -1543,6 +1543,7 @@ pub fn rig_app() -> Command {
                             "git-mirrors",
                             "url-pkgs",
                             "scripts",
+                            "locks",
                         ]),
                 ),
         );
