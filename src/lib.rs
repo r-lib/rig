@@ -22,6 +22,7 @@ mod built;
 mod cache;
 mod common;
 mod config;
+mod connect;
 mod dcf;
 mod download;
 mod escalate;
