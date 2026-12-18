@@ -86,6 +86,7 @@ mod solver;
 mod sysreqs;
 mod test;
 mod textfmt;
+mod tool;
 mod utils;
 
 use cache::get_logs_dir;
@@ -276,6 +277,7 @@ fn main__(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
         Some(("config", sub)) => crate::config::sc_config(sub, args)?,
         Some(("available", sub)) => sc_available(sub, args)?,
         Some(("run", sub)) => retval = sc_run(sub, args)?,
+        Some(("tool", sub)) => retval = tool::sc_tool(sub, args)?,
         Some(("test", sub)) => sc_test(sub, args)?,
         _ => (), // unreachable
     }

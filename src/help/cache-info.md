@@ -8,6 +8,7 @@ package metadata (binary package indexes, CRAN-like package databases,
 package manifests, and repository data), the cached PPM status document,
 the persistent git mirrors kept for git/GitHub dependency resolution (`rig
 proj lock`), the downloaded archives kept for `url` dependency resolution, and
-the environments of scripts with inline dependencies (`rig run script.R`).
+the environments of scripts with inline dependencies (`rig run script.R`),
+and the downloaded versions of tools (`rig tool`).
 
 Use `--json` for machine-readable output.

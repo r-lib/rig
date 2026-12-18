@@ -447,3 +447,95 @@ teardown() {
     [[ "$status" -ne 0 ]]
     grep -q '^praise = "\*"$' rproj.toml
 }
+
+@test "tool" {
+    tmp="$BATS_TEST_TMPDIR"
+    export RIG_TOOL_DIR="$tmp/tools" RIG_BINARY_DIR="$tmp/bin" RIG_CACHE_DIR="$tmp/cache"
+    EXE=".exe"
+
+    # admin mode is not supported yet
+    run rig -q --admin tool list
+    [[ "$status" -ne 0 ]]
+    echo "$output" | grep -q "user mode"
+
+    # the available tools, in any mode
+    run rig -q --admin tool list --available
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "^bin:pandoc "
+    run rig -q --user tool list --available --json
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q '"id": "bin:quarto"'
+
+    # an old version, then the newest one
+    run rig -q --user tool install --without-path bin:pandoc@3.7.0.2
+    [[ "$status" -eq 0 ]]
+    run "$RIG_BINARY_DIR/pandoc$EXE" --version
+    echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3.7.0.2"
+    run rig -q --user tool install --without-path bin:pandoc@latest
+    [[ "$status" -eq 0 ]]
+    run "$RIG_BINARY_DIR/pandoc$EXE" --version
+    ! (echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3.7.0.2")
+    run rig -q --user tool list
+    [[ "$(echo "$output" | grep -c "^bin:pandoc")" -eq 1 ]]
+
+    # back to the old version, from the cache, without the network
+    run env HTTPS_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 \
+        rig -q --user tool install --without-path bin:pandoc@3.7.0.2
+    [[ "$status" -eq 0 ]]
+    run "$RIG_BINARY_DIR/pandoc$EXE" --version
+    echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3.7.0.2"
+
+    # run another version, the installed one stays
+    run rig -q --user tool run bin:pandoc@latest --version
+    [[ "$status" -eq 0 ]]
+    ! (echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3.7.0.2")
+    run "$RIG_BINARY_DIR/pandoc$EXE" --version
+    echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3.7.0.2"
+
+    # the exit status of the command
+    run rig -q --user tool run bin:pandoc --bad-flag
+    [[ "$status" -ne 0 ]]
+
+    # run a tool that is not installed, it stays not installed
+    run rig -q --user tool run bin:air --version
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "air"
+    run rig -q --user tool list
+    ! (echo "$output" | grep -q "bin:air")
+
+    # a version requirement is kept by upgrade
+    run rig -q --user tool install --without-path 'bin:pandoc@~3.8'
+    [[ "$status" -eq 0 ]]
+    run rig -q --user tool upgrade --without-path bin:pandoc
+    [[ "$status" -eq 0 ]]
+    run "$RIG_BINARY_DIR/pandoc$EXE" --version
+    echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3[.]8"
+
+    # the installed tools do not need the cache
+    run rig -q --user cache clean --category tools
+    [[ "$status" -eq 0 ]]
+    run "$RIG_BINARY_DIR/pandoc$EXE" --version
+    [[ "$status" -eq 0 ]]
+
+    # a file that rig did not install is not replaced, unless --force
+    echo hello > "$RIG_BINARY_DIR/jarl$EXE"
+    run rig -q --user tool install --without-path bin:jarl
+    [[ "$status" -ne 0 ]]
+    run rig -q --user tool install --without-path --force bin:jarl
+    [[ "$status" -eq 0 ]]
+    run "$RIG_BINARY_DIR/jarl$EXE" --version
+    [[ "$status" -eq 0 ]]
+
+    # quarto
+    run rig -q --user tool install --without-path bin:quarto
+    [[ "$status" -eq 0 ]]
+    run "$RIG_BINARY_DIR/quarto$EXE" --version
+    [[ "$status" -eq 0 ]]
+
+    run rig -q --user tool uninstall --all
+    [[ "$status" -eq 0 ]]
+    [[ ! -e "$RIG_BINARY_DIR/pandoc$EXE" ]]
+    [[ ! -e "$RIG_BINARY_DIR/quarto$EXE" ]]
+    run rig -q --user tool list --json
+    [[ "$output" = "[]" ]]
+}

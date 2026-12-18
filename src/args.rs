@@ -423,6 +423,167 @@ fn cmd_rtools() -> Command {
         .subcommand(cmd_rtools_rm)
 }
 
+fn cmd_tool() -> Command {
+    let tools_arg = |help: &'static str| {
+        Arg::new("tools")
+            .help(help)
+            .value_name("TOOL")
+            .action(clap::ArgAction::Append)
+    };
+
+    let without_path = || {
+        Arg::new("without-path")
+            .help(
+                "Do not put the binary directory on the PATH: rig otherwise edits\n\
+                the shell startup files on macOS and Linux, and the user PATH on\n\
+                Windows, when it is missing.",
+            )
+            .long("without-path")
+            .action(clap::ArgAction::SetTrue)
+    };
+
+    let cmd_tool_install = Command::new("install")
+        .about(ABOUT_TOOL_INSTALL)
+        .long_about(HELP_TOOL_INSTALL)
+        .display_order(0)
+        .aliases(["add"])
+        .arg(tools_arg("Tools to install, e.g. bin:pandoc or bin:pandoc@3.8").required(true))
+        .arg(
+            Arg::new("force")
+                .help("Replace commands in the binary directory that rig did not install, or that belong to another tool")
+                .long("force")
+                .action(clap::ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new("reinstall")
+                .help("Install again, even if a matching version is installed")
+                .long("reinstall")
+                .action(clap::ArgAction::SetTrue),
+        )
+        .arg(without_path());
+
+    let cmd_tool_uninstall = Command::new("uninstall")
+        .about(ABOUT_TOOL_UNINSTALL)
+        .long_about(HELP_TOOL_UNINSTALL)
+        .display_order(0)
+        .aliases(["rm", "remove"])
+        .arg(tools_arg("Tools to uninstall, e.g. bin:pandoc").required_unless_present("all"))
+        .arg(
+            Arg::new("all")
+                .help("Uninstall all tools")
+                .long("all")
+                .action(clap::ArgAction::SetTrue)
+                .conflicts_with("tools"),
+        );
+
+    let cmd_tool_upgrade = Command::new("upgrade")
+        .about(ABOUT_TOOL_UPGRADE)
+        .long_about(HELP_TOOL_UPGRADE)
+        .display_order(0)
+        .arg(tools_arg("Tools to upgrade, e.g. bin:pandoc").required_unless_present("all"))
+        .arg(
+            Arg::new("all")
+                .help("Upgrade all tools")
+                .long("all")
+                .action(clap::ArgAction::SetTrue)
+                .conflicts_with("tools"),
+        )
+        .arg(without_path());
+
+    let cmd_tool_list = Command::new("list")
+        .about(ABOUT_TOOL_LIST)
+        .long_about(HELP_TOOL_LIST)
+        .display_order(0)
+        .aliases(["ls"])
+        .arg(
+            Arg::new("show-paths")
+                .help("Show the tool directories and the command links")
+                .long("show-paths")
+                .action(clap::ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new("available")
+                .help("List the tools that rig can install, instead of the installed ones")
+                .long("available")
+                .action(clap::ArgAction::SetTrue)
+                .conflicts_with("show-paths"),
+        )
+        .arg(
+            Arg::new("available-versions")
+                .help("List the versions of a tool that rig can install, e.g. bin:pandoc")
+                .long("available-versions")
+                .value_name("TOOL")
+                .num_args(1)
+                .conflicts_with_all(["show-paths", "available"]),
+        )
+        .arg(
+            Arg::new("json")
+                .help("JSON output")
+                .long("json")
+                .action(clap::ArgAction::SetTrue),
+        );
+
+    let cmd_tool_run = Command::new("run")
+        .about(ABOUT_TOOL_RUN)
+        .long_about(HELP_TOOL_RUN)
+        .display_order(0)
+        .arg(
+            Arg::new("from")
+                .help("Tool that has the command, e.g. bin:quarto, if it is not named like the command")
+                .long("from")
+                .value_name("TOOL")
+                .num_args(1),
+        )
+        .arg(
+            Arg::new("isolated")
+                .help("Do not use the installed tool, run a version from the cache")
+                .long("isolated")
+                .action(clap::ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new("command")
+                .help("Tool to run, e.g. bin:pandoc or bin:pandoc@3.8, or the command, with --from")
+                .value_name("TOOL")
+                .required(true),
+        )
+        .arg(
+            Arg::new("args")
+                .help("Arguments for the command")
+                .num_args(0..)
+                .trailing_var_arg(true)
+                .allow_hyphen_values(true),
+        );
+
+    let cmd_tool_dir = Command::new("dir")
+        .about(ABOUT_TOOL_DIR)
+        .long_about(HELP_TOOL_DIR)
+        .display_order(0)
+        .arg(
+            Arg::new("bin")
+                .help("Show the directory of the command links instead")
+                .long("bin")
+                .action(clap::ArgAction::SetTrue),
+        );
+
+    let cmd_tool_update_shell = Command::new("update-shell")
+        .about(ABOUT_TOOL_UPDATE_SHELL)
+        .long_about(HELP_TOOL_UPDATE_SHELL)
+        .display_order(0);
+
+    Command::new("tool")
+        .about(ABOUT_TOOL)
+        .long_about(HELP_TOOL)
+        .display_order(0)
+        .arg_required_else_help(true)
+        .subcommand(cmd_tool_install)
+        .subcommand(cmd_tool_uninstall)
+        .subcommand(cmd_tool_upgrade)
+        .subcommand(cmd_tool_list)
+        .subcommand(cmd_tool_run)
+        .subcommand(cmd_tool_dir)
+        .subcommand(cmd_tool_update_shell)
+}
+
 pub fn rig_app() -> Command {
     let _arch_x86_64: &'static str = "x86_64";
     let _arch_arm64: &'static str = "arm64";
@@ -1543,6 +1704,7 @@ pub fn rig_app() -> Command {
                             "git-mirrors",
                             "url-pkgs",
                             "scripts",
+                            "tools",
                         ]),
                 ),
         );
@@ -4390,7 +4552,8 @@ pub fn rig_app() -> Command {
         .subcommand(cmd_library)
         .subcommand(cmd_cache)
         .subcommand(cmd_available)
-        .subcommand(cmd_run);
+        .subcommand(cmd_run)
+        .subcommand(cmd_tool());
 
     add_name_headers(&mut rig, "rig");
 
@@ -4498,6 +4661,10 @@ where
 {
     use std::ffi::OsStr;
     let argv: Vec<std::ffi::OsString> = argv.into_iter().collect();
+    // `rig tool run` passes its arguments to the tool, clap handles them.
+    if first_subcommand(&argv) == Some("tool") {
+        return (argv, vec![]);
+    }
     if argv.iter().any(|a| a.as_os_str() == OsStr::new("--cmd")) {
         return (rcmd_argv(argv), vec![]);
     }
@@ -4565,6 +4732,22 @@ where
         }
     }
     (out, vec![])
+}
+
+/// The subcommand in rig's raw arguments: the first argument after the
+/// global flags (and their values).
+fn first_subcommand(argv: &[std::ffi::OsString]) -> Option<&str> {
+    let mut iter = argv.iter().skip(1);
+    while let Some(arg) = iter.next() {
+        let arg = arg.to_str()?;
+        if !arg.starts_with('-') {
+            return Some(arg);
+        }
+        if GLOBAL_VALUE_OPTS.contains(&arg) {
+            iter.next();
+        }
+    }
+    None
 }
 
 static RUN_R_ARGS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
@@ -5275,6 +5458,53 @@ mod tests {
         assert_eq!(run.get_one::<String>("script"), Some(&sh));
         let cmdargs: Vec<&String> = run.get_many::<String>("command").unwrap().collect();
         assert_eq!(cmdargs, ["--help"]);
+    }
+
+    #[test]
+    fn test_split_run_args_tool_untouched() {
+        // `rig tool run` gets its arguments as typed, `--` and `--cmd`
+        // included, clap passes them to the tool.
+        let argv = ["rig", "tool", "run", "bin:pandoc", "--", "--version"];
+        let (out, r_args) = split(&argv);
+        assert_eq!(out, argv);
+        assert!(r_args.is_empty());
+        let argv = ["rig", "--cache-dir", "/c", "tool", "run", "bin:x", "--cmd"];
+        let (out, r_args) = split(&argv);
+        assert_eq!(out, argv);
+        assert!(r_args.is_empty());
+    }
+
+    #[test]
+    fn test_tool_run_args() {
+        let m = rig_app()
+            .try_get_matches_from(["rig", "tool", "run", "bin:pandoc", "--version", "-o", "x"])
+            .unwrap();
+        let (_, tool) = m.subcommand().unwrap();
+        let (_, run) = tool.subcommand().unwrap();
+        assert_eq!(run.get_one::<String>("command").unwrap(), "bin:pandoc");
+        let args: Vec<&String> = run.get_many::<String>("args").unwrap().collect();
+        assert_eq!(args, ["--version", "-o", "x"]);
+
+        let m = rig_app()
+            .try_get_matches_from([
+                "rig",
+                "tool",
+                "run",
+                "--isolated",
+                "--from",
+                "bin:quarto",
+                "quarto",
+                "--",
+                "--help",
+            ])
+            .unwrap();
+        let (_, tool) = m.subcommand().unwrap();
+        let (_, run) = tool.subcommand().unwrap();
+        assert!(run.get_flag("isolated"));
+        assert_eq!(run.get_one::<String>("from").unwrap(), "bin:quarto");
+        assert_eq!(run.get_one::<String>("command").unwrap(), "quarto");
+        let args: Vec<&String> = run.get_many::<String>("args").unwrap().collect();
+        assert_eq!(args, ["--help"]);
     }
 
     #[test]

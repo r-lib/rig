@@ -1,0 +1,717 @@
+//! `rig tool`: install and run command line tools, like `uv tool`.
+//!
+//! For now only external tools (`bin:` prefix, see [`bin`]) in user mode.
+//! One version of a tool is installed in the tool directory and linked into
+//! the binary directory. Every version rig downloads stays in the cache,
+//! unpacked, so switching versions and `rig tool run tool@version` are fast
+//! and work offline.
+
+use std::error::Error;
+use std::path::PathBuf;
+
+use clap::ArgMatches;
+
+use crate::output::OUTPUT;
+
+mod bin;
+mod links;
+mod run;
+pub mod spec;
+mod store;
+
+use bin::Registry;
+use links::LinkOwner;
+use spec::{Backend, ToolSpec, VersionReq};
+use store::{CacheEntry, Receipt};
+
+pub fn sc_tool(args: &ArgMatches, _mainargs: &ArgMatches) -> Result<i32, Box<dyn Error>> {
+    match args.subcommand() {
+        Some(("install", s)) => sc_tool_install(s),
+        Some(("uninstall", s)) => sc_tool_uninstall(s),
+        Some(("upgrade", s)) => sc_tool_upgrade(s),
+        Some(("list", s)) => sc_tool_list(s),
+        Some(("run", s)) => sc_tool_run(s),
+        Some(("dir", s)) => sc_tool_dir(s),
+        Some(("update-shell", _)) => sc_tool_update_shell(),
+        _ => Ok(0),
+    }
+}
+
+fn binary_dir() -> Result<PathBuf, Box<dyn Error>> {
+    Ok(PathBuf::from(crate::utils::get_binary_dir()?))
+}
+
+fn strings(args: &ArgMatches, id: &str) -> Vec<String> {
+    args.get_many::<String>(id)
+        .map(|v| v.cloned().collect())
+        .unwrap_or_default()
+}
+
+fn parse_specs(args: &ArgMatches, id: &str) -> Result<Vec<ToolSpec>, Box<dyn Error>> {
+    strings(args, id)
+        .iter()
+        .map(|s| ToolSpec::parse(s))
+        .collect()
+}
+
+/// The version of a tool to use, from the cache if possible. `req` is
+/// resolved against the tool's releases, and the newest matching version is
+/// downloaded into the cache if it is not there yet. If the releases cannot
+/// be checked, e.g. offline, the newest matching cached version is used.
+fn ensure_cached(
+    registry: &Registry,
+    name: &str,
+    req: &VersionReq,
+    platform: &str,
+) -> Result<CacheEntry, Box<dyn Error>> {
+    let recipe = registry.get(name)?;
+    recipe.check_platform(name, platform)?;
+    if let Some(version) = req.exact() {
+        if let Some(entry) = store::read_cache_entry(Backend::Bin, name, &version, platform)? {
+            log::debug!("Using cached {} {}", name, version);
+            return Ok(entry);
+        }
+    }
+    match bin::resolve(recipe, name, req, platform) {
+        Ok(resolved) => {
+            if let Some(entry) =
+                store::read_cache_entry(Backend::Bin, name, &resolved.version, platform)?
+            {
+                log::debug!("Using cached {} {}", name, resolved.version);
+                return Ok(entry);
+            }
+            bin::fetch(recipe, &resolved, platform)
+        }
+        Err(err) => {
+            let mut cached: Vec<CacheEntry> = store::cached_versions(Backend::Bin, name, platform)?
+                .into_iter()
+                .filter(|e| req.matches_str(&e.receipt.tool.version))
+                .collect();
+            cached.sort_by_key(|e| {
+                crate::dcf::RPackageVersion::from_str(&e.receipt.tool.version).ok()
+            });
+            match cached.pop() {
+                Some(entry) => {
+                    OUTPUT.warn(&format!(
+                        "Cannot check for new versions of {}{}: {}",
+                        Backend::Bin.prefix(),
+                        name,
+                        err
+                    ));
+                    OUTPUT.info(&format!(
+                        "Using version {} from the cache",
+                        entry.receipt.tool.version
+                    ));
+                    Ok(entry)
+                }
+                None => Err(err),
+            }
+        }
+    }
+}
+
+fn requirement_text(req: &VersionReq) -> String {
+    match req {
+        VersionReq::Constraints { text, .. } => text.clone(),
+        _ => String::new(),
+    }
+}
+
+fn requirement_of(receipt: &Receipt) -> Result<VersionReq, Box<dyn Error>> {
+    if receipt.tool.requirement.is_empty() {
+        Ok(VersionReq::Any)
+    } else {
+        VersionReq::parse(&receipt.tool.requirement)
+    }
+}
+
+/// Install the cached version `entry`, replacing the installed version, if
+/// any, and update the links.
+fn install_entry(
+    entry: &CacheEntry,
+    requirement: &str,
+    installed: Option<&Receipt>,
+    force: bool,
+) -> Result<(), Box<dyn Error>> {
+    let tool = &entry.receipt.tool;
+    let backend = tool
+        .backend()
+        .ok_or_else(|| format!("Unknown tool backend `{}`", tool.backend))?;
+    let tool_dir = crate::utils::get_tool_dir()?;
+    let install_dir = store::tool_install_dir(backend, &tool.name)?;
+    let bin_dir = binary_dir()?;
+
+    // Check the links first, so nothing changes if one is in the way.
+    let mut entrypoints = tool.entrypoints.clone();
+    for ep in &mut entrypoints {
+        links::check_name(&ep.name)?;
+        let link = links::link_path(&bin_dir, &ep.name);
+        match links::owner(&link, &tool_dir) {
+            LinkOwner::Missing => {}
+            LinkOwner::Tool { dir, .. } if dir == install_dir => {}
+            LinkOwner::Tool { dir, .. } => {
+                if !force {
+                    bail!(
+                        "{} belongs to another tool, installed in {}. Use `--force` to replace it.",
+                        link.display(),
+                        dir.display()
+                    );
+                }
+            }
+            LinkOwner::Other => {
+                if !force {
+                    bail!(
+                        "{} already exists, and rig did not install it. Use `--force` to replace it.",
+                        link.display()
+                    );
+                }
+            }
+        }
+        ep.install_path = link.to_string_lossy().to_string();
+    }
+
+    // Put the files in place: a new directory, then swap it in.
+    if let Some(parent) = install_dir.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = store::temp_sibling(&install_dir, "new");
+    let receipt = Receipt {
+        tool: store::ReceiptTool {
+            requirement: requirement.to_string(),
+            entrypoints: entrypoints.clone(),
+            installed_at: store::now(),
+            rig_version: env!("CARGO_PKG_VERSION").to_string(),
+            ..tool.clone()
+        },
+    };
+    let staged = crate::install::link_package_tree(&entry.dir, &tmp)
+        .and_then(|_| receipt.write(&tmp.join(store::RECEIPT_FILE)));
+    if let Err(err) = staged {
+        let _ = std::fs::remove_dir_all(&tmp);
+        bail!("Cannot install {}: {}", tool.id(), err);
+    }
+    store::replace_dir(&tmp, &install_dir)?;
+
+    // Remove the links of commands the new version does not have.
+    if let Some(old) = installed {
+        for ep in &old.tool.entrypoints {
+            if entrypoints.iter().any(|n| n.name == ep.name) {
+                continue;
+            }
+            let link = links::link_path(&bin_dir, &ep.name);
+            if matches!(links::owner(&link, &tool_dir), LinkOwner::Tool { dir, .. } if dir == install_dir)
+            {
+                links::remove_link(&link)?;
+            }
+        }
+    }
+    for ep in &entrypoints {
+        let link = links::link_path(&bin_dir, &ep.name);
+        links::create_link(&link, &install_dir.join(&ep.path))?;
+    }
+
+    let names: Vec<&str> = entrypoints.iter().map(|e| e.name.as_str()).collect();
+    OUTPUT.success(&format!(
+        "Installed {} {} (commands: {})",
+        tool.id(),
+        tool.version,
+        names.join(", ")
+    ));
+    Ok(())
+}
+
+fn check_path() -> Result<(), Box<dyn Error>> {
+    #[cfg(unix)]
+    crate::utils::check_local_bin_path()?;
+    #[cfg(windows)]
+    if !crate::utils::skip_path_setup() {
+        crate::windows::add_user_bin_to_path()?;
+    }
+    Ok(())
+}
+
+fn sc_tool_install(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
+    crate::utils::set_skip_path_setup(args.get_flag("without-path"));
+    let specs = parse_specs(args, "tools")?;
+    let force = args.get_flag("force");
+    let reinstall = args.get_flag("reinstall");
+    let registry = Registry::load()?;
+    let platform = store::current_platform();
+    let mut changed = false;
+
+    for spec in specs {
+        let installed = store::read_installed(spec.backend, &spec.name)?;
+        if let Some(rc) = &installed {
+            if !reinstall
+                && spec.req != VersionReq::Latest
+                && spec.req.matches_str(&rc.tool.version)
+            {
+                OUTPUT.info(&format!(
+                    "{} {} is already installed",
+                    spec.id(),
+                    rc.tool.version
+                ));
+                continue;
+            }
+        }
+        let entry = ensure_cached(&registry, &spec.name, &spec.req, &platform)?;
+        if let Some(rc) = &installed {
+            if !reinstall && rc.tool.version == entry.receipt.tool.version {
+                OUTPUT.info(&format!(
+                    "{} {} is already installed",
+                    spec.id(),
+                    rc.tool.version
+                ));
+                continue;
+            }
+        }
+        install_entry(
+            &entry,
+            &requirement_text(&spec.req),
+            installed.as_ref(),
+            force,
+        )?;
+        changed = true;
+    }
+
+    if changed {
+        check_path()?;
+    }
+    Ok(0)
+}
+
+fn uninstall_one(backend: Backend, name: &str) -> Result<(), Box<dyn Error>> {
+    let id = spec::tool_id(backend, name);
+    let Some(receipt) = store::read_installed(backend, name)? else {
+        bail!("{} is not installed", id);
+    };
+    let tool_dir = crate::utils::get_tool_dir()?;
+    let install_dir = store::tool_install_dir(backend, name)?;
+    let bin_dir = binary_dir()?;
+    for ep in &receipt.tool.entrypoints {
+        let link = links::link_path(&bin_dir, &ep.name);
+        if matches!(links::owner(&link, &tool_dir), LinkOwner::Tool { dir, .. } if dir == install_dir)
+        {
+            links::remove_link(&link)?;
+        }
+    }
+    // Move it aside first, so the tool is gone even if some file cannot be
+    // deleted right away.
+    let old = store::temp_sibling(&install_dir, "old");
+    std::fs::rename(&install_dir, &old)
+        .map_err(|err| format!("Cannot remove {}: {}", install_dir.display(), err))?;
+    if let Err(err) = std::fs::remove_dir_all(&old) {
+        OUTPUT.warn(&format!("Cannot remove {}: {}", old.display(), err));
+    }
+    OUTPUT.success(&format!("Uninstalled {} {}", id, receipt.tool.version));
+    Ok(())
+}
+
+fn sc_tool_uninstall(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
+    if args.get_flag("all") {
+        let tools = store::installed_tools()?;
+        if tools.is_empty() {
+            OUTPUT.info("No tools installed");
+        }
+        for (_, rc) in tools {
+            if let Some(backend) = rc.tool.backend() {
+                uninstall_one(backend, &rc.tool.name)?;
+            }
+        }
+        return Ok(0);
+    }
+    for spec in parse_specs(args, "tools")? {
+        if spec.req != VersionReq::Any {
+            bail!(
+                "Give the tool without a version: `{}`",
+                spec::tool_id(spec.backend, &spec.name)
+            );
+        }
+        uninstall_one(spec.backend, &spec.name)?;
+    }
+    Ok(0)
+}
+
+fn sc_tool_upgrade(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
+    crate::utils::set_skip_path_setup(args.get_flag("without-path"));
+    let registry = Registry::load()?;
+    let platform = store::current_platform();
+    let todo: Vec<Receipt> = if args.get_flag("all") {
+        store::installed_tools()?
+            .into_iter()
+            .map(|(_, rc)| rc)
+            .collect()
+    } else {
+        let mut out = Vec::new();
+        for spec in parse_specs(args, "tools")? {
+            if spec.req != VersionReq::Any {
+                bail!(
+                    "`rig tool upgrade` keeps the version requirement of the install. \
+                     Use `rig tool install {}` to change it.",
+                    spec
+                );
+            }
+            match store::read_installed(spec.backend, &spec.name)? {
+                Some(rc) => out.push(rc),
+                None => bail!("{} is not installed", spec.id()),
+            }
+        }
+        out
+    };
+    if todo.is_empty() {
+        OUTPUT.info("No tools installed");
+    }
+
+    let mut changed = false;
+    for rc in todo {
+        let req = requirement_of(&rc)?;
+        let entry = ensure_cached(&registry, &rc.tool.name, &req, &platform)?;
+        let old = crate::dcf::RPackageVersion::from_str(&rc.tool.version).ok();
+        let new = crate::dcf::RPackageVersion::from_str(&entry.receipt.tool.version).ok();
+        if new <= old {
+            OUTPUT.info(&format!(
+                "{} {} is up to date",
+                rc.tool.id(),
+                rc.tool.version
+            ));
+            continue;
+        }
+        install_entry(&entry, &rc.tool.requirement, Some(&rc), false)?;
+        changed = true;
+    }
+    if changed {
+        check_path()?;
+    }
+    Ok(0)
+}
+
+#[derive(serde::Serialize)]
+struct ListEntry {
+    name: String,
+    backend: String,
+    id: String,
+    version: String,
+    requirement: String,
+    path: String,
+    entrypoints: Vec<ListEntrypoint>,
+}
+
+#[derive(serde::Serialize)]
+struct ListEntrypoint {
+    name: String,
+    path: String,
+    install_path: String,
+}
+
+#[derive(serde::Serialize)]
+struct AvailableEntry {
+    name: String,
+    backend: String,
+    id: String,
+    description: String,
+    homepage: String,
+}
+
+/// The tools of the registry that can run on `platform`, on this system:
+/// they have a build for the platform and the system meets their
+/// requirements.
+fn available_tools(registry: &Registry, platform: &str) -> Vec<AvailableEntry> {
+    registry
+        .tools
+        .iter()
+        .filter(|(name, recipe)| recipe.check_platform(name, platform).is_ok())
+        .map(|(name, recipe)| AvailableEntry {
+            name: name.clone(),
+            backend: Backend::Bin.key().to_string(),
+            id: format!("{}{}", Backend::Bin.prefix(), name),
+            description: recipe.description.clone(),
+            homepage: recipe.homepage.clone(),
+        })
+        .collect()
+}
+
+fn sc_tool_list_available(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
+    let registry = Registry::load()?;
+    let platform = store::current_platform();
+    let entries = available_tools(&registry, &platform);
+
+    if args.get_flag("json") {
+        println!("{}", serde_json::to_string_pretty(&entries)?);
+        return Ok(0);
+    }
+    if entries.is_empty() {
+        OUTPUT.info(&format!("No tools are available for {}", platform));
+        return Ok(0);
+    }
+    let mut tab = tabular::Table::new("{:<}  {:<}  {:<}");
+    tab.add_row(tabular::row!("tool", "description", "homepage"));
+    for e in &entries {
+        tab.add_row(tabular::row!(&e.id, &e.description, &e.homepage));
+    }
+    let rendered = tab.to_string();
+    let mut lines = rendered.lines().map(str::trim_end);
+    let width = rendered
+        .lines()
+        .map(|l| l.trim_end().chars().count())
+        .max()
+        .unwrap_or(0);
+    if let Some(header) = lines.next() {
+        println!("{}", header);
+        println!("{}", "-".repeat(width));
+    }
+    for line in lines {
+        println!("{}", line);
+    }
+    Ok(0)
+}
+
+#[derive(serde::Serialize)]
+struct VersionEntry {
+    version: String,
+    installed: bool,
+    cached: bool,
+}
+
+fn sc_tool_list_available_versions(args: &ArgMatches, tool: &str) -> Result<i32, Box<dyn Error>> {
+    let spec = ToolSpec::parse(tool)?;
+    let registry = Registry::load()?;
+    let recipe = registry.get(&spec.name)?;
+    let platform = store::current_platform();
+    recipe.check_platform(&spec.name, &platform)?;
+    let versions = bin::released_versions(recipe, &spec.req)?;
+    // In admin mode there is no tool directory, so nothing is installed.
+    let installed = store::read_installed(spec.backend, &spec.name)
+        .ok()
+        .flatten()
+        .map(|rc| rc.tool.version);
+    let cached: Vec<String> = store::cached_versions(spec.backend, &spec.name, &platform)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|e| e.receipt.tool.version)
+        .collect();
+    let entries: Vec<VersionEntry> = versions
+        .into_iter()
+        .map(|v| VersionEntry {
+            installed: installed.as_deref() == Some(v.as_str()),
+            cached: cached.contains(&v),
+            version: v,
+        })
+        .collect();
+
+    if args.get_flag("json") {
+        println!("{}", serde_json::to_string_pretty(&entries)?);
+        return Ok(0);
+    }
+    if entries.is_empty() {
+        OUTPUT.info(&format!("No versions of {} match `{}`", spec.id(), tool));
+        return Ok(0);
+    }
+    let width = entries.iter().map(|e| e.version.len()).max().unwrap_or(0);
+    for e in entries {
+        let note = match (e.installed, e.cached) {
+            (true, _) => "installed",
+            (false, true) => "cached",
+            _ => "",
+        };
+        let line = format!("{:width$}  {}", e.version, note);
+        println!("{}", line.trim_end());
+    }
+    Ok(0)
+}
+
+fn sc_tool_list(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
+    if let Some(tool) = args.get_one::<String>("available-versions") {
+        return sc_tool_list_available_versions(args, tool);
+    }
+    if args.get_flag("available") {
+        return sc_tool_list_available(args);
+    }
+    let tools = store::installed_tools()?;
+    let entries: Vec<ListEntry> = tools
+        .iter()
+        .map(|(dir, rc)| ListEntry {
+            name: rc.tool.name.clone(),
+            backend: rc.tool.backend.clone(),
+            id: rc.tool.id(),
+            version: rc.tool.version.clone(),
+            requirement: rc.tool.requirement.clone(),
+            path: dir.to_string_lossy().to_string(),
+            entrypoints: rc
+                .tool
+                .entrypoints
+                .iter()
+                .map(|ep| ListEntrypoint {
+                    name: ep.name.clone(),
+                    path: dir.join(&ep.path).to_string_lossy().to_string(),
+                    install_path: ep.install_path.clone(),
+                })
+                .collect(),
+        })
+        .collect();
+
+    if args.get_flag("json") {
+        println!("{}", serde_json::to_string_pretty(&entries)?);
+        return Ok(0);
+    }
+    if entries.is_empty() {
+        OUTPUT.info("No tools installed");
+        return Ok(0);
+    }
+    let show_paths = args.get_flag("show-paths");
+    for e in entries {
+        if show_paths {
+            println!("{} v{} ({})", e.id, e.version, e.path);
+        } else {
+            println!("{} v{}", e.id, e.version);
+        }
+        for ep in e.entrypoints {
+            if show_paths {
+                println!("- {} ({})", ep.name, ep.install_path);
+            } else {
+                println!("- {}", ep.name);
+            }
+        }
+    }
+    Ok(0)
+}
+
+fn sc_tool_run(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
+    let first: String = args
+        .get_one::<String>("command")
+        .cloned()
+        .ok_or("No tool to run")?;
+    let rest = strings(args, "args");
+    let (spec, command) = match args.get_one::<String>("from") {
+        Some(from) => (ToolSpec::parse(from)?, first),
+        None => {
+            let spec = ToolSpec::parse(&first)?;
+            let name = spec.name.clone();
+            (spec, name)
+        }
+    };
+    let isolated = args.get_flag("isolated");
+
+    let installed = if isolated {
+        None
+    } else {
+        store::read_installed(spec.backend, &spec.name)?
+    };
+    let (root, receipt) = match installed {
+        Some(rc) if spec.req != VersionReq::Latest && spec.req.matches_str(&rc.tool.version) => {
+            (store::tool_install_dir(spec.backend, &spec.name)?, rc)
+        }
+        _ => {
+            let registry = Registry::load()?;
+            let platform = store::current_platform();
+            let entry = ensure_cached(&registry, &spec.name, &spec.req, &platform)?;
+            (entry.dir, entry.receipt)
+        }
+    };
+
+    let Some(exe) = receipt.tool.entrypoint_path(&root, &command) else {
+        let names: Vec<&str> = receipt
+            .tool
+            .entrypoints
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect();
+        bail!(
+            "{} has no command `{}`. Its commands: {}",
+            receipt.tool.id(),
+            command,
+            names.join(", ")
+        );
+    };
+    run::run_command(&exe, &rest, &receipt.tool.env)
+}
+
+fn sc_tool_dir(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
+    let dir = if args.get_flag("bin") {
+        // Same check as the other commands, so admin mode gets the hint.
+        crate::utils::get_tool_dir()?;
+        binary_dir()?
+    } else {
+        crate::utils::get_tool_dir()?
+    };
+    println!("{}", dir.display());
+    Ok(0)
+}
+
+fn sc_tool_update_shell() -> Result<i32, Box<dyn Error>> {
+    crate::utils::get_tool_dir()?;
+    #[cfg(unix)]
+    crate::utils::add_local_bin_to_path()?;
+    #[cfg(windows)]
+    crate::windows::add_user_bin_to_path()?;
+    OUTPUT.success(&format!(
+        "{} is on the PATH in new shell sessions",
+        binary_dir()?.display()
+    ));
+    Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn available_tools_are_the_ones_built_for_the_platform() {
+        let registry = Registry::parse(
+            r#"{
+              "format": 1,
+              "tools": {
+                "one": {
+                  "description": "First tool",
+                  "homepage": "https://example.com/one",
+                  "source": { "type": "github-release", "repo": "o/one", "tag": "v{version}" },
+                  "platforms": { "linux-x86_64": "one.tar.gz", "macos-aarch64": "one.tar.gz" },
+                  "entrypoints": [ { "name": "one", "paths": ["one"] } ]
+                },
+                "two": {
+                  "description": "Second tool",
+                  "source": { "type": "github-release", "repo": "o/two", "tag": "v{version}" },
+                  "platforms": { "linux-x86_64": "two.tar.gz" },
+                  "entrypoints": [ { "name": "two", "paths": ["two"] } ]
+                }
+              }
+            }"#,
+        )
+        .unwrap();
+
+        let ids = |platform: &str| -> Vec<String> {
+            available_tools(&registry, platform)
+                .into_iter()
+                .map(|e| e.id)
+                .collect()
+        };
+        assert_eq!(ids("linux-x86_64"), vec!["bin:one", "bin:two"]);
+        assert_eq!(ids("macos-aarch64"), vec!["bin:one"]);
+        assert!(ids("windows-x86_64").is_empty());
+
+        let one = &available_tools(&registry, "linux-x86_64")[0];
+        assert_eq!(one.name, "one");
+        assert_eq!(one.backend, "bin");
+        assert_eq!(one.description, "First tool");
+        assert_eq!(one.homepage, "https://example.com/one");
+        assert_eq!(available_tools(&registry, "linux-x86_64")[1].homepage, "");
+    }
+
+    #[test]
+    fn embedded_registry_has_tools_for_every_platform() {
+        let registry = Registry::load().unwrap();
+        for platform in [
+            "macos-aarch64",
+            "macos-x86_64",
+            "linux-aarch64",
+            "linux-x86_64",
+            "windows-aarch64",
+            "windows-x86_64",
+        ] {
+            assert!(
+                !available_tools(&registry, platform).is_empty(),
+                "{}",
+                platform
+            );
+        }
+    }
+}

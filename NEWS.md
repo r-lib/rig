@@ -1,5 +1,9 @@
 # rig 0.12.1-dev (development version)
 
+* New `rig tool` command to install, upgrade and run command line tools
+  often needed for R development: `bin:air`, `bin:jarl`, `bin:pandoc` and
+  `bin:quarto`, `bin::qpdf`.
+
 * New `RIG_DATA_DIR` environment variable and `data-dir` config entry to
   set rig's data directory. `RIG_R_INSTALL_DIR` now only moves the R
   installations, see the
