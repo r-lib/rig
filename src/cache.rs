@@ -126,6 +126,52 @@ fn cache_dir_override() -> Result<Option<PathBuf>, Box<dyn Error>> {
     }
 }
 
+/// The directory of rig's lock files in the cache, see [`lock_file_path`].
+pub const LOCKS_DIR: &str = "locks";
+
+/// `<cache>/locks/<name>.lock`, the file that guards one cache entry against
+/// concurrent updates by several rig processes that share the cache.
+///
+/// The lock files live together, apart from the data they guard, so that
+/// `rig cache clean` can delete the data while leaving the locks alone: a
+/// lock file that is deleted while a process holds it no longer excludes
+/// anyone. Only `rig cache clean --category locks` deletes them, and only
+/// those that no process holds, see [`lock_file_is_current`].
+pub fn lock_file_path(name: &str) -> Result<PathBuf, Box<dyn Error>> {
+    Ok(get_cache_dir()?
+        .join(LOCKS_DIR)
+        .join(format!("{}.lock", name)))
+}
+
+/// Open the lock file at `path` for locking, creating it if needed.
+pub fn open_lock_file(path: &Path) -> Result<std::fs::File, Box<dyn Error>> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    Ok(std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)?)
+}
+
+/// Whether `file`, a lock file opened at `path`, is still the file at
+/// `path`. It is not if `rig cache clean --category locks` deleted it while
+/// it was not locked, e.g. between two tries to lock it: locking it then
+/// excludes no one, and the caller must open `path` again.
+pub fn lock_file_is_current(file: &std::fs::File, path: &Path) -> bool {
+    let Ok(clone) = file.try_clone() else {
+        return false;
+    };
+    match (
+        same_file::Handle::from_file(clone),
+        same_file::Handle::from_path(path),
+    ) {
+        (Ok(held), Ok(at_path)) => held == at_path,
+        _ => false,
+    }
+}
+
 /// A well-known file name that marks a directory as a cache. This is what uv
 /// uses as well, but originates from <https://bford.info/cachedir/>.
 pub const CACHE_DIR_TAG: &str = "CACHEDIR.TAG";

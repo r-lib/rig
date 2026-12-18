@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use xz2::read::XzDecoder;
 use zstd::stream::read::Decoder as ZstdDecoder;
 
-use crate::cache::get_cache_dir;
+use crate::cache::{get_cache_dir, lock_file_is_current, lock_file_path, open_lock_file};
 use crate::dcf::*;
 use crate::download::{
     download_first_available_, fetch_optional_if_modified_, fetch_range_suffix_, ConditionalFetch,
@@ -65,7 +65,7 @@ const METADATA_LOCK_POLL: std::time::Duration = std::time::Duration::from_millis
 ///
 /// Callers must check freshness again after taking the lock.
 fn lock_metadata_update(key: &str, name: &str) -> Result<Option<File>, Box<dyn Error>> {
-    let lock_path = repo_local_file(key)?.with_extension("lock");
+    let lock_path = lock_file_path(&format!("metadata-{}", calculate_hash(key)))?;
     lock_metadata_file(&lock_path, name, get_metadata_lock_timeout()?)
 }
 
@@ -76,18 +76,23 @@ fn lock_metadata_file(
     name: &str,
     timeout: std::time::Duration,
 ) -> Result<Option<File>, Box<dyn Error>> {
-    create_parent_dir_if_needed(lock_path)?;
-    let lock_file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(lock_path)?;
+    let mut lock_file = open_lock_file(lock_path)?;
     let contended = fs4::lock_contended_error().raw_os_error();
     let deadline = std::time::Instant::now() + timeout;
     let mut announced = false;
     loop {
         match lock_file.try_lock_exclusive() {
-            Ok(()) => return Ok(Some(lock_file)),
+            Ok(()) if lock_file_is_current(&lock_file, lock_path) => return Ok(Some(lock_file)),
+            Ok(()) => {
+                // `rig cache clean --category locks` deleted the file while
+                // we waited for it, so this lock excludes no one.
+                debug!(
+                    "Lock file {} was removed, opening it again",
+                    lock_path.display()
+                );
+                lock_file = open_lock_file(lock_path)?;
+                continue;
+            }
             Err(e) if e.raw_os_error() != contended => return Err(e.into()),
             Err(_) => {}
         }
@@ -3152,6 +3157,25 @@ mod tests {
         // Once released, it can be taken again.
         drop(held);
         assert!(lock_metadata_file(&path, "test", short).unwrap().is_some());
+    }
+
+    #[test]
+    fn test_lock_metadata_file_removed_while_waiting() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("repo-x.lock");
+        let short = std::time::Duration::from_millis(500);
+
+        // A process opened the lock file and waits for it, then the file is
+        // deleted (by `rig cache clean --category locks`) and released.
+        let stale = open_lock_file(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(!lock_file_is_current(&stale, &path));
+
+        // The lock is taken on a new file at the path, so a later process
+        // that opens the path waits for it.
+        let held = lock_metadata_file(&path, "test", short).unwrap().unwrap();
+        assert!(lock_file_is_current(&held, &path));
+        assert!(lock_metadata_file(&path, "test", short).unwrap().is_none());
     }
 
     #[test]
