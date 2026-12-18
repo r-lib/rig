@@ -161,7 +161,10 @@ version. `rig rm` warns you if you remove an R version that tools use.
 The launchers use the tool's own library only, and they do not read
 `~/.Rprofile`, or the `.Rprofile` and `.Renviron` files of the current
 directory, so a tool works the same way in every R project. They do read
-`~/.Renviron`, which often has tokens like `GITHUB_PAT`.
+`~/.Renviron`, which often has tokens like `GITHUB_PAT`. If a tool needs the
+usual R startup, e.g. a `.Rprofile` that sets options, install it with
+`--startup-files`. Then R reads all its startup files, as with plain
+`Rscript`. `--no-startup-files` switches back.
 
 `rig tool upgrade` locks the tool's library again, with all packages
 allowed to upgrade, within the version requirement. `rig tool run` builds

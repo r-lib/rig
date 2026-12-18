@@ -24,6 +24,8 @@ package. The launchers run the package's scripts with `Rscript`, the same way
 as Rapp's launchers, and set up the tool's library. They do not read the
 `.Rprofile` and `.Renviron` files of the current directory, or `~/.Rprofile`, so
 a tool works the same way in every R project. They do read `~/.Renviron`.
+With `--startup-files` R reads all its startup files as usual, including the
+ones of the current directory, and `--no-startup-files` switches back.
 
 Each tool uses the R version it was installed with: the default R version,
 or the one `--r-version` names. The R version must be installed already.
@@ -36,8 +38,9 @@ proj add`, e.g. `r-lib/lintr`, `r-lib/lintr@v3.2.0`, `url::<url>` or a local pat
 like `./mypkg`. The argument after the options is then a command of the
 package. `--with` adds more packages to the tool's library, e.g. ones that a
 command needs, but the package does not depend on. `--exclude-newer` ignores
-package versions published after a date. rig keeps the `--from`, `--with` and
-`--exclude-newer` settings for `--reinstall` and `rig tool upgrade`.
+package versions published after a date. rig keeps the `--from`, `--with`,
+`--exclude-newer` and `--startup-files` settings for `--reinstall` and `rig tool
+upgrade`.
 
 rig does not replace a file in the binary directory that it did not
 install, or that belongs to another tool, or a launcher that

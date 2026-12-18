@@ -298,6 +298,25 @@ expected_platform() {
     run "$RIG_BINARY_DIR/greet-me$EXE"
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "^Hello, world!"
+
+    # --startup-files: R reads them as usual, so the .Rprofile runs
+    run rig -q --user tool run --startup-files --from "$pkg" hello
+    [[ "$status" -ne 0 ]]
+    echo "$output" | grep -q "this .Rprofile must not run"
+    run rig -q --user tool install --without-path --startup-files --from "$pkg" hello
+    echo "$output"
+    [[ "$status" -eq 0 ]]
+    run "$RIG_BINARY_DIR/hello$EXE"
+    [[ "$status" -ne 0 ]]
+    echo "$output" | grep -q "this .Rprofile must not run"
+    run rig -q --user tool run --no-startup-files --from "$pkg" hello
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "^Hello, world!"
+    run rig -q --user tool install --without-path --no-startup-files --from "$pkg" hello
+    [[ "$status" -eq 0 ]]
+    run "$RIG_BINARY_DIR/hello$EXE"
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "^Hello, world!"
     cd "$tmp"
 
     # list, with the R version
