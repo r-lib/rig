@@ -155,6 +155,10 @@ configuration file takes precedence over rig's built-in default.
   directory (in keeping with CRAN policy). Builds can still read everything
   the user can and use the network.
 
+  The sandbox is best effort. Newer kernels give more protection, e.g. from
+  Linux 7.1 the sandbox also stops builds from connecting to Unix sockets
+  outside the sandbox.
+
   - `off`, the default: no sandbox.
   - `auto`: use the sandbox if the host machine supports it (which generally
     requires Linux 6.2 or later), and warn if it does not.

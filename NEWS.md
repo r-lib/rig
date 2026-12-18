@@ -5,6 +5,11 @@
   installations, see the
   [configuration docs](https://rig.r-lib.org/reference/config.html#configuration-entries) (#565).
 
+* A new `--sandbox` flag can be used to opt-in to building source packages
+  in a lightweight filesystem sandbox on Linux. The sandbox is best effort
+  and works better with Linux 7.1 and later, because it also stops builds
+  from connecting to Unix sockets outside the sandbox (#567).
+
 # rig 0.12.0
 
 ## New features
@@ -208,9 +213,6 @@
 
 * rig's code in the system `Rprofile` now avoid creating a directory
   called `'NULL'` on Windows during `R CMD check`.
-
-* A new `--sandbox` flag can be used to opt-in to building source packages
-  in a lightweight filesystem sandbox on Linux.
 
 # rig 0.11.1
 
