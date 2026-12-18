@@ -5,6 +5,12 @@
   installations, see the
   [configuration docs](https://rig.r-lib.org/reference/config.html#configuration-entries) (#565).
 
+* `rig proj lock` keeps package versions closer to the existing lock file.
+  A platform or R version new to the lock file now gets the versions of
+  the most similar target already in the lock file: the same OS and Linux
+  distro first, e.g. the closest Ubuntu release, then the closest R
+  version (#541).
+
 # rig 0.12.0
 
 ## New features
