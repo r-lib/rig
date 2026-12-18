@@ -22,8 +22,6 @@ use crate::utils::http_client;
 use crate::utils::http_client_builder;
 use crate::utils::temp_download_beside;
 use crate::utils::write_atomically;
-#[cfg(target_os = "windows")]
-use crate::utils::*;
 
 // ------------------------------------------------------------------------
 // synchronous API
