@@ -544,10 +544,11 @@ fn temp_library_pid(name: &str) -> Option<u32> {
 /// install. Such a directory may hold a complete build, so it can be large.
 ///
 /// A directory that is in use is left alone: another rig, perhaps in another
-/// container or on another host, may be installing into the same library
-/// right now. Older rigs' directories are named after their pid, so for those
-/// "in use" can only mean that the pid runs here. Not fatal: errors are only
-/// logged.
+/// container, may be installing into the same library right now. A rig on
+/// another host is only seen if the file system shares locks between hosts,
+/// e.g. NFS without the `nolock` mount option. Older rigs' directories are
+/// named after their pid, so for those "in use" can only mean that the pid
+/// runs here. Not fatal: errors are only logged.
 fn remove_stale_temp_libraries(library_path: &Path) {
     let entries = match std::fs::read_dir(library_path) {
         Ok(entries) => entries,
