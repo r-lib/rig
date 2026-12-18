@@ -694,7 +694,7 @@ pub(crate) fn ensure_cranlike_index_ttl(
     // Another process may be updating it already, see
     // [`lock_metadata_update`].
     let _lock = lock_metadata_update(&format!("{}/{}", key, pkg_type))?;
-    if is_repo_cache_recent(&db, &key, pkg_type).unwrap_or(false) {
+    if is_repo_cache_recent_(&db, &key, pkg_type, ttl_hours).unwrap_or(false) {
         debug!("Metadata of {} was updated by another process", key);
         return Ok(());
     }
