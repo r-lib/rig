@@ -16,6 +16,7 @@ to merge dependencies into an existing file instead.
 | `Type:`               | `[project].type`               |
 | `URL:`                | `[project.urls].homepage`      |
 | `URL:`                | `[project.urls].source`        |
+| `URL:`                | `[project.urls].url-3`, ...    |
 | `BugReports:`         | `[project.urls].bugreports`    |
 | `Authors@R`           | `[project].authors`            |
 | `Maintainer:`         | `[project].authors`            |
@@ -34,12 +35,21 @@ to merge dependencies into an existing file instead.
 
 `Authors@R` is parsed into `[project].authors`, one entry per `person()` call, in
 order; this is a best-effort parser for common `person()` usage (`given`,
-`family`, `middle`, `email`, `role`, and an `ORCID`/`ROR` `comment`), not a full R
-parser, so unusual calls are skipped with a warning. Arguments are matched
-to `person()`'s signature, by name or by position, like R does, and `first` and
-`last` are stored as `given` and `family`. If `Authors@R` is absent, the simpler
-`Maintainer: Name <email>` field is used instead, as a single author with
-role `cre`; the last word of the name is the family name.
+`family`, `middle`, `email`, `role` and `comment`), not a full R parser, so unusual
+calls are skipped with a warning. Arguments are matched to `person()`'s
+signature, by name or by position, like R does, and `first` and `last` are
+stored as `given` and `family`. If `Authors@R` is absent, the simpler `Maintainer:
+Name <email>` field is used instead, as a single author with role `cre`; the
+last word of the name is the family name.
+
+`ORCID` and `ROR` in a `person()`'s `comment` become the author's `orcid` and `ror`.
+The rest of `comment` is kept in the author's `comment`: a string, e.g.
+`comment = "xoshiro256++"`, a list of strings, or, if it has named entries, a
+table, e.g. `comment = { text = "Wrote the C code", affiliation = "Uni X" }`,
+where `text` holds the entries without a name.
+
+The first two URLs of `URL:` become `homepage` and `source` in `[project.urls]`,
+the rest `url-3`, `url-4`, and so on, in order.
 
 `Config/Needs/<name>` depepdencies are parsed specially, an entry that is not
 a plain package name (with an optional version requirement) is kept
