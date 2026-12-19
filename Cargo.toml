@@ -81,6 +81,9 @@ libc = "0.2"
 log = "0.4"
 # cross-process/cross-thread file locking, for the git-mirror cache
 fs4 = { version = "0.9", features = ["sync"] }
+# whether a held lock file is still the one at its path, for cache and
+# temporary library locks
+same-file = "1"
 # symlinks, getuid & co.
 nix = { version = "0.28.0", features = ["fs", "user"] }
 # cache results, e.g. some parsed json
@@ -171,6 +174,8 @@ openssl-probe = "0.2.1"
 # system credential store via a pure-Rust Secret Service client (zbus), so the
 # static musl build works
 keyring = { version = "3.6", features = ["async-secret-service", "crypto-rust", "async-io"] }
+# sandboxing during source package installs
+landlock = "0.4.4"
 
 # musl's malloc is slow for many small allocations, especially from several
 # threads, so the static musl build uses mimalloc instead (see src/main.rs).
