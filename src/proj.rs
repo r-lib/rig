@@ -509,6 +509,15 @@ fn sc_proj_import(
                     .urls
                     .insert("source".to_string(), source.to_string());
             }
+            // `[project.urls]` has no standard label for the rest, so they
+            // are numbered from 3, in order, and `rig proj export` writes
+            // them back after the first two.
+            for (i, url) in urls.enumerate() {
+                manifest
+                    .project
+                    .urls
+                    .insert(format!("url-{}", i + 3), url.to_string());
+            }
         }
         if let Some(bugreports) = paragraph.get("BugReports") {
             manifest

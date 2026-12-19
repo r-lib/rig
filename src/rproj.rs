@@ -281,6 +281,122 @@ pub struct Author {
     pub orcid: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ror: Option<String>,
+    /// The rest of `person()`'s `comment`, other than `ORCID` and `ROR`,
+    /// which are kept in `orcid` and `ror`, see [`AuthorComment`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<AuthorComment>,
+}
+
+/// One string or a list of strings.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(untagged)]
+pub enum StringOrList {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl StringOrList {
+    fn from_vec(mut values: Vec<String>) -> StringOrList {
+        if values.len() == 1 {
+            StringOrList::One(values.remove(0))
+        } else {
+            StringOrList::Many(values)
+        }
+    }
+
+    fn as_slice(&self) -> &[String] {
+        match self {
+            StringOrList::One(value) => std::slice::from_ref(value),
+            StringOrList::Many(values) => values,
+        }
+    }
+}
+
+/// An author's `comment`, without `ORCID` and `ROR`. R's `comment` is a
+/// character vector, where each entry may have a name. Without names it is
+/// a string, `comment = "xoshiro256++"`, or a list of strings. With names
+/// it is a table, `comment = { text = "Wrote the C code", affiliation =
+/// "Uni X" }`, where `text` holds the entries without a name.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(untagged)]
+pub enum AuthorComment {
+    Text(String),
+    List(Vec<String>),
+    Table(BTreeMap<String, StringOrList>),
+}
+
+/// The key of [`AuthorComment::Table`] that holds the unnamed entries.
+const AUTHOR_COMMENT_TEXT_KEY: &str = "text";
+
+impl AuthorComment {
+    /// Build the simplest form for the unnamed entries `text` and the named
+    /// entries `named`, or `None` if both are empty.
+    fn from_entries(text: Vec<String>, named: Vec<(String, String)>) -> Option<AuthorComment> {
+        if named.is_empty() {
+            return match text.len() {
+                0 => None,
+                1 => Some(AuthorComment::Text(text.into_iter().next().unwrap())),
+                _ => Some(AuthorComment::List(text)),
+            };
+        }
+        let mut grouped: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        if !text.is_empty() {
+            grouped.insert(AUTHOR_COMMENT_TEXT_KEY.to_string(), text);
+        }
+        for (key, value) in named {
+            grouped.entry(key).or_default().push(value);
+        }
+        Some(AuthorComment::Table(
+            grouped
+                .into_iter()
+                .map(|(key, values)| (key, StringOrList::from_vec(values)))
+                .collect(),
+        ))
+    }
+
+    /// The entries as R code for `c(...)`: the unnamed ones, e.g.
+    /// `"xoshiro256++"`, and the named ones, e.g. `affiliation = "Uni X"`.
+    fn to_r_entries(&self) -> (Vec<String>, Vec<String>) {
+        let quote = |value: &String| format!("\"{}\"", escape_r_string(value));
+        match self {
+            AuthorComment::Text(value) => (vec![quote(value)], vec![]),
+            AuthorComment::List(values) => (values.iter().map(quote).collect(), vec![]),
+            AuthorComment::Table(table) => {
+                let text: Vec<String> = table
+                    .get(AUTHOR_COMMENT_TEXT_KEY)
+                    .map(|text| text.as_slice().iter().map(quote).collect())
+                    .unwrap_or_default();
+                let mut named = vec![];
+                for (key, values) in table {
+                    if key == AUTHOR_COMMENT_TEXT_KEY {
+                        continue;
+                    }
+                    for value in values.as_slice() {
+                        named.push(format!("{} = {}", r_arg_name(key), quote(value)));
+                    }
+                }
+                (text, named)
+            }
+        }
+    }
+}
+
+/// `name` as the name of an R argument: as is if it is a syntactic R name,
+/// otherwise quoted, e.g. `"first name"`.
+fn r_arg_name(name: &str) -> String {
+    let mut chars = name.chars();
+    let syntactic = match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() => true,
+        Some('.') => !name[1..].starts_with(|c: char| c.is_ascii_digit()),
+        _ => false,
+    } && name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
+    if syntactic {
+        name.to_string()
+    } else {
+        format!("\"{}\"", escape_r_string(name))
+    }
 }
 
 impl Author {
@@ -347,14 +463,24 @@ impl Author {
                 parts.push(format!("role = c({})", roles));
             }
         }
-        let mut comment = vec![];
+        // The unnamed entries, then ORCID and ROR, then the other named ones.
+        let (text, other) = self
+            .comment
+            .as_ref()
+            .map(AuthorComment::to_r_entries)
+            .unwrap_or_default();
+        let named_comment = self.orcid.is_some() || self.ror.is_some() || !other.is_empty();
+        let mut comment = text;
         if let Some(orcid) = &self.orcid {
             comment.push(format!("ORCID = \"{}\"", escape_r_string(orcid)));
         }
         if let Some(ror) = &self.ror {
             comment.push(format!("ROR = \"{}\"", escape_r_string(ror)));
         }
-        if !comment.is_empty() {
+        comment.extend(other);
+        if comment.len() == 1 && !named_comment {
+            parts.push(format!("comment = {}", comment[0]));
+        } else if !comment.is_empty() {
             parts.push(format!("comment = c({})", comment.join(", ")));
         }
         format!("person({})", parts.join(", "))
@@ -603,28 +729,57 @@ fn parse_string_list(value: &str) -> Vec<String> {
     }
 }
 
-/// Parse a `comment = ...` value for `ORCID`/`ROR`: `c(ORCID = "...")`, or a
-/// bare `ORCID = "..."`. Any other key or a plain string comment is ignored.
-fn parse_comment(value: &str) -> (Option<String>, Option<String>) {
+/// The parts of a `person()` `comment`, see [`parse_comment`].
+#[derive(Debug, Default, PartialEq)]
+struct PersonComment {
+    orcid: Option<String>,
+    ror: Option<String>,
+    rest: Option<AuthorComment>,
+}
+
+/// Parse a `comment = ...` value: a plain string, `c(ORCID = "...")`, a bare
+/// `ORCID = "..."`, or a mix, e.g. `c("Author of x", ORCID = "...",
+/// affiliation = "Uni X")`. `ORCID` and `ROR` go to their own fields, all
+/// other entries to [`AuthorComment`]. Only an entry that is not a string
+/// literal is dropped, with a warning.
+fn parse_comment(value: &str) -> PersonComment {
     let value = value.trim();
     let inner = value
         .strip_prefix("c(")
         .and_then(|v| v.strip_suffix(')'))
         .unwrap_or(value);
-    let mut orcid = None;
-    let mut ror = None;
+    let mut result = PersonComment::default();
+    let mut text: Vec<String> = vec![];
+    let mut named: Vec<(String, String)> = vec![];
     for part in split_top_level_commas(inner) {
-        if let Some((key, val)) = split_top_level_eq(&part) {
-            if let Some(val) = unquote(&val) {
-                match key.trim().to_uppercase().as_str() {
-                    "ORCID" => orcid = Some(val),
-                    "ROR" => ror = Some(val),
-                    _ => {}
-                }
+        let (key, val) = match split_top_level_eq(&part) {
+            Some((key, val)) => {
+                let key = key.trim();
+                let key = unquote(key)
+                    .or_else(|| key.strip_prefix('`')?.strip_suffix('`').map(str::to_string))
+                    .unwrap_or_else(|| key.to_string());
+                (Some(key), val)
             }
+            None => (None, part.clone()),
+        };
+        let Some(val) = unquote(&val) else {
+            OUTPUT.warn(&format!(
+                "Dropping Authors@R comment entry `{}`, it is not a string",
+                part
+            ));
+            continue;
+        };
+        match key {
+            None => text.push(val),
+            Some(key) => match key.to_uppercase().as_str() {
+                "ORCID" if result.orcid.is_none() => result.orcid = Some(val),
+                "ROR" if result.ror.is_none() => result.ror = Some(val),
+                _ => named.push((key, val)),
+            },
         }
     }
-    (orcid, ror)
+    result.rest = AuthorComment::from_entries(text, named);
+    result
 }
 
 /// R's `person()` parameters, in signature order. Positional arguments are
@@ -645,6 +800,7 @@ fn parse_person_call(args: &str) -> Result<Author, String> {
     let mut roles: Vec<String> = vec![];
     let mut orcid: Option<String> = None;
     let mut ror: Option<String> = None;
+    let mut comment: Option<AuthorComment> = None;
     let mut named: Vec<(String, String)> = vec![];
     // `None` for an argument that was left out, e.g. the `middle` in
     // `person("Jane", "Doe", , "jane@x.com")`. It still uses up a position.
@@ -683,9 +839,10 @@ fn parse_person_call(args: &str) -> Result<Author, String> {
             "email" => email = unquote(&value),
             "role" => roles = parse_string_list(&value),
             "comment" => {
-                let (o, r) = parse_comment(&value);
-                orcid = orcid.or(o);
-                ror = ror.or(r);
+                let parsed = parse_comment(&value);
+                orcid = orcid.or(parsed.orcid);
+                ror = ror.or(parsed.ror);
+                comment = comment.or(parsed.rest);
             }
             _ => {}
         }
@@ -706,6 +863,7 @@ fn parse_person_call(args: &str) -> Result<Author, String> {
         roles,
         orcid,
         ror,
+        comment,
     })
 }
 
@@ -2228,8 +2386,35 @@ impl Rproj {
         if let Some(source) = self.project.urls.get("source") {
             urls.push(source);
         }
+        // Any other label, e.g. the `url-3` that `rig proj import` uses for
+        // the third URL, goes to `URL:` as well, after these two. The
+        // numbered labels come first, in numeric order, so `url-10` comes
+        // after `url-9`, then the others, by label.
+        let mut extra: Vec<(&String, &String)> = self
+            .project
+            .urls
+            .iter()
+            .filter(|(label, _)| !matches!(label.as_str(), "homepage" | "source" | "bugreports"))
+            .collect();
+        extra.sort_by_key(|(label, _)| {
+            match label
+                .strip_prefix("url-")
+                .and_then(|n| n.parse::<u32>().ok())
+            {
+                Some(n) => (0, n, label.as_str()),
+                None => (1, 0, label.as_str()),
+            }
+        });
+        urls.extend(extra.into_iter().map(|(_, url)| url.as_str()));
         if !urls.is_empty() {
-            push(&mut fields, "URL", format!("URL: {}", urls.join(", ")));
+            // One line if it fits in 75 columns, otherwise one URL per line.
+            let one_line = format!("URL: {}", urls.join(", "));
+            let field = if one_line.chars().count() <= 75 {
+                one_line
+            } else {
+                format!("URL: {}", urls.join(",\n    "))
+            };
+            push(&mut fields, "URL", field);
         }
         if let Some(bugreports) = self.project.urls.get("bugreports") {
             push(
@@ -3862,6 +4047,7 @@ mod tests {
             roles: vec!["aut".to_string(), "cre".to_string()],
             orcid: Some("0000-0001-7098-9676".to_string()),
             ror: None,
+            comment: None,
         }];
         m.project
             .urls
@@ -5041,6 +5227,7 @@ foo = "bar"
                 roles: vec!["aut".to_string(), "cre".to_string()],
                 orcid: None,
                 ror: None,
+                comment: None,
             }]
         );
     }
@@ -5067,6 +5254,105 @@ foo = "bar"
     }
 
     #[test]
+    fn authors_r_keeps_a_free_text_comment() {
+        let authors = Author::from_authors_r(
+            "c(person(\"David Blackman\", role = \"cph\", comment = \"xoshiro256++\"),
+               person(\"Jane\", \"Doe\", role = \"aut\",
+                 comment = c(\"Wrote the C code\", ORCID = \"0000-0001-7098-9676\")))",
+        );
+        assert_eq!(
+            authors[0].comment,
+            Some(AuthorComment::Text("xoshiro256++".to_string()))
+        );
+        assert_eq!(authors[0].orcid, None);
+        assert_eq!(
+            authors[1].comment,
+            Some(AuthorComment::Text("Wrote the C code".to_string()))
+        );
+        assert_eq!(authors[1].orcid, Some("0000-0001-7098-9676".to_string()));
+    }
+
+    #[test]
+    fn person_r_writes_the_free_text_comment() {
+        let plain = Author {
+            given: Some("David Blackman".to_string()),
+            roles: vec!["cph".to_string()],
+            comment: Some(AuthorComment::Text("xoshiro256++".to_string())),
+            ..Default::default()
+        };
+        assert_eq!(
+            plain.to_person_r(),
+            "person(\"David Blackman\", role = \"cph\", comment = \"xoshiro256++\")"
+        );
+        let mixed = Author {
+            given: Some("Jane".to_string()),
+            family: Some("Doe".to_string()),
+            comment: Some(AuthorComment::Text("Wrote the C code".to_string())),
+            orcid: Some("0000-0001-7098-9676".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(
+            mixed.to_person_r(),
+            "person(\"Jane\", \"Doe\", comment = c(\"Wrote the C code\", \
+             ORCID = \"0000-0001-7098-9676\"))"
+        );
+        // Round trip.
+        assert_eq!(Author::from_authors_r(&mixed.to_person_r()), vec![mixed]);
+    }
+
+    #[test]
+    fn authors_r_keeps_every_comment_entry() {
+        let raw = "person(\"Jane\", \"Doe\", comment = c(\"one\", \"two\", \
+                   ORCID = \"0000-0001-7098-9676\", affiliation = \"Uni X\", \
+                   `first name` = \"J\"))";
+        let authors = Author::from_authors_r(raw);
+        let author = &authors[0];
+        assert_eq!(author.orcid, Some("0000-0001-7098-9676".to_string()));
+        let mut table = BTreeMap::new();
+        table.insert(
+            "text".to_string(),
+            StringOrList::Many(vec!["one".to_string(), "two".to_string()]),
+        );
+        table.insert(
+            "affiliation".to_string(),
+            StringOrList::One("Uni X".to_string()),
+        );
+        table.insert("first name".to_string(), StringOrList::One("J".to_string()));
+        assert_eq!(author.comment, Some(AuthorComment::Table(table)));
+        assert_eq!(
+            author.to_person_r(),
+            "person(\"Jane\", \"Doe\", comment = c(\"one\", \"two\", \
+             ORCID = \"0000-0001-7098-9676\", affiliation = \"Uni X\", \
+             \"first name\" = \"J\"))"
+        );
+        // The manifest form round trips, too.
+        let toml = toml::to_string(author).unwrap();
+        assert!(
+            toml.contains("[comment]\naffiliation = \"Uni X\"\n\"first name\" = \"J\"\ntext = [\"one\", \"two\"]"),
+            "{}",
+            toml
+        );
+        assert_eq!(&toml::from_str::<Author>(&toml).unwrap(), author);
+        assert_eq!(&Author::from_authors_r(&author.to_person_r())[0], author);
+    }
+
+    #[test]
+    fn authors_r_keeps_several_unnamed_comments_as_a_list() {
+        let authors = Author::from_authors_r("person(\"Jane\", comment = c(\"one\", \"two\"))");
+        assert_eq!(
+            authors[0].comment,
+            Some(AuthorComment::List(vec![
+                "one".to_string(),
+                "two".to_string()
+            ]))
+        );
+        assert_eq!(
+            authors[0].to_person_r(),
+            "person(\"Jane\", comment = c(\"one\", \"two\"))"
+        );
+    }
+
+    #[test]
     fn authors_r_parses_a_positional_email() {
         // `middle` is left out, so the fourth argument is `email`.
         let authors = Author::from_authors_r(
@@ -5083,6 +5369,7 @@ foo = "bar"
                 roles: vec!["aut".to_string(), "cre".to_string()],
                 orcid: None,
                 ror: None,
+                comment: None,
             }]
         );
     }
@@ -5104,6 +5391,7 @@ foo = "bar"
                 roles: vec!["cre".to_string()],
                 orcid: Some("0000-0001-7098-9676".to_string()),
                 ror: None,
+                comment: None,
             }]
         );
     }
@@ -5126,6 +5414,7 @@ foo = "bar"
                 roles: vec!["aut".to_string()],
                 orcid: None,
                 ror: None,
+                comment: None,
             }]
         );
     }
@@ -5168,6 +5457,7 @@ foo = "bar"
             roles: vec!["aut".to_string(), "cre".to_string()],
             orcid: None,
             ror: None,
+            comment: None,
         });
         m.project
             .urls
@@ -5327,6 +5617,36 @@ foo = "bar"
         assert!(!desc.contains("URL:"));
         assert!(!desc.contains("BugReports:"));
         assert!(desc.contains("Depends:\n    R (>= 4.1)\n"));
+    }
+
+    #[test]
+    fn to_description_writes_every_url() {
+        let mut m = Rproj::minimal("mypkg");
+        for (label, url) in [
+            ("homepage", "https://a.example"),
+            ("source", "https://b.example"),
+            ("url-3", "https://c.example"),
+            ("url-10", "https://e.example"),
+            ("url-4", "https://d.example"),
+            ("documentation", "https://f.example"),
+            ("bugreports", "https://b.example/issues"),
+        ] {
+            m.project.urls.insert(label.to_string(), url.to_string());
+        }
+        let (desc, _) = m.to_description().unwrap();
+        assert!(
+            desc.contains(
+                "URL: https://a.example,\n    https://b.example,\n    https://c.example,\n    \
+                 https://d.example,\n    https://e.example,\n    https://f.example\n"
+            ),
+            "{}",
+            desc
+        );
+        assert!(
+            desc.contains("BugReports: https://b.example/issues"),
+            "{}",
+            desc
+        );
     }
 
     #[test]
@@ -5872,6 +6192,7 @@ foo = "bar"
             roles: vec!["ctb".to_string()],
             orcid: Some("0000-0002-5329-5987".to_string()),
             ror: None,
+            comment: None,
         });
         m.project
             .authors

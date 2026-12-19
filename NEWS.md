@@ -1,5 +1,9 @@
 # rig 0.12.1-dev (development version)
 
+* `rig proj import` now keeps every entry of a `comment` in `Authors@R`,
+  not only `ORCID` and `ROR`, and every URL of the `URL:` field, so
+  `rig proj export` writes them back (#570).
+
 * New `RIG_DATA_DIR` environment variable and `data-dir` config entry to
   set rig's data directory. `RIG_R_INSTALL_DIR` now only moves the R
   installations, see the
