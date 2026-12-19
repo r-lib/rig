@@ -1,5 +1,11 @@
 # rig 0.12.1-dev (development version)
 
+* `rig add` now takes several R versions, e.g. `rig add 4.5 release devel`.
+  Requests that mean the same R version are installed once, and versions
+  that are already installed are skipped. The downloads run in parallel,
+  and in user mode on macOS and Linux the installations too. With `--json` it prints an
+  array if you add several versions.
+
 * `rig proj import` now keeps every entry of a `comment` in `Authors@R`,
   not only `ORCID` and `ROR`, and every URL of the `URL:` field, so
   `rig proj export` writes them back (#570).

@@ -27,8 +27,19 @@ pub fn get_resolve(args: &ArgMatches) -> Result<Rversion, Box<dyn Error>> {
 }
 
 pub fn get_resolve_for(args: &ArgMatches, platform: &str) -> Result<Rversion, Box<dyn Error>> {
-    let mut arch = get_arch(platform, args);
     let arg_str: &String = args.get_one("str").unwrap();
+    get_resolve_for_spec(args, arg_str, platform)
+}
+
+/// Resolve the R version `arg_str` (e.g. `release`, `4.5`, a URL), instead of
+/// the `str` argument of `args`. `rig add` uses it to resolve several
+/// versions, the other arguments (e.g. `--arch`) still come from `args`.
+pub fn get_resolve_for_spec(
+    args: &ArgMatches,
+    arg_str: &str,
+    platform: &str,
+) -> Result<Rversion, Box<dyn Error>> {
+    let mut arch = get_arch(platform, args);
     let resolved_ver = if is_renv_lockfile_path(arg_str) {
         Some(crate::renv::parse_r_version(std::path::PathBuf::from(
             arg_str,

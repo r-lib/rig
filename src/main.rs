@@ -42,6 +42,7 @@ use linux::*;
 
 use resolve::*;
 
+mod add_many;
 mod alias;
 mod audit;
 mod auth;
@@ -399,41 +400,64 @@ fn sc_add_cmd(args: &ArgMatches, mainargs: &ArgMatches) -> Result<(), Box<dyn Er
 
     let json = args.get_flag("json") || mainargs.get_flag("json");
 
+    let specs: Vec<String> = args
+        .get_many::<String>("str")
+        .map(|v| v.cloned().collect())
+        .unwrap_or_default();
+
+    // `rig add rtools*` goes through its own path, one by one, after the R
+    // versions.
     #[cfg(target_os = "windows")]
-    {
-        let str: &String = args.get_one("str").unwrap();
-        if json && str.starts_with("rtools") {
-            let msg = "--json is not supported for `rig add rtools`, use `rig rtools add --json`";
-            bail!("{}", msg);
-        }
+    let (rtools, specs): (Vec<String>, Vec<String>) =
+        specs.into_iter().partition(|s| s.starts_with("rtools"));
+    #[cfg(target_os = "windows")]
+    if json && !rtools.is_empty() {
+        let msg = "--json is not supported for `rig add rtools`, use `rig rtools add --json`";
+        bail!("{}", msg);
     }
 
-    let res = sc_add(args)?;
+    let res = if specs.is_empty() {
+        Ok(vec![])
+    } else {
+        crate::add_many::add_many(args, &specs)
+    };
+    #[cfg(target_os = "windows")]
+    for rt in &rtools {
+        crate::windows::add_rtools_cmd(args, rt)?;
+    }
+    let res = res?;
+
     if !json {
         return Ok(());
     }
-    let res = match res {
-        Some(r) => r,
-        None => bail!("Cannot determine the installed R version"),
-    };
+    if res.is_empty() {
+        bail!("Cannot determine the installed R version");
+    }
 
     let vers = sc_get_list_details()?;
-    let ver = match vers.iter().find(|v| v.name == res.name) {
-        Some(v) => v,
-        None => bail!("Cannot find the installed R version '{}'", res.name),
-    };
     let def = sc_get_default()?.unwrap_or_default();
-
-    let out = AddedVersion {
-        name: &ver.name,
-        default: def == ver.name,
-        version: &ver.version,
-        aliases: &ver.aliases,
-        path: &ver.path,
-        binary: &ver.binary,
-        new_install: res.new_install,
-    };
-    println!("{}", serde_json::to_string_pretty(&out)?);
+    let mut out: Vec<AddedVersion> = vec![];
+    for r in &res {
+        let ver = match vers.iter().find(|v| v.name == r.name) {
+            Some(v) => v,
+            None => bail!("Cannot find the installed R version '{}'", r.name),
+        };
+        out.push(AddedVersion {
+            name: &ver.name,
+            default: def == ver.name,
+            version: &ver.version,
+            aliases: &ver.aliases,
+            path: &ver.path,
+            binary: &ver.binary,
+            new_install: r.new_install,
+        });
+    }
+    // One requested version gives an object, as before, several an array.
+    if specs.len() == 1 {
+        println!("{}", serde_json::to_string_pretty(&out[0])?);
+    } else {
+        println!("{}", serde_json::to_string_pretty(&out)?);
+    }
 
     Ok(())
 }

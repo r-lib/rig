@@ -540,8 +540,10 @@ pub fn rig_app() -> Command {
     cmd_add = cmd_add
         .arg(
             Arg::new("str")
-                .help("R version to install")
+                .help("R version(s) to install")
                 .value_parser(normalize_rversion_arg)
+                .action(clap::ArgAction::Append)
+                .num_args(1..)
                 .default_value("release"),
         )
         .arg(
@@ -4655,6 +4657,21 @@ mod tests {
             rcmd(&["rig", "run", "--cmd", "check", "pkg.tar.gz"]),
             ["rig", "run", "--cmd", "--", "check", "pkg.tar.gz"]
         );
+    }
+
+    #[test]
+    fn add_takes_several_versions() {
+        let matches = rig_app()
+            .try_get_matches_from(["rig", "add", "4.5", "release", "devel"])
+            .unwrap();
+        let (_name, sub) = matches.subcommand().unwrap();
+        let vers: Vec<&String> = sub.get_many::<String>("str").unwrap().collect();
+        assert_eq!(vers, ["4.5", "release", "devel"]);
+
+        let matches = rig_app().try_get_matches_from(["rig", "add"]).unwrap();
+        let (_name, sub) = matches.subcommand().unwrap();
+        let vers: Vec<&String> = sub.get_many::<String>("str").unwrap().collect();
+        assert_eq!(vers, ["release"]);
     }
 
     #[test]

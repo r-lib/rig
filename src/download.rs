@@ -2,8 +2,6 @@ use futures::future;
 use futures::stream::StreamExt;
 use std::error::Error;
 use std::ffi::OsStr;
-#[cfg(target_os = "windows")]
-use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -15,8 +13,6 @@ use log::debug;
 use reqwest::StatusCode;
 
 use crate::output::OUTPUT;
-#[cfg(target_os = "windows")]
-use crate::rversion::Rversion;
 use crate::utils::get_concurrent_downloads;
 use crate::utils::http_client;
 use crate::utils::http_client_builder;
@@ -34,32 +30,6 @@ pub fn installer_file_name(url: &str) -> String {
     let name = crate::utils::basename(url).unwrap_or("foo");
     let hash = crate::utils::calculate_hash(url);
     format!("{}-{}", &hash[..16], name)
-}
-
-// `etag` is the current ETag of an R-devel/R-next installer, see
-// `download_installer()`.
-#[cfg(target_os = "windows")]
-pub fn download_r(version: &Rversion, etag: Option<&str>) -> Result<OsString, Box<dyn Error>> {
-    let version2 = version.to_owned();
-    let ver = version2.version;
-    let url: String = match &version.url {
-        Some(s) => s.to_string(),
-        None => {
-            bail!(
-                "Cannot find a download url for R version {}",
-                ver.unwrap_or("???".to_string())
-            )
-        }
-    };
-    let mut filename = OsString::new();
-    filename.push(version2.arch.unwrap_or("".to_string()));
-    filename.push("-");
-    filename.push(installer_file_name(&url));
-    let tmp_dir = crate::cache::ensure_download_dir()?;
-    let target = tmp_dir.join(&filename);
-    download_installer(&url, &target, etag)?;
-
-    Ok(target.into_os_string())
 }
 
 /// Download the R installer at `url` into `target`, or reuse the copy that

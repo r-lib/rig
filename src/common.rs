@@ -181,6 +181,22 @@ pub struct AddResult {
     pub new_install: bool,
 }
 
+/// An R version requested from `rig add` that is already installed.
+pub struct AlreadyInstalled {
+    /// Name of the installed version, as `rig list` shows it.
+    pub name: String,
+    /// Alias the request implies (e.g. `release`), arch suffix included.
+    pub alias: Option<String>,
+}
+
+/// What `rig add` needs to do for one requested R version, once it is
+/// resolved: nothing (apart from an alias) or install it. `P` holds the
+/// platform-specific details of the installation.
+pub enum AddPlan<P> {
+    Installed(AlreadyInstalled),
+    Install(P),
+}
+
 // Used by `rig add` when it decides to skip installing an already-installed
 // version: makes sure any alias the request implies (e.g. `rig add release`)
 // still ends up on that version, then reports the skip.

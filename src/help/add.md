@@ -1,4 +1,4 @@
-Install a new R version [alias: install]
+Install one or more R versions [alias: install]
 
 ## Description
 
@@ -48,6 +48,11 @@ The desired R version can be specified in various ways:
 - `rig add renv.lock` (or a path to one, e.g. `rig add path/to/renv.lock`) adds
   the R version recorded in an [renv](https://rstudio.github.io/renv/) lock file.
 
+You can add several R versions at once, e.g. `rig add 4.5 release devel`.
+Requests that mean the same R version, e.g. `4.6` and `release`, or `4.4` and
+`4.4.3`, install it only once. If some versions fail to install, rig still
+installs the others, and then exits with an error.
+
 In user mode rig installs R into your home directory and never needs `sudo`.
 In admin mode you usually need to run this command with `sudo`: `sudo rig add
 ...`, otherwise rig will need to ask for your password.
@@ -57,15 +62,16 @@ minor branch. E.g. it is not possible to have R 4.6.0 and R 4.6.1 installed
 at the same time. Adding one of them will automatically remove the other.
 In user mode there is no such restriction.
 
-If no default R version is set yet, `rig add` makes the new version the
-default, as `rig default` would. In user mode that creates the `R` and `Rscript`
-quick links, and registers the version with RStudio and Positron: on macOS
-rig installs a LaunchAgent that sets `RSTUDIO_WHICH_R` at login. In admin
-mode it creates the `R` and `Rscript` quick links in `/usr/local/bin` (`C:\Program
-Files\R\bin` on Windows), updates the `Current` link of the R framework on
-macOS, and records the default R version in the registry on Windows. Use
-`--no-default` to leave the default alone and only install R, e.g. when
-another tool runs rig and manages the R versions itself.
+If no default R version is set yet, `rig add` makes the new version (the
+first one, if you add several) the default, as `rig default` would. In user
+mode that creates the `R` and `Rscript` quick links, and registers the version
+with RStudio and Positron: on macOS rig installs a LaunchAgent that sets
+`RSTUDIO_WHICH_R` at login. In admin mode it creates the `R` and `Rscript` quick
+links in `/usr/local/bin` (`C:\Program Files\R\bin` on Windows), updates the
+`Current` link of the R framework on macOS, and records the default R version
+in the registry on Windows. Use `--no-default` to leave the default alone and
+only install R, e.g. when another tool runs rig and manages the R versions
+itself.
 
 In user mode rig also puts its quick-link directory (`~/.local/bin`,
 `%USERPROFILE%\.local\bin` on Windows) on the PATH when it is missing: it
@@ -85,8 +91,9 @@ R version it installed, or about the already installed version it kept. The
 fields are the same as in `rig list --json` (`name`, `default`, `version`, `aliases`,
 `path`, `binary`), plus `new-install`, which is `true` if rig installed R now and
 `false` if it kept an existing installation. `default` tells whether this
-version is the default one after `rig add` finished. All other messages go to
-the standard error.
+version is the default one after `rig add` finished. If you add several R
+versions, it prints an array of these objects, one for each R version. All
+other messages go to the standard error.
 
 You can use `rig add` to install Rtools:
 
@@ -120,6 +127,9 @@ rig add --json release
 
 # Install latest version within a minor branch
 rig add 4.6
+
+# Install several versions at once
+rig add 4.5 release devel
 
 # Install the R version an renv.lock file requires
 rig add renv.lock

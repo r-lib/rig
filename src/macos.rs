@@ -28,7 +28,7 @@ use crate::library::*;
 use crate::output::OUTPUT;
 use crate::repos::*;
 use crate::resolve::{
-    get_resolve, is_pinned_version_string, resolve_versions, validate_version_arg,
+    get_resolve_for_spec, is_pinned_version_string, resolve_versions, validate_version_arg,
 };
 use crate::run::*;
 use crate::rversion::*;
@@ -125,35 +125,75 @@ pub fn get_r_current() -> Result<String, Box<dyn Error>> {
 
 pub fn sc_add(args: &ArgMatches) -> Result<Option<AddResult>, Box<dyn Error>> {
     let str: &String = args.get_one("str").unwrap();
-    validate_version_arg(str)?;
+    crate::add_many::add_one(args, str)
+}
 
-    let mode = get_mode()?;
-    let alias = get_alias(args);
-    let reinstall = args.get_flag("reinstall");
+/// One R version that `rig add` is going to install, see [`add_prepare`].
+pub struct PendingAdd {
+    /// The version as requested, e.g. `release` or `4.5`.
+    pub spec: String,
+    /// URL of the installer. Requests with the same URL install the same R.
+    pub url: String,
+    /// Aliases to add (without arch suffix), e.g. `release`.
+    pub aliases: Vec<String>,
+    rolling: bool,
+    etag: Option<String>,
+    arch: Option<String>,
+    target: PathBuf,
+    /// The arch of the installed R, known after [`add_unpack`].
+    installed_arch: String,
+}
+
+/// Escalate privileges once, before installing R versions.
+pub fn add_begin() -> Result<(), Box<dyn Error>> {
+    if get_mode()? == crate::utils::Mode::Admin {
+        escalate("adding new R versions")?;
+    }
+    Ok(())
+}
+
+/// Fast path: a fully pinned version's exact version number is already
+/// known without resolving anything over the network (and, since pinned
+/// versions never get an alias, without escalating privileges either).
+pub fn add_check_pinned(
+    args: &ArgMatches,
+    spec: &str,
+) -> Result<Option<AlreadyInstalled>, Box<dyn Error>> {
+    let rolling = spec == "devel" || spec == "next";
+    if args.get_flag("reinstall") || rolling || !is_pinned_version_string(spec) {
+        return Ok(None);
+    }
+    let platform = get_platform(args)?;
+    let arch = get_arch(&platform, args);
+    Ok(
+        find_installed_version_arch(spec, &arch, None)?.map(|name| AlreadyInstalled {
+            name,
+            alias: alias_with_arch_suffix(alias_for_spec(spec), &arch),
+        }),
+    )
+}
+
+/// Resolve `spec` and decide whether it needs to be installed. Does not
+/// change anything on the system, so it can run in parallel.
+pub fn add_prepare(args: &ArgMatches, spec: &str) -> Result<AddPlan<PendingAdd>, Box<dyn Error>> {
+    validate_version_arg(spec)?;
     crate::utils::set_skip_path_setup(args.get_flag("without-path"));
+    if let Some(inst) = add_check_pinned(args, spec)? {
+        return Ok(AddPlan::Installed(inst));
+    }
+
+    let alias = alias_for_spec(spec);
+    let reinstall = args.get_flag("reinstall");
     // `devel`/`next` are rebuilt daily under the same version number, so
     // they are reinstalled, unless the installer's ETag says that the
     // installed build is the current one. Everything else only matches an
     // installed released version, never a devel/next build of the same
     // version.
-    let rolling = str == "devel" || str == "next";
+    let rolling = spec == "devel" || spec == "next";
     let check_existing = !reinstall && !rolling;
 
-    // Fast path: a fully pinned version's exact version number is already
-    // known without resolving anything over the network (and, since pinned
-    // versions never get an alias, without escalating privileges either).
-    if check_existing && is_pinned_version_string(str) {
-        let platform = get_platform(args)?;
-        let arch = get_arch(&platform, args);
-        if let Some(name) = find_installed_version_arch(str, &arch, None)? {
-            return report_already_installed(&name, alias_with_arch_suffix(alias, &arch));
-        }
-    }
-
-    if mode == crate::utils::Mode::Admin {
-        escalate("adding new R versions")?;
-    }
-    let mut version = get_resolve(args)?;
+    let platform = get_platform(args)?;
+    let version = get_resolve_for_spec(args, spec, &platform)?;
     let ver = version.version.to_owned();
 
     // General check: for requests that don't pin a full version (`release`,
@@ -163,7 +203,10 @@ pub fn sc_add(args: &ArgMatches) -> Result<Option<AddResult>, Box<dyn Error>> {
         if let Some(ref v) = ver {
             let arch = version.arch.clone().unwrap_or_default();
             if let Some(name) = find_installed_version_arch(v, &arch, None)? {
-                return report_already_installed(&name, alias_with_arch_suffix(alias, &arch));
+                return Ok(AddPlan::Installed(AlreadyInstalled {
+                    name,
+                    alias: alias_with_arch_suffix(alias, &arch),
+                }));
             }
         }
     }
@@ -187,10 +230,13 @@ pub fn sc_add(args: &ArgMatches) -> Result<Option<AddResult>, Box<dyn Error>> {
     let etag = if rolling { get_etag_(&url) } else { None };
     if rolling && !reinstall && etag.is_some() {
         if let (Some(v), Some(a)) = (&ver, &arch) {
-            if let Some(name) = find_installed_version_arch(v, a, Some(str))? {
+            if let Some(name) = find_installed_version_arch(v, a, Some(spec))? {
                 if installed_etag_matches(&name, etag.as_deref()) {
-                    debug!("The R-{} installer at {} has not changed", str, url);
-                    return report_already_installed(&name, alias_with_arch_suffix(alias, a));
+                    debug!("The R-{} installer at {} has not changed", spec, url);
+                    return Ok(AddPlan::Installed(AlreadyInstalled {
+                        name,
+                        alias: alias_with_arch_suffix(alias, a),
+                    }));
                 }
             }
         }
@@ -200,42 +246,70 @@ pub fn sc_add(args: &ArgMatches) -> Result<Option<AddResult>, Box<dyn Error>> {
         Some(ref x) => format!("{}-{}", x, installer_file_name(&url)),
         None => installer_file_name(&url),
     };
-    let tmp_dir = ensure_download_dir()?;
-    let target = tmp_dir.join(&filename);
-    let target_str = target.to_owned().into_os_string();
-    download_installer(&url, &target, etag.as_deref())?;
+    let target = ensure_download_dir()?.join(&filename);
 
+    Ok(AddPlan::Install(PendingAdd {
+        spec: spec.to_string(),
+        url,
+        aliases: alias.into_iter().collect(),
+        rolling,
+        etag,
+        arch,
+        target,
+        installed_arch: String::new(),
+    }))
+}
+
+/// Download the installer. Can run in parallel.
+pub fn add_download(p: &PendingAdd) -> Result<(), Box<dyn Error>> {
+    download_installer(&p.url, &p.target, p.etag.as_deref())
+}
+
+/// Whether [`add_unpack`] can run for several versions at the same time.
+pub fn add_unpack_parallel() -> Result<bool, Box<dyn Error>> {
+    Ok(get_mode()? == crate::utils::Mode::User)
+}
+
+/// Install R from the downloaded installer, without changing the default
+/// version or the links. Returns the name of the new installation.
+pub fn add_unpack(_args: &ArgMatches, p: &mut PendingAdd) -> Result<String, Box<dyn Error>> {
+    let mode = get_mode()?;
     sc_system_forget()?;
 
     // If installed from URL, then we'll use the version in the file
+    let target_str = p.target.to_owned().into_os_string();
     let fver = extract_pkg_version(&target_str)?;
+    p.installed_arch = fver.arch.clone();
 
-    match ver {
-        Some(_) => {}
-        None => {
-            version.version = Some(fver.version.clone());
-            version.arch = Some(fver.arch.clone());
-        }
-    };
-
-    // Install without changing default. In user mode the installation
-    // directory is named after the full version number (or `devel`/`next`
-    // for development builds), so the name is determined while unpacking the
-    // framework and returned by `safe_user_install`.
-    let dirname = if mode == crate::utils::Mode::User {
+    // In user mode the installation directory is named after the full
+    // version number (or `devel`/`next` for development builds), so the name
+    // is determined while unpacking the framework and returned by
+    // `safe_user_install`.
+    if mode == crate::utils::Mode::User {
         let install_dir = std::path::PathBuf::from(get_r_root()?);
-        let dirname = safe_user_install(target, &fver, install_dir)?;
+        safe_user_install(p.target.clone(), &fver, install_dir)
+    } else {
+        let dirname = fver.installdir.clone();
+        safe_install(p.target.clone(), &dirname, p.arch.clone())?;
+        Ok(dirname)
+    }
+}
+
+/// Set up a newly installed R version: default, links, aliases,
+/// repositories, pak. Changes shared state, so it runs for one version at a
+/// time.
+pub fn add_finish(
+    args: &ArgMatches,
+    p: &PendingAdd,
+    dirname: &str,
+) -> Result<AddResult, Box<dyn Error>> {
+    if p.rolling {
+        record_installed_etag(dirname, p.etag.as_deref());
+    }
+    if get_mode()? == crate::utils::Mode::User {
         if let Err(e) = ensure_positron_setup(None) {
             OUTPUT.warn(&format!("Could not update Positron settings: {}", e));
         }
-        dirname
-    } else {
-        let dirname = fver.installdir.clone();
-        safe_install(target, &dirname, arch)?;
-        dirname
-    };
-    if rolling {
-        record_installed_etag(&dirname, etag.as_deref());
     }
 
     // This should not happen currently on macOS, a .pkg installer
@@ -247,11 +321,13 @@ pub fn sc_add(args: &ArgMatches) -> Result<Option<AddResult>, Box<dyn Error>> {
     sc_system_forget()?;
     system_no_openmp(Some(vec![dirname.to_string()]))?;
     system_fix_permissions(Some(vec![dirname.to_string()]))?;
-    library_update_rprofile(&dirname.to_string())?;
+    library_update_rprofile(dirname)?;
     sc_system_make_links()?;
-    if let Some(alias) = alias_with_arch_suffix(alias, &fver.arch) {
-        add_alias(&dirname, &alias)?
-    };
+    for alias in &p.aliases {
+        if let Some(alias) = alias_with_arch_suffix(Some(alias.clone()), &p.installed_arch) {
+            add_alias(dirname, &alias)?
+        }
+    }
 
     let setup = interpret_repos_args(args, true);
     repos_setup(Some(vec![dirname.to_string()]), setup)?;
@@ -264,10 +340,10 @@ pub fn sc_add(args: &ArgMatches) -> Result<Option<AddResult>, Box<dyn Error>> {
         system_add_pak(Some(vec![dirname.to_string()]), pakver, explicit)?;
     }
 
-    Ok(Some(AddResult {
+    Ok(AddResult {
         name: dirname.to_string(),
         new_install: true,
-    }))
+    })
 }
 
 fn random_string() -> String {
