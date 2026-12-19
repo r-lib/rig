@@ -406,10 +406,20 @@ fn sc_add_cmd(args: &ArgMatches, mainargs: &ArgMatches) -> Result<(), Box<dyn Er
         .unwrap_or_default();
 
     // `rig add rtools*` goes through its own path, one by one, after the R
-    // versions.
+    // versions. The same Rtools request given twice runs once.
     #[cfg(target_os = "windows")]
     let (rtools, specs): (Vec<String>, Vec<String>) =
         specs.into_iter().partition(|s| s.starts_with("rtools"));
+    #[cfg(target_os = "windows")]
+    let rtools = {
+        let mut uniq: Vec<String> = vec![];
+        for rt in rtools {
+            if !uniq.contains(&rt) {
+                uniq.push(rt);
+            }
+        }
+        uniq
+    };
     #[cfg(target_os = "windows")]
     if json && !rtools.is_empty() {
         let msg = "--json is not supported for `rig add rtools`, use `rig rtools add --json`";
