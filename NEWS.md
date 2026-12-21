@@ -1,4 +1,4 @@
-# rig 0.12.1-dev (development version)
+# rig 0.12.1
 
 * `rig proj import` now keeps every entry of a `comment` in `Authors@R`,
   not only `ORCID` and `ROR`, and every URL of the `URL:` field, so

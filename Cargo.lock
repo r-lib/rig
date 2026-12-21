@@ -2703,7 +2703,7 @@ dependencies = [
 
 [[package]]
 name = "rig"
-version = "0.12.1-dev"
+version = "0.12.1"
 dependencies = [
  "assert_cmd",
  "base64 0.22.1",
