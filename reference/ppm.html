@@ -84,9 +84,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-5978d495f4743af8a630c588ef66c9c6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-e68d675218889760e57df5e6364b935b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-5978d495f4743af8a630c588ef66c9c6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -845,6 +845,11 @@ P3M build target, e.g.&nbsp;macos, windows, jammy (see <code>rig ppm pkg builds<
 <dd>
 R version the build is for (default: the default R version)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -913,6 +918,11 @@ JSON output
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -984,6 +994,11 @@ JSON output
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1049,6 +1064,11 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 <dd>
 repository name or id (default: the first one that has the package)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1111,6 +1131,11 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 <dt><code>--repo &lt;repo&gt;</code></dt>
 <dd>
 repository name or id (default: the first one that has the package)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -1176,6 +1201,11 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 <dt><code>--repo &lt;repo&gt;</code></dt>
 <dd>
 repository name or id (default: all R and Bioconductor repositories)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>-s, --search &lt;search&gt;</code></dt>
 <dd>
@@ -1256,6 +1286,11 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 <dd>
 replace the same version if it is already there
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--source &lt;source&gt;</code></dt>
 <dd>
 local source to publish to, name or id
@@ -1319,6 +1354,11 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 <dd>
 repository name or id (default: all R and Bioconductor repositories)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1380,6 +1420,11 @@ JSON output
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1416,6 +1461,11 @@ JSON output
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -1466,6 +1516,11 @@ JSON output
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--type &lt;type&gt;</code></dt>
 <dd>
@@ -1537,6 +1592,11 @@ maximum number of rows (default: 20)
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--since &lt;since&gt;</code></dt>
 <dd>
 only snapshots on or after this date, YYYY-MM-DD
@@ -1605,6 +1665,11 @@ JSON output
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1662,6 +1727,11 @@ JSON output
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -1724,6 +1794,11 @@ maximum number of rows (default: 20)
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--source &lt;source&gt;</code></dt>
 <dd>
@@ -1792,6 +1867,11 @@ Linux binaries for this platform: a P3M build target, e.g.&nbsp;noble, a rig pla
 <dd>
 print the URL of this repository (default: the first R repository)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--snapshot &lt;snapshot&gt;</code></dt>
 <dd>
 snapshot, a date (YYYY-MM-DD) or <code>latest</code> (default: latest)
@@ -1839,6 +1919,11 @@ JSON output
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>

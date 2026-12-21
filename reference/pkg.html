@@ -49,9 +49,9 @@ ul.task-list li input[type="checkbox"] {
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-5978d495f4743af8a630c588ef66c9c6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-e68d675218889760e57df5e6364b935b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-5978d495f4743af8a630c588ef66c9c6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -595,6 +595,7 @@ ul.task-list li input[type="checkbox"] {
   </ul></li>
   <li><a href="#rig-pkg-install" id="toc-rig-pkg-install" class="nav-link" data-scroll-target="#rig-pkg-install"><code>rig pkg install</code></a>
   <ul class="collapse">
+  <li><a href="#package-versions" id="toc-package-versions" class="nav-link" data-scroll-target="#package-versions">Package versions</a></li>
   <li><a href="#repositories-3" id="toc-repositories-3" class="nav-link" data-scroll-target="#repositories-3">Repositories</a></li>
   <li><a href="#bioconductor-packages" id="toc-bioconductor-packages" class="nav-link" data-scroll-target="#bioconductor-packages">Bioconductor packages</a></li>
   <li><a href="#git-github-gitlab-and-url-sources" id="toc-git-github-gitlab-and-url-sources" class="nav-link" data-scroll-target="#git-github-gitlab-and-url-sources">Git, GitHub, GitLab and URL sources</a></li>
@@ -793,6 +794,11 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 <dd>
 R version whose library to check, instead of the default
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -855,6 +861,11 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 <dt><code>-r, --r-version &lt;r-version&gt;</code></dt>
 <dd>
 R version whose repositories to use, instead of the default
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -938,6 +949,11 @@ R version whose repositories to use, instead of the default
 <dt><code>-r, --recursive</code></dt>
 <dd>
 Show recursive (transitive) dependencies
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -1061,6 +1077,11 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 <dd>
 R version to operate on, instead of the default
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--stale</code></dt>
 <dd>
 Warn about packages that rig did not install, if a LinkingTo dependency was built after them
@@ -1138,6 +1159,11 @@ R version whose repositories to use, instead of the default
 <dd>
 Show the README of the package, instead of its metadata
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1167,6 +1193,23 @@ Do not use these repositories, a comma-separated list, given with ‘=’, e.g.&
 <h2 class="anchored" data-anchor-id="rig-pkg-install"><code>rig pkg install</code></h2>
 <p>Install one or more R packages, and everything they need, into an R package library.</p>
 <p>rig resolves the whole dependency tree first, the same way <a href="../reference/proj.html"><code>rig proj lock</code></a> does for a project, so a package is only installed if every package it needs can be installed with it, at versions that work together. <code>--dry-run</code> runs the resolution and reports what it would install, without installing anything.</p>
+<section id="package-versions" class="level3">
+<h3 class="anchored" data-anchor-id="package-versions">Package versions</h3>
+<p>A package from the repositories is given as <code>&lt;package&gt;</code> or <code>&lt;package&gt;@&lt;version&gt;</code>. The version is a version requirement, the same as for <a href="../reference/proj.html#rig-proj-add"><code>rig proj add</code></a>, and rig installs the newest version that satisfies it:</p>
+<pre><code>rig pkg install dplyr
+rig pkg install dplyr@1.1.0
+rig pkg install 'dplyr@= 1.1.0'
+rig pkg install 'cli@&gt;= 3.6' 'rlang@&gt;= 1.0, &lt; 2.0'</code></pre>
+<ul>
+<li><code>^1.2.3</code> is <em>compatible with</em> 1.2.3, i.e.&nbsp;<code>&gt;= 1.2.3, &lt; 2.0.0</code>.</li>
+<li><code>1.2.3</code>, a bare version, means the same as <code>^1.2.3</code>. It is <em>not</em> an exact version: <code>dplyr@1.1.0</code> may install dplyr 1.1.4.</li>
+<li><code>= 1.2.3</code> (or <code>== 1.2.3</code>) is exactly version 1.2.3.</li>
+<li><code>~1.2.3</code> is <code>&gt;= 1.2.3, &lt; 1.3.0</code>.</li>
+<li><code>&gt;= 1.2</code>, <code>&gt; 1.2</code>, <code>&lt;= 2.0</code> and <code>&lt; 2.0</code> are a single bound.</li>
+<li><code>&gt;= 1.0, &lt; 2.0</code>: a comma means <em>and</em>, so both bounds hold.</li>
+</ul>
+<p>Quote a requirement that contains a space or a <code>&gt;</code>, <code>&lt;</code> or <code>=</code> character, because these are meaningful to most shells.</p>
+</section>
 <section id="repositories-3" class="level3">
 <h3 class="anchored" data-anchor-id="repositories-3">Repositories</h3>
 <p>rig installs from the repositories configured for the R version, i.e.&nbsp;the <a href="../reference/repos.html#rig-repos-list"><code>rig repos list</code></a> output for the default R version, or for the one selected with <code>--r-version</code>. If two repositories have the same version of a package, the one listed first wins.</p>
@@ -1344,6 +1387,11 @@ R version to operate on, instead of the default
 <dd>
 Install the packages even if they are already up to date
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--sysreqs</code> <span class="rig-platform">Linux only</span></dt>
 <dd>
 Install the system packages the R packages need, even if the sysreqs setting turns this off
@@ -1415,6 +1463,11 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 <dd>
 R version to operate on, instead of the default
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1481,6 +1534,11 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 <dt><code>-r, --r-version &lt;r-version&gt;</code></dt>
 <dd>
 R version to operate on, instead of the default
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -1559,6 +1617,11 @@ JSON output
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>-s, --short</code></dt>
 <dd>
@@ -1663,6 +1726,11 @@ Which of the lock file’s targets to install, when more than one matches this m
 <dt><code>-r, --r-version &lt;r-version&gt;</code></dt>
 <dd>
 R version to install with, an installed R version or one of the lock file’s R versions (default: the default R version, if the lock file has a target for it, else the highest)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--sysreqs</code> <span class="rig-platform">Linux only</span></dt>
 <dd>
@@ -1777,6 +1845,11 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 <dt><code>-r, --r-version &lt;r-version&gt;</code></dt>
 <dd>
 R version whose repositories to use, instead of the default
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>

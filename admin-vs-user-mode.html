@@ -84,9 +84,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-5978d495f4743af8a630c588ef66c9c6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-e68d675218889760e57df5e6364b935b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-5978d495f4743af8a630c588ef66c9c6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -816,7 +816,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>You can override where rig puts things with an environment variable or a config key:</p>
 <ul>
 <li><p><strong>Quick-link directory</strong>: <code>RIG_BINARY_DIR</code> env var, or the <code>binary-dir</code> config key. This applies in both modes, overriding the default <code>/usr/local/bin</code> (admin) or <code>~/.local/bin</code> (user). If you change this, rig never modifies your shell config files or your <code>PATH</code> in the Windows registry.</p></li>
-<li><p><strong>R install root</strong>: <code>RIG_R_INSTALL_DIR</code> env var, or the <code>r-install-dir</code> config key. This only takes effect in user mode. In admin mode R is installed by the platform installer (the Apple <code>.pkg</code>, the Windows installer, or a Linux distribution package) to its fixed system location and cannot be relocated.</p></li>
+<li><p><strong>Data directory</strong>: <code>RIG_DATA_DIR</code> env var, or the <code>data-dir</code> config key. In user mode this is where rig keeps the R installations (in <code>r</code>), and on Linux the files the portable R builds share (libraries, CA certificates, fonts). On Windows it also holds Rtools (in <code>rtools</code>). Defaults to <code>~/.local/share/rig</code> (<code>%APPDATA%\rig\data</code> on Windows). In admin mode R goes to its system-wide location and the shared files on Linux to <code>/opt/rig</code>.</p></li>
+<li><p><strong>R install root</strong>: <code>RIG_R_INSTALL_DIR</code> env var, or the <code>r-install-dir</code> config key. This moves only the R installations; the rest stays in the data directory. This only takes effect in user mode. In admin mode R is installed by the platform installer (the Apple <code>.pkg</code>, the Windows installer, or a Linux distribution package) to its fixed system location and cannot be relocated.</p></li>
 <li><p><strong>Cache directory</strong>: <code>--cache-dir</code> flag, <code>RIG_CACHE_DIR</code> env var, or the <code>cache-dir</code> config key. This applies in both modes, overriding the platform’s per-user cache location (<code>~/.cache/rig</code> on Linux, <code>~/Library/Caches/com.gaborcsardi.rig</code> on macOS). <code>--no-cache</code> takes precedence.</p></li>
 </ul>
 </section>

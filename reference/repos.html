@@ -84,9 +84,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-5978d495f4743af8a630c588ef66c9c6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-e68d675218889760e57df5e6364b935b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-5978d495f4743af8a630c588ef66c9c6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -790,6 +790,11 @@ Do not use extended metadata for the repository
 <dd>
 With <code>--enable</code>, R version to enable the repository for (default: the default R version), can be repeated
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--title &lt;title&gt;</code></dt>
 <dd>
 Short title of the repository
@@ -861,6 +866,11 @@ JSON output
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -920,6 +930,11 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 <dt><code>-r, --r-version &lt;r-version&gt;</code></dt>
 <dd>
 R version to disable the repositories for (default: the default R version), can be repeated
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -981,6 +996,11 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 <dt><code>-r, --r-version &lt;r-version&gt;</code></dt>
 <dd>
 R version to enable the repositories for (default: the default R version), can be repeated
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -1045,6 +1065,11 @@ R version to list repositories for, instead of the default
 <dd>
 Do not resolve <code>%</code> variables in repository URLs.
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1088,6 +1113,11 @@ Print help (see a summary with ‘-h’)
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -1133,6 +1163,11 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 <dt><code>-r, --r-version &lt;r-version&gt;</code></dt>
 <dd>
 R version to set up repositories for (default: all)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -1205,6 +1240,11 @@ R version to check repositories for, instead of the default
 <dt><code>--raw</code></dt>
 <dd>
 Show repository URLs without resolving <code>%</code> variables.
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>

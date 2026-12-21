@@ -49,9 +49,9 @@ ul.task-list li input[type="checkbox"] {
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-5978d495f4743af8a630c588ef66c9c6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-e68d675218889760e57df5e6364b935b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-5978d495f4743af8a630c588ef66c9c6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -617,13 +617,15 @@ ul.task-list li input[type="checkbox"] {
 <ul>
 <li><p><code>mode</code> (<code>RIG_MODE</code>): the installation mode, either <code>user</code> or <code>admin</code>, see <a href="../admin-vs-user-mode.html">user and admin mode</a> . Defaults to <code>admin</code>.</p></li>
 <li><p><code>binary-dir</code> (<code>RIG_BINARY_DIR</code>): the directory rig puts the quick links (<code>R-4.5.1</code>, <code>R-release</code>, etc.) into. Defaults to <code>/usr/local/bin</code> in admin mode and <code>~/.local/bin</code> in user mode. On Windows the defaults are <code>C:\Program Files\R\bin</code> and <code>%USERPROFILE%\.local\bin</code>.</p></li>
-<li><p><code>r-install-dir</code> (<code>RIG_R_INSTALL_DIR</code>): the root directory of the R installations, i.e.&nbsp;the directory that holds the directories of the individual R versions. Defaults to the platform’s system-wide location in admin mode (<code>/opt/R</code> on Linux, <code>/Library/Frameworks/R.framework</code> on macOS, <code>C:\Program Files\R</code> on Windows), and to <code>~/.local/share/rig/r</code> (<code>%APPDATA%\rig\data\r</code> on Windows) in user mode. On Windows this entry only applies in user mode; the admin-mode root is fixed, because it also depends on the architecture.</p></li>
-<li><p><code>rtools-install-dir</code> (<code>RIG_RTOOLS_INSTALL_DIR</code>): Windows only, the directory that holds the Rtools installations. Defaults to <code>C:\</code> in admin mode (so Rtools 4.5 goes into <code>C:\rtools45</code>) and to <code>%APPDATA%\rig\data\rtools</code> in user mode.</p></li>
+<li><p><code>data-dir</code> (<code>RIG_DATA_DIR</code>): rig’s data directory. It holds the R installations (in <code>r</code>, unless <code>r-install-dir</code> is set) and on Linux the files that the portable R builds share. On Windows it holds the Rtools installations as well (in <code>rtools</code>, unless <code>rtools-install-dir</code> is set). Defaults to <code>~/.local/share/rig</code> (<code>%APPDATA%\rig\data</code> on Windows) in user mode. In admin mode there is no data directory by default: R goes into the platform’s system-wide location, and the shared files on Linux into <code>/opt/rig</code>. On Windows this entry only applies in user mode. This is not the directory of the configuration file, see <code>rig config config-file-path</code>.</p></li>
+<li><p><code>r-install-dir</code> (<code>RIG_R_INSTALL_DIR</code>): the root directory of the R installations, i.e.&nbsp;the directory that holds the directories of the individual R versions. Defaults to the platform’s system-wide location in admin mode (<code>/opt/R</code> on Linux, <code>/Library/Frameworks/R.framework</code> on macOS, <code>C:\Program Files\R</code> on Windows), and to <code>r</code> in the data directory, i.e. <code>~/.local/share/rig/r</code> (<code>%APPDATA%\rig\data\r</code> on Windows) in user mode. Setting it moves only the R installations: the other files rig keeps in the data directory stay there. Use <code>data-dir</code> to move all of them. On Windows this entry only applies in user mode; the admin-mode root is fixed, because it also depends on the architecture.</p></li>
+<li><p><code>rtools-install-dir</code> (<code>RIG_RTOOLS_INSTALL_DIR</code>): Windows only, the directory that holds the Rtools installations. Defaults to <code>C:\</code> in admin mode (so Rtools 4.5 goes into <code>C:\rtools45</code>) and to <code>rtools</code> in the data directory, i.e.&nbsp;<code>%APPDATA%\rig\data\rtools</code>, in user mode.</p></li>
 <li><p><code>download-dir</code> (<code>RIG_DOWNLOAD_DIR</code>): the directory rig downloads the R (and on Windows the Rtools) installers into, before installing them. Defaults to <code>rig-&lt;uid&gt;</code> in the system temporary directory, e.g.&nbsp;<code>/tmp/rig-1000</code>, and to <code>rig</code> under <code>%TEMP%</code> on Windows. The user id is part of the default name on purpose: in <a href="../admin-vs-user-mode.html">admin mode</a> rig downloads as <code>root</code>, in user mode as you, and a directory shared between them would only be writable by whoever created it first. For the same reason rig refuses to use the default directory if it is a symbolic link, or if it is owned by another user, or if other users can write into it. A directory you configure here is created but not checked.</p></li>
 <li><p><code>no-cache</code> (<code>RIG_NO_CACHE</code>): set it to <code>true</code> to stop rig from using its cache, the same as passing <code>--no-cache</code>. rig then neither reads nor writes cached files: it downloads the repository metadata, the binary package indices and the package files again, compiles a source package instead of unpacking a build it made earlier, and downloads an R or Rtools installer again instead of reusing the one in the download directory. What it downloads and builds goes into a temporary directory that is removed when rig exits, so the cached files are left exactly as they were. Log files are the exception, see <code>cache-dir</code>. Defaults to <code>false</code>. This is meant for debugging and for the occasional run that must not trust anything cached; it makes rig considerably slower, so it is a poor thing to turn on permanently.</p></li>
 <li><p><code>cache-dir</code> (<code>RIG_CACHE_DIR</code>, <code>--cache-dir</code>): the directory rig keeps its cache in: the downloaded repository metadata and package files, packages rig built from source, git mirrors and the environments of scripts. Defaults to the platform’s per-user cache location, e.g.&nbsp;<code>~/.cache/rig</code> on Linux (or <code>$XDG_CACHE_HOME/rig</code>), <code>~/Library/Caches/com.gaborcsardi.rig</code> on macOS and <code>%LOCALAPPDATA%\gaborcsardi\rig\cache</code> on Windows. On Linux and Windows the rig log files are also written into a <code>logs</code> directory inside it, even if <code>no-cache</code> / <code>--no-cache</code> is in effect. The log file gets the debug messages of every run. To see them on the screen, use <code>-v</code>, or set the <code>RIG_LOG</code> environment variable to a filter, e.g.&nbsp;<code>RIG_LOG=rig=debug</code>.</p></li>
 <li><p><code>concurrent-downloads</code> (<code>RIG_CONCURRENT_DOWNLOADS</code>): the maximum number of downloads rig performs at the same time, e.g.&nbsp;when downloading package files for a project. Defaults to <code>50</code>.</p></li>
 <li><p><code>concurrent-installs</code> (<code>RIG_CONCURRENT_INSTALLS</code>): the maximum number of packages <a href="../reference/proj.html#rig-proj-sync"><code>rig proj sync</code></a> installs at the same time, unless overridden with its own <code>--max-concurrent</code> flag. Defaults to the number of CPU cores.</p></li>
+<li><p><code>metadata-lock-timeout</code> (<code>RIG_METADATA_LOCK_TIMEOUT</code>): when several rig processes share a cache, only one of them updates the metadata of a repository at a time, and the others wait for it to finish. This entry is the longest time, in seconds, that rig waits. After that it updates the metadata itself, without waiting any longer. Defaults to <code>600</code>, i.e.&nbsp;10 minutes.</p></li>
 <li><p><code>prefer-binary</code> (<code>RIG_PREFER_BINARY</code>): the default for <code>--prefer-binary</code> in <a href="../reference/pkg.html#rig-pkg-install"><code>rig pkg install</code></a> and the <a href="../reference/proj.html"><code>rig proj</code></a> commands: <code>true</code> looks back through the three newest versions of a package for one with a binary build, a number gives how many versions to look back through, and <code>false</code> or <code>0</code> turns it off. The command line flag and <code>prefer-binary</code> in a project’s <code>rproj.toml</code> take precedence. Defaults to <code>false</code>.</p></li>
 <li><p><code>exclude-newer</code> (<code>RIG_EXCLUDE_NEWER</code>): the default for <code>--exclude-newer</code> in <a href="../reference/pkg.html#rig-pkg-install"><code>rig pkg install</code></a> and the <a href="../reference/proj.html"><code>rig proj</code></a> commands: a date, e.g.&nbsp;<code>2025-06-01</code>, or a span back from today, e.g.&nbsp;<code>7 days</code>. Package versions published after it are ignored. The command line flag and <code>exclude-newer</code> in a project’s <code>rproj.toml</code> take precedence. Not set by default.</p></li>
 <li><p><code>sysreqs</code> (<code>RIG_SYSREQS</code>): Linux only. What <a href="../reference/pkg.html#rig-pkg-install"><code>rig pkg install</code></a> and <a href="../reference/proj.html#rig-proj-sync"><code>rig proj sync</code></a> do with the OS packages that the R packages need, see their help:</p>
@@ -640,6 +642,13 @@ ul.task-list li input[type="checkbox"] {
 <li><p><code>vulns</code> (<code>RIG_VULNS</code>): whether rig looks up the known vulnerabilities of packages from the vulnerabilities API of Posit Package Manager, for the warnings of <a href="../reference/proj.html#rig-proj-lock"><code>rig proj lock</code></a> and <a href="../reference/pkg.html#rig-pkg-install"><code>rig pkg install</code></a>, and for <a href="../reference/audit.html"><code>rig audit</code></a>. Defaults to <code>true</code>. Vulnerabilities in the extended metadata of a repository are reported either way.</p></li>
 <li><p><code>ppm-blocks</code> (<code>RIG_PPM_BLOCKS</code>): whether rig asks a Posit Package Manager instance of your own which package versions it blocks, so that <a href="../reference/proj.html#rig-proj-lock"><code>rig proj lock</code></a> and <a href="../reference/pkg.html#rig-pkg-install"><code>rig pkg install</code></a> do not pick them, and <a href="../reference/audit.html"><code>rig audit</code></a> reports them. Defaults to <code>true</code>. Blocked versions in the extended metadata of a repository are used either way.</p></li>
 <li><p><code>ppm-address</code> (<code>PACKAGEMANAGER_ADDRESS</code>): the base URL of a Posit Package Manager instance, e.g.&nbsp;<code>https://ppm.acme.com</code>. The <a href="../reference/ppm.html"><code>rig ppm</code></a> commands query it, and new R installations use its repositories instead of the public ones, see <a href="../reference/repos.html#rig-repos">“Your own Package Manager” in <code>rig repos --help</code></a>. Defaults to the public P3M, <code>https://p3m.dev</code>. Unlike the environment variable, the configuration entry also works when rig runs through <code>sudo</code>, or from the macOS menu bar app.</p></li>
+<li><p><code>sandbox</code> (<code>RIG_SANDBOX</code>, <code>--sandbox</code>): Linux only. Whether rig builds source packages in a lightweight sandbox, restricting writes outside the build directory (in keeping with CRAN policy). Builds can still read everything the user can and use the network.</p>
+<p>The sandbox is best effort. Newer kernels give more protection, e.g.&nbsp;from Linux 7.1 the sandbox also stops builds from connecting to Unix sockets outside the sandbox.</p>
+<ul>
+<li><code>off</code>, the default: no sandbox.</li>
+<li><code>auto</code>: use the sandbox if the host machine supports it (which generally requires Linux 6.2 or later), and warn if it does not.</li>
+<li><code>required</code>: require use of the sandbox and fail otherwise.</li>
+</ul></li>
 <li><p><code>positron-setup</code>: <a href="../admin-vs-user-mode.html">user mode</a> only. Set it to <code>false</code> to stop rig from updating Positron’s settings: adding its R installation root to <code>positron.r.customRootFolders</code>, and pointing <code>positron.r.interpreters.default</code> at the <a href="../reference/default.html">default</a> R version. Any other value, and the default, keep the Positron setup on.</p></li>
 <li><p><code>userlibrary</code>: a JSON object that maps R versions to user library paths. rig maintains this entry itself, as a cache for the <code>rig library</code> commands; you don’t normally need to edit or set it.</p></li>
 </ul>
@@ -697,6 +706,11 @@ Print help (see a summary with ‘-h’)
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -740,6 +754,11 @@ Print help (see a summary with ‘-h’)
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -788,6 +807,11 @@ JSON output
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -825,6 +849,11 @@ JSON output
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -868,6 +897,11 @@ Print help (see a summary with ‘-h’)
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>

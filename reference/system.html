@@ -84,9 +84,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="../site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-5978d495f4743af8a630c588ef66c9c6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-e68d675218889760e57df5e6364b935b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-5978d495f4743af8a630c588ef66c9c6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -864,6 +864,11 @@ pak version to install.
 <em>[default: stable]</em><br>
 <em>[possible values: stable, devel]</em>
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -911,6 +916,11 @@ Print help (see a summary with ‘-h’)
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -961,6 +971,11 @@ Print help (see a summary with ‘-h’)
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -996,6 +1011,11 @@ Print help (see a summary with ‘-h’)
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -1066,6 +1086,11 @@ Print help (see a summary with ‘-h’)
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1109,6 +1134,11 @@ Print help (see a summary with ‘-h’)
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1143,6 +1173,11 @@ Print help (see a summary with ‘-h’)
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -1193,6 +1228,11 @@ JSON output
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1216,6 +1256,8 @@ Run in user mode (overrides RIG_MODE and config)
 <p>The flags are mutually exclusive, and cannot be combined with <code>--json</code>.</p>
 <p><code>--r</code> is the directory that <em>contains</em> the directories of the individual R versions; it is not an R installation itself. Similarly <code>--rtools</code> is the directory that contains the Rtools directories. Use <code>rig list --json</code> and <code>rig rtools list</code> for the paths of the installed versions.</p>
 <p>The Rtools installation root is only reported on Windows. On non-Windows platforms <code>--rtools</code> prints nothing and is hidden.</p>
+<p><code>--data</code> is rig’s data directory, set with the <code>RIG_DATA_DIR</code> environment variable or the <code>data-dir</code> <a href="../reference/config.html">configuration entry</a>.</p>
+<p><code>--app-data</code> is the platform’s application data directory for rig, which holds the configuration file and the record of how rig was installed.</p>
 <p>The fontconfig directory is only reported on Linux, where it holds the <code>fonts.conf</code> and the fallback fonts that rig installs for the portable R builds. On non-Linux platforms <code>--fonts</code> prints nothing and is hidden.</p>
 <p><code>--download</code> is the directory rig downloads the installers into. It is in the system temporary directory and its name contains your user id, so that <a href="../admin-vs-user-mode.html">admin and user mode</a> installs, and different users of the same machine, never share it. See the <code>download-dir</code> <a href="../reference/config.html">configuration entry</a> to change it.</p>
 <p><code>--library-root</code> is the root <a href="../reference/proj.html#rig-proj-sync"><code>rig proj sync</code></a> centralizes project package libraries under, if the <code>RIG_PROJ_LIBRARY_ROOT</code> environment variable or the <code>proj-library-root</code> <a href="../reference/config.html">configuration entry</a> is set. Unset by default: each project’s library then stays at its own <code>.rvenv/lib</code>, and <code>--library-root</code> prints that fact instead of a path.</p>
@@ -1230,6 +1272,10 @@ Run in user mode (overrides RIG_MODE and config)
 <dt><code>--admin</code></dt>
 <dd>
 Run in admin mode (overrides RIG_MODE and config)
+</dd>
+<dt><code>--app-data</code></dt>
+<dd>
+Print rig’s application data directory only.
 </dd>
 <dt><code>-a, --arch &lt;arch&gt;</code> <span class="rig-platform">Windows only</span></dt>
 <dd>
@@ -1288,6 +1334,11 @@ Print the R installation root only.
 <dd>
 Print the Rtools installation root only.
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1323,6 +1374,11 @@ Print help (see a summary with ‘-h’)
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -1369,6 +1425,11 @@ Print help (see a summary with ‘-h’)
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1405,6 +1466,11 @@ Print help (see a summary with ‘-h’)
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--undo</code></dt>
 <dd>
@@ -1446,6 +1512,11 @@ Print help (see a summary with ‘-h’)
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1480,6 +1551,11 @@ Print help (see a summary with ‘-h’)
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -1526,6 +1602,11 @@ Print help (see a summary with ‘-h’)
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1571,6 +1652,11 @@ Print help (see a summary with ‘-h’)
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1609,6 +1695,11 @@ Print help (see a summary with ‘-h’)
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--undo</code></dt>
 <dd>
@@ -1658,6 +1749,11 @@ Print help (see a summary with ‘-h’)
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1695,6 +1791,11 @@ Print help (see a summary with ‘-h’)
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 </dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
+</dd>
 <dt><code>--user</code></dt>
 <dd>
 Run in user mode (overrides RIG_MODE and config)
@@ -1729,6 +1830,11 @@ Print help (see a summary with ‘-h’)
 <dt><code>--no-cache</code></dt>
 <dd>
 Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 <dt><code>--user</code></dt>
 <dd>
@@ -1781,6 +1887,11 @@ Do not read or write rig’s cache (overrides RIG_NO_CACHE and config)
 <dt><code>--no-reinstall</code></dt>
 <dd>
 Do not reinstall admin-mode R versions in user mode.
+</dd>
+<dt><code>--sandbox &lt;MODE&gt;</code></dt>
+<dd>
+Whether to sandbox package builds: auto, required or off (overrides RIG_SANDBOX and config)
+<em>[possible values: auto, required, off]</em>
 </dd>
 </dl>
 

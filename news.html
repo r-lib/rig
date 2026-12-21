@@ -49,9 +49,9 @@ ul.task-list li input[type="checkbox"] {
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-0636711202f73baa965a56680a41e924.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
-<link href="site_libs/bootstrap/bootstrap-5cc475c338b4ec60db186eb9b849cd26.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-5978d495f4743af8a630c588ef66c9c6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-e68d675218889760e57df5e6364b935b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-5978d495f4743af8a630c588ef66c9c6.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -552,7 +552,8 @@ ul.task-list li input[type="checkbox"] {
     <h2 id="toc-title">On this page</h2>
    
   <ul>
-  <li><a href="#rig-0.12.0" id="toc-rig-0.12.0" class="nav-link active" data-scroll-target="#rig-0.12.0">rig 0.12.0</a>
+  <li><a href="#rig-0.12.1" id="toc-rig-0.12.1" class="nav-link active" data-scroll-target="#rig-0.12.1">rig 0.12.1</a></li>
+  <li><a href="#rig-0.12.0" id="toc-rig-0.12.0" class="nav-link" data-scroll-target="#rig-0.12.0">rig 0.12.0</a>
   <ul class="collapse">
   <li><a href="#new-features" id="toc-new-features" class="nav-link" data-scroll-target="#new-features">New features</a></li>
   <li><a href="#projects" id="toc-projects" class="nav-link" data-scroll-target="#projects">Projects</a></li>
@@ -649,6 +650,15 @@ ul.task-list li input[type="checkbox"] {
 </header>
 
 
+<section id="rig-0.12.1" class="level1">
+<h1>rig 0.12.1</h1>
+<ul>
+<li><p><code>rig proj import</code> now keeps every entry of a <code>comment</code> in <code>Authors@R</code>, not only <code>ORCID</code> and <code>ROR</code>, and every URL of the <code>URL:</code> field, so <code>rig proj export</code> writes them back (#570).</p></li>
+<li><p>New <code>RIG_DATA_DIR</code> environment variable and <code>data-dir</code> config entry to set rig’s data directory. <code>RIG_R_INSTALL_DIR</code> now only moves the R installations, see the <a href="https://rig.r-lib.org/reference/config.html#configuration-entries">configuration docs</a> (#565).</p></li>
+<li><p>A new <code>--sandbox</code> flag can be used to opt-in to building source packages in a lightweight filesystem sandbox on Linux. The sandbox is best effort and works better with Linux 7.1 and later, because it also stops builds from connecting to Unix sockets outside the sandbox (#567).</p></li>
+<li><p><code>rig proj lock</code> keeps package versions closer to the existing lock file. A platform or R version new to the lock file now gets the versions of the most similar target already in the lock file: the same OS and Linux distro first, e.g.&nbsp;the closest Ubuntu release, then the closest R version (#541).</p></li>
+</ul>
+</section>
 <section id="rig-0.12.0" class="level1">
 <h1>rig 0.12.0</h1>
 <section id="new-features" class="level2">
