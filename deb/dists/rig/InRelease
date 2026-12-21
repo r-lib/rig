@@ -1,0 +1,50 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Origin: https://github.com/r-lib/rig
+Label: https://github.com/r-lib/rig
+Suite: rig
+Codename: rig
+Version: 1.0.0
+Architectures: amd64 arm64 i386
+Components: main
+Description: Packages from https://github.com/r-lib/rig.
+Date: Mon, 21 Dec 2026 14:29:44 +0000
+MD5Sum:
+ 1156b0343c51d26dee68e14fa3201153 29 main/binary-i386/Packages.gz
+ d41d8cd98f00b204e9800998ecf8427e 0 main/binary-i386/Packages
+ a93b5906d0ebca7c1820d8ca63642075 382 main/binary-arm64/Packages.gz
+ 97549d78a183807a57cbe12973f54525 508 main/binary-arm64/Packages
+ ade78b3a727ea7ea4f478022b4b3d506 382 main/binary-amd64/Packages.gz
+ 1c2e81bbbe8fc4db5e4853f725ae8d90 508 main/binary-amd64/Packages
+SHA1:
+ 523c4273858a73306b143984271c6e72447ca57a 29 main/binary-i386/Packages.gz
+ da39a3ee5e6b4b0d3255bfef95601890afd80709 0 main/binary-i386/Packages
+ 915285e87c007719dd9d6ee6c7a5ce7e9aef5908 382 main/binary-arm64/Packages.gz
+ 19ab3339dd2b15569103d07a508c7d6127c5a69d 508 main/binary-arm64/Packages
+ 73bb84c76f631b95196006aa8adaf8903aaaece5 382 main/binary-amd64/Packages.gz
+ 66c4fe7d301eaa4398bafa9919cfdce96355e910 508 main/binary-amd64/Packages
+SHA256:
+ 956b029304c0050ef559fc29dfc6b80461a65b56055aeb9033e6c677b29b4a2f 29 main/binary-i386/Packages.gz
+ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 0 main/binary-i386/Packages
+ a375a30d3797adb37d361f373245f251d973b1b7e7275e2f86675e47ad40d39d 382 main/binary-arm64/Packages.gz
+ 0b29d51970067cfc96c8c3701ffde16f9d9b9670e935eef702130fdea046c25f 508 main/binary-arm64/Packages
+ 5de2f492d24a8c059d37963819779502488d4194e1fa30b87aaa7cf4f8722125 382 main/binary-amd64/Packages.gz
+ adefaaf7f154fb8eedb1885885ecc6095dbaecc98bd402abab66b0cc0066e2c2 508 main/binary-amd64/Packages
+-----BEGIN PGP SIGNATURE-----
+
+iQJLBAEBCgA1FiEEUvMFZuVIuPI6k1B/bEOSAszbQ40FAmspN9oXHGNzYXJkaS5n
+YWJvckBnbWFpbC5jb20ACgkQbEOSAszbQ417LQ/9Fn7aR3JibOIr45LZNr3L3Si2
+vA2/E7qjbg/T6L6nW5WmbTN3xDXSFDyEm5Z/A66QqIJv5/gDlcI/kUecXcS360IB
+PrXcqVlqYWWvOuHDtoJY9Gi6JcVUNo5FJRRZ9jlJFUwDtrOdYLd/3PJsF1WJaWku
+lomWNX8xvUsue4ZRkxYQaQikMJ+o2G04GV6RSJvQs7QJnQydqEp0Jzik+R/nnmg5
+J8MTyZiKUfCc3xMdRpihQYCJKR5+oMLLSjHxGCRC7jcvt9St/1RtDiIBAtHqrWgC
+lFkwM2t2Iui5NvCZIhgkmoDfDaNTB7e+R8Lk7igq5Vc7R26HgjfuV2TyaoYBj4z6
+AwBD8/D/eqLT8syHg6cQ1IExclNuh/ZrlDosN48gs2bJI72Ucyd4Bcp7XiuYQ81x
+XBRmO+Ov2knXC8UVCZDMkBgr5+GNHjnAHmgm5JL0jziIh5fyJWkMUzsISWnqYW4t
+jnibcmbKfpLW+5zI0HilNh/7FQTaWXzKjY47YtDqnaClgrBAnV5fj1rUxMYoo55S
+RyV+Qlau/+qvjsFQzZ1A+mhr3cHkscficVpdkDBIavdy56DCnG/vWMKV/KCNUI35
+MxBfBYifPBfpq07zkOUB2PsmB2nzIcK7XdJ0pSyyJHKVbnBDh47gionwAp0z2yaW
+l67r0AAb6En7sFfCBQc=
+=I5T/
+-----END PGP SIGNATURE-----
