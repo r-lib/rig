@@ -1543,6 +1543,7 @@ pub fn rig_app() -> Command {
                             "git-mirrors",
                             "url-pkgs",
                             "scripts",
+                            "locks",
                         ]),
                 ),
         );
@@ -2594,7 +2595,79 @@ pub fn rig_app() -> Command {
                         .required(false),
                 ),
         );
-    rig = rig.subcommand(cmd_proj.subcommand(cmd_renv));
+    let cmd_proj = cmd_proj.subcommand(cmd_renv);
+
+    let cmd_connect = Command::new("connect")
+        .about("Interoperate with Posit Connect manifests")
+        .display_order(0)
+        .hide(true) // Hidden for now while experimental.
+        .arg_required_else_help(true)
+        .subcommand(
+            Command::new("import")
+                .about("Create rproj.toml and rproj.lock from a Posit Connect manifest.json")
+                .display_order(0)
+                .arg(
+                    Arg::new("input")
+                        .help("Posit Connect manifest.json file to import (default: manifest.json)")
+                        .long("input")
+                        .short('i')
+                        .num_args(1)
+                        .required(false),
+                )
+                .arg(
+                    Arg::new("dependencies")
+                        .help("Only merge dependencies, not metadata")
+                        .long("dependencies")
+                        .action(clap::ArgAction::SetTrue),
+                )
+                .arg(
+                    Arg::new("keep-ppm-snapshots")
+                        .help(
+                            "Keep Posit Package Manager snapshots as they are, instead\n\
+                            of using the built-in CRAN and Bioconductor repositories\n\
+                            for public snapshots and `latest` for private ones.",
+                        )
+                        .long("keep-ppm-snapshots")
+                        .action(clap::ArgAction::SetTrue),
+                )
+                .arg(
+                    Arg::new("no-lock-versions")
+                        .help("Do not create rproj.lock with the package versions of the manifest")
+                        .long("no-lock-versions")
+                        .action(clap::ArgAction::SetTrue),
+                )
+                .arg(
+                    Arg::new("force")
+                        .help("Overwrite existing project files other than rproj.toml")
+                        .long("force")
+                        .short('f')
+                        .num_args(0)
+                        .required(false),
+                )
+                .arg(
+                    Arg::new("r-version")
+                        .help("R version of the project (default: the version in the manifest)")
+                        .long("r-version")
+                        .short('r')
+                        .num_args(1)
+                        .required(false),
+                )
+                .arg(
+                    Arg::new("platform")
+                        .help(
+                            "Platform(s) to lock for, e.g. ubuntu-24.04, linux or source,\n\
+                            written to platforms in [tool.rig] of rproj.toml.\n\
+                            Comma-separated, and can be repeated. Default: the\n\
+                            platforms of `rig proj lock`.",
+                        )
+                        .long("platform")
+                        .num_args(1)
+                        .value_delimiter(',')
+                        .action(clap::ArgAction::Append)
+                        .required(false),
+                ),
+        );
+    rig = rig.subcommand(cmd_proj.subcommand(cmd_connect));
 
     let cmd_pkg = Command::new("pkg")
         .about(ABOUT_PKG)
@@ -4293,6 +4366,18 @@ pub fn rig_app() -> Command {
                 .global(true)
                 .num_args(1)
                 .value_parser(clap::builder::NonEmptyStringValueParser::new()),
+        )
+        .arg(
+            Arg::new("sandbox")
+                .help(
+                    "Whether to sandbox package builds: auto, required or off \
+                     (overrides RIG_SANDBOX and config)",
+                )
+                .long("sandbox")
+                .value_name("MODE")
+                .global(true)
+                .num_args(1)
+                .value_parser(["auto", "required", "off"]),
         );
 
     let cmd_audit = Command::new("audit")
@@ -4384,7 +4469,7 @@ pub fn is_r_script_file(arg: &str) -> bool {
 
 // Global options that take a value, in a separate argument unless they are
 // written as `--opt=value`.
-const GLOBAL_VALUE_OPTS: [&str; 1] = ["--cache-dir"];
+const GLOBAL_VALUE_OPTS: [&str; 2] = ["--cache-dir", "--sandbox"];
 
 // `rig run` options that take a value, in a separate argument unless they
 // are written as `--opt=value` or `-oVALUE`.

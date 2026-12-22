@@ -392,33 +392,84 @@ fn retry_transient<T>(
 /// A temporary library inside the real one, deleted when dropped. A package
 /// is built (`R CMD INSTALL`) or staged (from the cache) into it, then
 /// [`move_into_library`] moves it into the real library.
+///
+/// It holds an exclusive lock while running.
 struct TempLibrary {
     path: PathBuf,
+    /// The locked file.
+    lock: Option<std::fs::File>,
     /// Set by [`TempLibrary::keep`]: leave the directory on disk when dropped.
     keep: std::cell::Cell<bool>,
 }
 
+/// The lock file of the temporary library at `path`.
+fn temp_library_lock_path(path: &Path) -> PathBuf {
+    let mut lock_path = path.as_os_str().to_os_string();
+    lock_path.push(".lock");
+    PathBuf::from(lock_path)
+}
+
 impl TempLibrary {
-    /// Create `<library_path>/.rig-<pid>-<n>`, where `n` counts the temporary
-    /// libraries of this process, since rig installs several packages at once.
-    /// The name is short because Windows limits path lengths, and every path
-    /// of the package is under it while it is built. A leading `.` keeps `rig
-    /// pkg list` and R from reading it as a package.
+    /// Create `<library_path>/.rig-<random>`, and the corresponding lock file.
+    ///
+    /// The lock is taken before the directory is created, so a directory that
+    /// exists always has an owner that holds its lock while running. On a
+    /// file system that cannot lock, there is no lock file and no lock.
     fn create(library_path: &Path) -> Result<TempLibrary, Box<dyn Error>> {
-        static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = library_path.join(format!(".rig-{}-{}", std::process::id(), n));
-        // Left behind by an earlier process with the same pid.
-        if path.exists() {
-            std::fs::remove_dir_all(&path)
-                .map_err(|err| format!("cannot remove {}: {}", path.display(), err))?;
+        use fs4::fs_std::FileExt;
+        use rand::distributions::{Alphanumeric, DistString};
+
+        loop {
+            // Use a short identifier to avoid overlong paths on Windows.
+            let id = Alphanumeric
+                .sample_string(&mut rand::thread_rng(), 8)
+                .to_lowercase();
+            // The leading "." keeps `rig pkg list` and R from reading it as a
+            // package.
+            let path = library_path.join(format!(".rig-{}", id));
+            let lock_path = temp_library_lock_path(&path);
+            let lock = match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&lock_path)
+            {
+                Ok(lock) => lock,
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(err) => bail!("cannot create {}: {}", lock_path.display(), err),
+            };
+            let lock = match lock.try_lock_exclusive() {
+                Ok(()) => Some(lock),
+                Err(err) if err.raw_os_error() == fs4::lock_contended_error().raw_os_error() => {
+                    continue
+                }
+                // The file system cannot lock. Without a lock file, cleanups
+                // never take the directory for stale.
+                Err(err) => {
+                    debug!("Cannot lock {}: {}", lock_path.display(), err);
+                    drop(lock);
+                    let _ = std::fs::remove_file(&lock_path);
+                    None
+                }
+            };
+            match std::fs::create_dir(&path) {
+                Ok(()) => {
+                    return Ok(TempLibrary {
+                        path,
+                        lock,
+                        keep: std::cell::Cell::new(false),
+                    })
+                }
+                Err(err) => {
+                    if lock.is_some() {
+                        let _ = std::fs::remove_file(&lock_path);
+                    }
+                    if err.kind() == std::io::ErrorKind::AlreadyExists {
+                        continue;
+                    }
+                    bail!("cannot create {}: {}", path.display(), err);
+                }
+            }
         }
-        std::fs::create_dir(&path)
-            .map_err(|err| format!("cannot create {}: {}", path.display(), err))?;
-        Ok(TempLibrary {
-            path,
-            keep: std::cell::Cell::new(false),
-        })
     }
 
     fn path(&self) -> &Path {
@@ -426,7 +477,9 @@ impl TempLibrary {
     }
 
     /// Do not delete the directory when dropped, because it holds something
-    /// that must not be lost, e.g. the only copy of a previous install.
+    /// that must not be lost, e.g. the only copy of a previous install. It
+    /// stays locked until this process exits, like it would if the process
+    /// was killed.
     fn keep(&self) {
         self.keep.set(true);
     }
@@ -434,15 +487,47 @@ impl TempLibrary {
 
 impl Drop for TempLibrary {
     fn drop(&mut self) {
-        if !self.keep.get() {
-            let _ = std::fs::remove_dir_all(&self.path);
+        let lock = self.lock.take();
+        if self.keep.get() {
+            std::mem::forget(lock);
+        } else {
+            // A directory that could not be removed keeps its lock file, so
+            // that a later cleanup can remove it.
+            if std::fs::remove_dir_all(&self.path).is_ok() {
+                let _ = std::fs::remove_file(temp_library_lock_path(&self.path));
+            }
+            drop(lock);
         }
     }
 }
 
+/// Lock the temporary library at `path`, if any, so it can be deleted.
+fn lock_stale_temp_library(path: &Path) -> Option<same_file::Handle> {
+    use fs4::fs_std::FileExt;
+    if !path.is_dir() {
+        return None;
+    }
+    let lock_path = temp_library_lock_path(path);
+    // Write access is needed to take a lock on some platforms.
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .ok()?;
+    file.try_lock_exclusive().ok()?;
+    // Another cleanup may have removed this lock file since it was opened,
+    // and a new temporary library may have taken the name since. Only the
+    // lock file that is there now says whether the directory is in use.
+    let lock = same_file::Handle::from_file(file).ok()?;
+    if same_file::Handle::from_path(&lock_path).ok()? != lock {
+        return None;
+    }
+    Some(lock)
+}
+
 /// The pid of the rig process that created `name` in a library, if `name` is
-/// one of rig's temporary directories: a [`TempLibrary`]
-/// (`.rig-<pid>-<n>`), or a staging directory of rig 0.10 and 0.11
+/// one of the temporary directories of an older rig: a temporary library of
+/// rig 0.12 (`.rig-<pid>-<n>`), or a staging directory of rig 0.10 and 0.11
 /// (`.rig-staging-<pkg>-<pid>`; package names cannot contain `-`).
 fn temp_library_pid(name: &str) -> Option<u32> {
     if let Some(rest) = name.strip_prefix(".rig-staging-") {
@@ -458,9 +543,12 @@ fn temp_library_pid(name: &str) -> Option<u32> {
 /// left in `library_path`, e.g. because they were killed in the middle of an
 /// install. Such a directory may hold a complete build, so it can be large.
 ///
-/// A directory of a running process is left alone: it may be installing into
-/// the same library right now. A reused pid only means that a directory is
-/// removed later. Not fatal: errors are only logged.
+/// A directory that is in use is left alone: another rig, perhaps in another
+/// container, may be installing into the same library right now. A rig on
+/// another host is only seen if the file system shares locks between hosts,
+/// e.g. NFS without the `nolock` mount option. Older rigs' directories are
+/// named after their pid, so for those "in use" can only mean that the pid
+/// runs here. Not fatal: errors are only logged.
 fn remove_stale_temp_libraries(library_path: &Path) {
     let entries = match std::fs::read_dir(library_path) {
         Ok(entries) => entries,
@@ -468,18 +556,36 @@ fn remove_stale_temp_libraries(library_path: &Path) {
     };
     let me = std::process::id();
     for entry in entries.flatten() {
-        let name = entry.file_name();
-        let pid = match name.to_str().and_then(temp_library_pid) {
-            Some(pid) => pid,
-            None => continue,
-        };
-        if pid == me || process_is_running(pid) {
-            continue;
-        }
         let path = entry.path();
-        match std::fs::remove_dir_all(&path) {
-            Ok(()) => debug!("Removed stale temporary library {}", path.display()),
-            Err(err) => debug!("Cannot remove {}: {}", path.display(), err),
+        let name = entry.file_name();
+        let name = match name.to_str() {
+            Some(name) if name.starts_with(".rig-") => name,
+            _ => continue,
+        };
+        let lock = match temp_library_pid(name) {
+            Some(pid) if pid != me && !process_is_running(pid) => None,
+            Some(_) => continue,
+            None => match lock_stale_temp_library(&path) {
+                Some(lock) => Some(lock),
+                None => continue,
+            },
+        };
+        let removed = match std::fs::remove_dir_all(&path) {
+            Ok(()) => {
+                debug!("Removed stale temporary library {}", path.display());
+                true
+            }
+            // Its lock file may be left by a rig that gave up on the name.
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => true,
+            Err(err) => {
+                debug!("Cannot remove {}: {}", path.display(), err);
+                false
+            }
+        };
+        // Removed while it is still locked, so that no other library can
+        // take the name until it is gone.
+        if removed && lock.is_some() {
+            let _ = std::fs::remove_file(temp_library_lock_path(&path));
         }
     }
 }
@@ -1087,9 +1193,17 @@ where
     let build_lib_r = crate::utils::r_path(build_lib.path());
     let r_libs = build_r_libs(&library_path_abs, std::env::var("R_LIBS").ok().as_deref());
 
+    // A build should only write to its build library, its temporary directory,
+    // and the copy of a source directory.
+    let mut writable = vec![build_lib.path(), run_dir.path()];
+    if package_path_abs.is_dir() {
+        writable.push(&package_path_abs);
+    }
+    let sandbox = crate::sandbox::Sandbox::for_build(&writable)?;
+
     let package_path_r = crate::utils::r_path(&package_path_abs);
-    let status = Command::new(r_binary)
-        .arg("CMD")
+    let mut cmd = Command::new(r_binary);
+    cmd.arg("CMD")
         .arg("INSTALL")
         .arg("--no-lock")
         .arg("-l")
@@ -1097,15 +1211,38 @@ where
         .arg(&package_path_r)
         .env("R_LIBS", &r_libs)
         .current_dir(run_dir.path())
+        .stdin(Stdio::null())
         .stdout(Stdio::from(log_file))
-        .stderr(Stdio::from(log_file_stderr))
-        .status()
-        .await
-        .map_err(|err| format!("cannot run {}: {}", r_binary, err))?;
+        .stderr(Stdio::from(log_file_stderr));
+    let status = match &sandbox {
+        Some(sandbox) => {
+            cmd.env("TMPDIR", run_dir.path());
+            sandbox.run(&mut cmd).await
+        }
+        None => cmd.status().await,
+    }
+    .map_err(|err| format!("cannot run {}: {}", r_binary, err))?;
+    // Close the Landlock ruleset. Off Linux, `Sandbox` holds nothing to close.
+    #[allow(clippy::drop_non_drop)]
+    drop(sandbox);
 
     if status.success() {
+        // Take the package out of the build library before looking at it, and
+        // install it from a second temporary library. A sandboxed build may
+        // have left processes running, which can still write to the build
+        // library, but not to a directory created after they were sandboxed:
+        // Landlock rules belong to directories, so such a process can no
+        // longer create, rename or replace anything in the moved tree. That
+        // is what makes the check below still hold when rig archives and
+        // installs the package. It also keeps the previous install, which
+        // `move_into_library` moves aside into the temporary library, and
+        // whose files may be links into rig's caches, out of the build's
+        // reach.
+        let out_lib = TempLibrary::create(&library_path_abs)?;
+        let built = out_lib.path().join(package_name);
+        rename_retrying(&build_lib.path().join(package_name), &built)
+            .map_err(|err| format!("the build did not produce a usable package: {}", err))?;
         // Before `cache_build`, so that a broken build is not cached either.
-        let built = build_lib.path().join(package_name);
         check_built_package(&built)
             .map_err(|err| format!("the build did not produce a usable package: {}", err))?;
 
@@ -1113,10 +1250,10 @@ where
         // package built, and not what rig recorded in it. The provenance fields
         // are added on every install anyway, including on the installs that come
         // out of this cache.
-        cache_build(pkg, build_lib.path()).await;
+        cache_build(pkg, out_lib.path()).await;
 
         patch_description(&built, pkg)?;
-        move_into_library(&build_lib, &library_path_abs, package_name)?;
+        move_into_library(&out_lib, &library_path_abs, package_name)?;
 
         // User output: Use custom print function if provided, otherwise use OUTPUT
         let msg = format!("Installed {} {}", package_name, pkg.version);
@@ -2648,6 +2785,16 @@ ln '{}' "$lib/foo/DESCRIPTION""#,
         for name in stale.iter().chain(kept.iter()) {
             std::fs::create_dir_all(lib.join(name).join("sub")).unwrap();
         }
+        // Left by a rig that was killed: the lock file is there, but nothing
+        // holds the lock.
+        let unlocked = lib.join(".rig-abcd1234");
+        std::fs::create_dir_all(unlocked.join("sub")).unwrap();
+        std::fs::write(temp_library_lock_path(&unlocked), "").unwrap();
+        let live = TempLibrary::create(lib).unwrap();
+        // Made on a file system that cannot lock: there is no lock file, so
+        // nothing can tell whether it is in use.
+        let no_lock_file = lib.join(".rig-efgh5678");
+        std::fs::create_dir_all(no_lock_file.join("sub")).unwrap();
 
         remove_stale_temp_libraries(lib);
 
@@ -2657,6 +2804,10 @@ ln '{}' "$lib/foo/DESCRIPTION""#,
         for name in &kept {
             assert!(lib.join(name).exists(), "{}", name);
         }
+        assert!(!unlocked.exists());
+        assert!(!temp_library_lock_path(&unlocked).exists());
+        assert!(live.path().is_dir());
+        assert!(no_lock_file.is_dir());
     }
 
     #[test]
@@ -2665,12 +2816,11 @@ ln '{}' "$lib/foo/DESCRIPTION""#,
         let a = TempLibrary::create(tmp.path()).unwrap();
         let b = TempLibrary::create(tmp.path()).unwrap();
         assert_ne!(a.path(), b.path());
-        let prefix = format!(".rig-{}-", std::process::id());
         for lib in [&a, &b] {
             assert_eq!(lib.path().parent(), Some(tmp.path()));
             let name = lib.path().file_name().unwrap().to_str().unwrap();
-            let n = name.strip_prefix(&prefix).expect(name);
-            assert!(n.parse::<usize>().is_ok(), "{}", name);
+            let id = name.strip_prefix(".rig-").expect(name);
+            assert_eq!(id.len(), 8, "{}", name);
             assert!(lib.path().is_dir());
         }
     }
@@ -2682,11 +2832,13 @@ ln '{}' "$lib/foo/DESCRIPTION""#,
         let path = temp_lib.path().to_path_buf();
         drop(temp_lib);
         assert!(!path.exists());
+        assert!(!temp_library_lock_path(&path).exists());
 
-        let (_lib, temp_lib) = move_setup(tmp.path());
+        let (lib, temp_lib) = move_setup(tmp.path());
         let path = temp_lib.path().to_path_buf();
         temp_lib.keep();
         drop(temp_lib);
+        remove_stale_temp_libraries(&lib);
         assert!(path.exists());
     }
 

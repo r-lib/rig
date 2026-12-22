@@ -5,6 +5,11 @@ use log::debug;
 use simple_error::SimpleError;
 use tabular::*;
 
+// musl's allocator is slow, use mimalloc in the static Linux build.
+#[cfg(all(target_os = "linux", target_env = "musl"))]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[macro_use]
 mod macros;
 
@@ -45,6 +50,7 @@ mod cache;
 mod cache_cmd;
 mod common;
 mod config;
+mod connect;
 mod dcf;
 mod dirs;
 mod download;
@@ -73,6 +79,7 @@ mod rproj;
 mod run;
 mod rvenv;
 mod rversion;
+mod sandbox;
 mod scan_deps;
 mod self_uninstall;
 mod self_update;
@@ -153,6 +160,12 @@ fn main_() -> i32 {
         if let Err(e) = utils::set_mode(utils::Mode::Admin) {
             OUTPUT.error(&format!("{}", e));
             return 1;
+        }
+    }
+
+    if let Some(mode) = args.get_one::<String>("sandbox") {
+        if let Some(mode) = sandbox::SandboxMode::parse(mode) {
+            sandbox::set_sandbox_mode(mode);
         }
     }
 

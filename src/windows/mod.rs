@@ -675,12 +675,10 @@ pub fn sc_add(args: &ArgMatches) -> Result<Option<AddResult>, Box<dyn Error>> {
     let dirname = if user_mode {
         let r_root = get_r_root_arch(&installed_arch)?;
         std::fs::create_dir_all(&r_root)?;
-        let temp_dir = format!("{}\\.rig-install-{}", r_root, std::process::id());
-        // Clean up a leftover temp dir from a previous interrupted install.
-        if Path::new(&temp_dir).exists() {
-            remove_dir_all(&temp_dir)?;
-        }
-        std::fs::create_dir_all(&temp_dir)?;
+        let staging = tempfile::Builder::new()
+            .prefix(".rig-install-")
+            .tempdir_in(&r_root)?;
+        let temp_dir = staging.path().display().to_string();
         cmd_args.push(os("/CURRENTUSER"));
         cmd_args.push(OsString::from(format!("/DIR={}", temp_dir)));
         let res = run(target, cmd_args, "installer");

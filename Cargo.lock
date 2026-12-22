@@ -1740,6 +1740,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "landlock"
+version = "0.4.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4cca98e95f35b29d469dade6724c6f96cec9236640f745a0e99b0334ec320ab1"
+dependencies = [
+ "enumflags2",
+ "libc",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1758,6 +1769,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "328c4789d42200f1eeec05bd86c9c13c7f091d2ba9a6ea35acdf51f31bc0f043"
 dependencies = [
  "pkg-config",
+]
+
+[[package]]
+name = "libmimalloc-sys"
+version = "0.1.49"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a45a52f43e1c16f667ccfe4dd8c85b7f7c204fd5e3bf46c5b0db9a5c3c0b8e9"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -1856,6 +1876,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "mimalloc"
+version = "0.1.52"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d4139bb28d14ad1facf21d5eb8825051b326e172d216b39f6d31df53cc97862"
+dependencies = [
+ "libmimalloc-sys",
 ]
 
 [[package]]
@@ -2674,7 +2703,7 @@ dependencies = [
 
 [[package]]
 name = "rig"
-version = "0.12.1-dev"
+version = "0.12.2-dev"
 dependencies = [
  "assert_cmd",
  "base64 0.22.1",
@@ -2698,9 +2727,11 @@ dependencies = [
  "jiff",
  "jsonc-parser",
  "keyring",
+ "landlock",
  "lazy_static",
  "libc",
  "log",
+ "mimalloc",
  "nix 0.28.0",
  "once_cell",
  "openssl-probe",
@@ -2720,6 +2751,7 @@ dependencies = [
  "rpassword",
  "rusqlite",
  "rustc-hash",
+ "same-file",
  "self-replace",
  "semver",
  "serde",
