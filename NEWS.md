@@ -1,3 +1,5 @@
+# rig 0.12.2-dev (development version)
+
 # rig 0.12.1
 
 * `rig proj import` now keeps every entry of a `comment` in `Authors@R`,
