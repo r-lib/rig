@@ -1,147 +1,147 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://r-lib.github.io/rig/index.html</loc>
-    <lastmod>2026-12-23T15:19:04.006Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/tutorial-user.html</loc>
-    <lastmod>2026-12-23T15:19:04.006Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/news.html</loc>
-    <lastmod>2026-12-23T15:19:04.006Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/reference/repos.html</loc>
-    <lastmod>2026-12-23T15:21:33.349Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/reference/proj.html</loc>
-    <lastmod>2026-12-23T15:21:33.134Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/reference/library.html</loc>
-    <lastmod>2026-12-23T15:21:31.988Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/reference/pkg.html</loc>
-    <lastmod>2026-12-23T15:21:32.306Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/reference/system.html</loc>
-    <lastmod>2026-12-23T15:21:34.140Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/reference/rstudio.html</loc>
-    <lastmod>2026-12-23T15:21:33.422Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/reference/list.html</loc>
-    <lastmod>2026-12-23T15:21:32.013Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/reference/available.html</loc>
-    <lastmod>2026-12-23T15:21:31.640Z</lastmod>
-  </url>
-  <url>
     <loc>https://r-lib.github.io/rig/reference/config.html</loc>
-    <lastmod>2026-12-23T15:21:31.847Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/reference/auth.html</loc>
-    <lastmod>2026-12-23T15:21:31.619Z</lastmod>
+    <lastmod>2026-12-23T15:59:58.361Z</lastmod>
   </url>
   <url>
     <loc>https://r-lib.github.io/rig/reference/cache.html</loc>
-    <lastmod>2026-12-23T15:21:31.708Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/admin-vs-user-mode.html</loc>
-    <lastmod>2026-12-23T15:19:04.005Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/proj-guide.html</loc>
-    <lastmod>2026-12-23T15:19:04.006Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/scripts.html</loc>
-    <lastmod>2026-12-23T15:19:04.006Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/pkg-guide.html</loc>
-    <lastmod>2026-12-23T15:19:04.006Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/auth.html</loc>
-    <lastmod>2026-12-23T15:19:04.006Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/tutorial-admin.html</loc>
-    <lastmod>2026-12-23T15:19:04.006Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/tutorial.html</loc>
-    <lastmod>2026-12-23T15:19:04.006Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/docker.html</loc>
-    <lastmod>2026-12-23T15:19:04.006Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/macos-app.html</loc>
-    <lastmod>2026-12-23T15:19:04.006Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/reference/run.html</loc>
-    <lastmod>2026-12-23T15:21:33.540Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/reference/self.html</loc>
-    <lastmod>2026-12-23T15:21:33.611Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/reference/default.html</loc>
-    <lastmod>2026-12-23T15:21:31.873Z</lastmod>
+    <lastmod>2026-12-23T15:59:58.143Z</lastmod>
   </url>
   <url>
     <loc>https://r-lib.github.io/rig/reference/rtools.html</loc>
-    <lastmod>2026-12-23T15:21:33.516Z</lastmod>
+    <lastmod>2026-12-23T16:00:00.964Z</lastmod>
   </url>
   <url>
     <loc>https://r-lib.github.io/rig/reference/rm.html</loc>
-    <lastmod>2026-12-23T15:21:33.395Z</lastmod>
+    <lastmod>2026-12-23T16:00:00.783Z</lastmod>
   </url>
   <url>
-    <loc>https://r-lib.github.io/rig/reference/add.html</loc>
-    <lastmod>2026-12-23T15:21:31.477Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/reference/ppm.html</loc>
-    <lastmod>2026-12-23T15:21:32.746Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/reference/index.html</loc>
-    <lastmod>2026-12-23T15:19:04.006Z</lastmod>
-  </url>
-  <url>
-    <loc>https://r-lib.github.io/rig/reference/audit.html</loc>
-    <lastmod>2026-12-23T15:21:31.502Z</lastmod>
+    <loc>https://r-lib.github.io/rig/reference/repos.html</loc>
+    <lastmod>2026-12-23T16:00:00.710Z</lastmod>
   </url>
   <url>
     <loc>https://r-lib.github.io/rig/reference/resolve.html</loc>
-    <lastmod>2026-12-23T15:21:33.373Z</lastmod>
+    <lastmod>2026-12-23T16:00:00.748Z</lastmod>
   </url>
   <url>
-    <loc>https://r-lib.github.io/rig/install.html</loc>
-    <lastmod>2026-12-23T15:19:04.006Z</lastmod>
+    <loc>https://r-lib.github.io/rig/reference/auth.html</loc>
+    <lastmod>2026-12-23T15:59:57.996Z</lastmod>
   </url>
   <url>
-    <loc>https://r-lib.github.io/rig/tutorial-migrate.html</loc>
-    <lastmod>2026-12-23T15:19:04.006Z</lastmod>
+    <loc>https://r-lib.github.io/rig/reference/library.html</loc>
+    <lastmod>2026-12-23T15:59:58.580Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/reference/self.html</loc>
+    <lastmod>2026-12-23T16:00:01.113Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/reference/add.html</loc>
+    <lastmod>2026-12-23T15:59:57.771Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/reference/available.html</loc>
+    <lastmod>2026-12-23T15:59:58.031Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/index.html</loc>
+    <lastmod>2026-12-23T15:57:13.291Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/tutorial-user.html</loc>
+    <lastmod>2026-12-23T15:57:13.291Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/tutorial-admin.html</loc>
+    <lastmod>2026-12-23T15:57:13.291Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/tutorial.html</loc>
+    <lastmod>2026-12-23T15:57:13.291Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/docker.html</loc>
+    <lastmod>2026-12-23T15:57:13.291Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/macos-app.html</loc>
+    <lastmod>2026-12-23T15:57:13.291Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/admin-vs-user-mode.html</loc>
+    <lastmod>2026-12-23T15:57:13.289Z</lastmod>
   </url>
   <url>
     <loc>https://r-lib.github.io/rig/faq.html</loc>
-    <lastmod>2026-12-23T15:19:04.006Z</lastmod>
+    <lastmod>2026-12-23T15:57:13.291Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/install.html</loc>
+    <lastmod>2026-12-23T15:57:13.291Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/pkg-guide.html</loc>
+    <lastmod>2026-12-23T15:57:13.291Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/auth.html</loc>
+    <lastmod>2026-12-23T15:57:13.290Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/news.html</loc>
+    <lastmod>2026-12-23T15:57:13.291Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/scripts.html</loc>
+    <lastmod>2026-12-23T15:57:13.291Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/tutorial-migrate.html</loc>
+    <lastmod>2026-12-23T15:57:13.291Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/proj-guide.html</loc>
+    <lastmod>2026-12-23T15:57:13.291Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/reference/list.html</loc>
+    <lastmod>2026-12-23T15:59:58.619Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/reference/proj.html</loc>
+    <lastmod>2026-12-23T16:00:00.379Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/reference/ppm.html</loc>
+    <lastmod>2026-12-23T15:59:59.760Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/reference/rstudio.html</loc>
+    <lastmod>2026-12-23T16:00:00.823Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/reference/run.html</loc>
+    <lastmod>2026-12-23T16:00:01.002Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/reference/pkg.html</loc>
+    <lastmod>2026-12-23T15:59:59.078Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/reference/system.html</loc>
+    <lastmod>2026-12-23T16:00:01.927Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/reference/audit.html</loc>
+    <lastmod>2026-12-23T15:59:57.813Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/reference/default.html</loc>
+    <lastmod>2026-12-23T15:59:58.402Z</lastmod>
+  </url>
+  <url>
+    <loc>https://r-lib.github.io/rig/reference/index.html</loc>
+    <lastmod>2026-12-23T15:57:13.291Z</lastmod>
   </url>
 </urlset>
