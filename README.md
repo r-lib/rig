@@ -3,7 +3,7 @@
 <!-- README.md is generated from README.qmd. Edit README.qmd (and the
      website/_partials it includes), then run `make readme`. -->
 
-# The R Installation Manager
+# The R Installation Manager <img src="website/assets/logo.svg" align="right" height="138" alt="rig logo" />
 
 Install, remove, configure R versions. Manage R packages and projects.
 
