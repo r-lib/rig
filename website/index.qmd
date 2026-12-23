@@ -7,7 +7,11 @@ toc: false
 
 :::: {.columns}
 
-::: {.column .hero-intro width="62%"}
+::: {.column .hero-logo width="15%"}
+![](assets/logo.svg){fig-alt="rig logo"}
+:::
+
+::: {.column .hero-intro width="47%"}
 {{< include _partials/intro.md >}}
 :::
 

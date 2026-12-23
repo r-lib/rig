@@ -100,6 +100,12 @@ body.quarto-dark .hero {
   align-items: center;
 }
 
+// Hex logo at the left of the hero.
+.hero-logo img {
+  width: 100%;
+  max-width: 140px;
+}
+
 // Large, lightweight "lead" text for the intro, with the key terms picked out.
 // Emphasis (`*...*`/`**...**`) is coloured rather than bolded, so it stands
 // out without weighing the blurb down.
@@ -161,6 +167,9 @@ body.quarto-dark .hero-intro p {
     width: 100% !important;
   }
   .hero-gap {
+    display: none;
+  }
+  .hero-logo {
     display: none;
   }
 }
