@@ -70,7 +70,7 @@ re-captures and re-renders every video.
      text }`. The first occurrence of `text` gets an orange underline.
      Underline the one or two things the scene is about. The scene length
      follows from the command and output lengths.
-   - `end`: headline ("Try rig <cmd>."), a command to try, a body line
+   - `end`: headline ("Try rig <cmd>"), a command to try, a body line
      with where to read more (`rig.r-lib.org`).
    - Every scene has a `narration` field: the script for a later voice
      recording, one or two sentences that match the scene. It is not shown.
@@ -117,9 +117,12 @@ under a sandbox, pass `--cache <scratch dir>`.
 The videos follow the Posit brand. Load the `posit-brand` skill when
 changing the look, and keep these:
 
-- White background. The approved Posit full-color logo sits in the top
-  right corner of every scene, fades in once and does not move. Never
-  redraw, animate or recolor it, and put no text near it.
+- White background. The rig hex (`public/rig-hex.png`, from
+  `logo/posit/png/rig-hex-6.png`) sits in the top left corner of every
+  scene. The approved Posit full-color logo sits small in the bottom right
+  corner, with clear space of at least half its symbol height. Both fade
+  in once and do not move. Never redraw, animate or recolor them, never
+  put them into a lockup together, and put no text near the Posit logo.
 - Eyebrow: Source Code Pro, uppercase, Posit Blue. Headline: Open Sans
   Light, sentence case, flush left. Body: Open Sans Regular, gray
   `#717171`.
@@ -136,12 +139,14 @@ changing the look, and keep these:
   shorten it to fit a time limit; cut a scene instead.
 
 Copy: plain, short sentences, no emoji, no hype words. Describe what the
-reader gets ("Install several tools with one command.").
+reader gets ("Install several tools with one command"). No full stop at
+the end of headlines and body lines; captured terminal output stays as
+rig prints it.
 
 ## When handing back a video
 
 Give the output path, the scene list, and anything that could not follow
 the rules. End with the brand review note: the video needs review by
 creative/marketing in #AI-creative-review before it is published, and
-list the voice (none), music (none), logos (Posit full-color only) and
-customer content (none).
+list the voice (none), music (none), logos (Posit full-color and the rig
+hex) and customer content (none).

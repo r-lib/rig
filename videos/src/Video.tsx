@@ -6,6 +6,7 @@ import {
   Eyebrow,
   Headline,
   PositLogo,
+  RigHex,
   TerminalCard,
 } from "./components";
 import type { Scene } from "./types";
@@ -44,8 +45,8 @@ const Page: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div
     style={{
       position: "absolute",
-      top: 260,
-      bottom: 200,
+      top: 400,
+      bottom: 260,
       left: MARGIN,
       right: MARGIN,
       display: "flex",
@@ -112,7 +113,8 @@ export const Video: React.FC<{ scenes: Scene[] }> = ({ scenes }) => {
         from += d;
         return seq;
       })}
-      {/* Outside the scenes, so it stays in place across the cuts. */}
+      {/* Outside the scenes, so they stay in place across the cuts. */}
+      <RigHex start={0} />
       <PositLogo start={0} />
     </AbsoluteFill>
   );

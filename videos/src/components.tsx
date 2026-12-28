@@ -89,8 +89,25 @@ export const PositLogo: React.FC<{ start?: number }> = ({ start = 0 }) => {
       style={{
         position: "absolute",
         right: MARGIN,
-        top: 100,
-        height: 72,
+        bottom: 140,
+        height: 56,
+        opacity: ramp(frame, start, 10),
+      }}
+    />
+  );
+};
+
+// The rig hex, top left. Used as supplied, simple fade only.
+export const RigHex: React.FC<{ start?: number }> = ({ start = 0 }) => {
+  const frame = useCurrentFrame();
+  return (
+    <Img
+      src={staticFile("rig-hex.png")}
+      style={{
+        position: "absolute",
+        left: MARGIN,
+        top: 80,
+        height: 260,
         opacity: ramp(frame, start, 10),
       }}
     />

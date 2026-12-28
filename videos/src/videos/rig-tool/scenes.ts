@@ -7,8 +7,8 @@ export const scenes: Scene[] = [
   {
     kind: "title",
     eyebrow: "rig tool",
-    headline: "Install the command line tools you use with R.",
-    body: "Formatters, linters and document converters, managed by rig.",
+    headline: "Install the command line tools you use with R",
+    body: "Formatters, linters and document converters, managed by rig",
     narration:
       "R work needs more than R. rig can now install the command line tools you use with it.",
     seconds: 4,
@@ -16,7 +16,7 @@ export const scenes: Scene[] = [
   {
     kind: "terminal",
     eyebrow: "See what is available",
-    headline: "Pick from a list of tools.",
+    headline: "Pick from a list of tools",
     steps: [
       {
         capture: c.available,
@@ -31,7 +31,7 @@ export const scenes: Scene[] = [
   {
     kind: "terminal",
     eyebrow: "Install",
-    headline: "Install several tools with one command.",
+    headline: "Install several tools with one command",
     steps: [
       { capture: c.install, highlights: [{ line: "cmd", text: "bin:air bin:pandoc" }] },
       { capture: c.airVersion, highlights: [{ line: 0, text: "0.13.0" }] },
@@ -42,7 +42,7 @@ export const scenes: Scene[] = [
   {
     kind: "terminal",
     eyebrow: "Run any version",
-    headline: "Run another version without installing it.",
+    headline: "Run another version without installing it",
     steps: [
       {
         capture: c.run,
@@ -57,7 +57,7 @@ export const scenes: Scene[] = [
   },
   {
     kind: "end",
-    headline: "Try rig tool.",
+    headline: "Try rig tool",
     command: "rig tool list --available",
     body: "Docs at rig.r-lib.org",
     narration: "Try it, and read more at rig.r-lib.org.",
