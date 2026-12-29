@@ -8,6 +8,7 @@ import {
   PositLogo,
   Header,
   TerminalCard,
+  terminalFontSize,
 } from "./components";
 import type { Scene } from "./types";
 import { color, MARGIN } from "./theme";
@@ -60,7 +61,7 @@ const Page: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </div>
 );
 
-const SceneView: React.FC<{ scene: Scene }> = ({ scene }) => {
+const SceneView: React.FC<{ scene: Scene; termFont: number }> = ({ scene, termFont }) => {
   if (scene.kind === "title") {
     return (
       <>
@@ -82,6 +83,7 @@ const SceneView: React.FC<{ scene: Scene }> = ({ scene }) => {
             steps={scene.steps}
             timings={stepTimings(scene.steps)}
             start={T.intro}
+            fontSize={termFont}
           />
         </Page>
       </>
@@ -100,6 +102,11 @@ const SceneView: React.FC<{ scene: Scene }> = ({ scene }) => {
 
 export const Video: React.FC<{ scenes: Scene[] }> = ({ scenes }) => {
   useFonts();
+  // One terminal font size for the whole video, so it does not jump
+  // between scenes.
+  const termFont = terminalFontSize(
+    scenes.flatMap((sc) => (sc.kind === "terminal" ? sc.steps : [])),
+  );
   let from = 0;
   return (
     <AbsoluteFill style={{ background: color.white }}>
@@ -108,7 +115,7 @@ export const Video: React.FC<{ scenes: Scene[] }> = ({ scenes }) => {
         const d = sceneDuration(scene);
         const seq = (
           <Sequence key={i} from={from} durationInFrames={d}>
-            <SceneView scene={scene} />
+            <SceneView scene={scene} termFont={termFont} />
           </Sequence>
         );
         from += d;

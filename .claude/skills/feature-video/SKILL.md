@@ -129,7 +129,9 @@ changing the look, and keep these:
   Light, sentence case, flush left. Body: Open Sans Regular, gray
   `#717171`.
 - Terminal card: navy `#111C26`, 12px radius, Source Code Pro. The font
-  size adapts to the longest line.
+  size adapts to the longest line in any terminal scene of the video
+  (`terminalFontSize()` in `src/components.tsx`), so all scenes use the
+  same size.
 - Orange is only for the underlines. Never orange text.
 - Quiet motion: short fades and eases (150-400ms). No bounce.
 - No mascots, characters or faces. No AI-generated photos.

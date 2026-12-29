@@ -172,19 +172,27 @@ const Line: React.FC<{
 
 const Prompt: React.FC = () => <span style={{ color: color.blueLight }}>$ </span>;
 
+// The terminal font size for a whole video: the largest size at which the
+// longest line of any step fits the card, so every terminal scene uses the
+// same size. The card is 1000px wide with 32px padding, and a Source Code
+// Pro character is 0.6em wide. It follows the captures, so a new capture or
+// trim updates it.
+export const terminalFontSize = (steps: Step[]) => {
+  const longest = Math.max(
+    1,
+    ...steps.flatMap((s) => [s.capture.cmd.length + 2, ...outputLines(s).map((l) => l.length)]),
+  );
+  return Math.min(40, Math.floor((W - 80 - 64) / (0.6 * longest)));
+};
+
 export const TerminalCard: React.FC<{
   steps: Step[];
   timings: StepTiming[];
   start: number;
-}> = ({ steps, timings, start }) => {
+  fontSize: number;
+}> = ({ steps, timings, start, fontSize }) => {
   const frame = useCurrentFrame();
   const o = ramp(frame, start, 10);
-  // Largest font that fits the longest line: the card is 1000px wide with
-  // 32px padding, and a Source Code Pro character is 0.6em wide.
-  const longest = Math.max(
-    ...steps.flatMap((s) => [s.capture.cmd.length + 2, ...outputLines(s).map((l) => l.length)]),
-  );
-  const fontSize = Math.min(40, Math.floor((W - 80 - 64) / (0.6 * longest)));
   return (
     <div
       style={{
