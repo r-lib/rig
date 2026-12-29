@@ -97,20 +97,46 @@ export const PositLogo: React.FC<{ start?: number }> = ({ start = 0 }) => {
   );
 };
 
-// The rig hex, top left. Used as supplied, simple fade only.
-export const RigHex: React.FC<{ start?: number }> = ({ start = 0 }) => {
+// Top header: the rig mark (used as supplied) and the product name.
+// Simple fade only.
+export const Header: React.FC<{ start?: number }> = ({ start = 0 }) => {
   const frame = useCurrentFrame();
   return (
-    <Img
-      src={staticFile("rig-hex.png")}
+    <div
       style={{
         position: "absolute",
         left: MARGIN,
-        top: 80,
-        height: 260,
+        right: MARGIN,
+        top: 100,
+        display: "flex",
+        alignItems: "center",
+        gap: 32,
         opacity: ramp(frame, start, 10),
       }}
-    />
+    >
+      <Img src={staticFile("rig-mark.svg")} style={{ height: 120, width: 120 }} />
+      {/* White text on a Posit Blue block as tall as the mark. */}
+      <div
+        style={{
+          flex: 1,
+          height: 120,
+          display: "flex",
+          alignItems: "center",
+          padding: "0 30px",
+          borderRadius: 12,
+          background: color.blue,
+          fontFamily: font.sans,
+          fontWeight: 400,
+          fontSize: 50,
+          color: color.white,
+          whiteSpace: "nowrap",
+        }}
+      >
+        <span>
+          <span style={{ fontWeight: 600 }}>rig:</span> the R installation manager
+        </span>
+      </div>
+    </div>
   );
 };
 

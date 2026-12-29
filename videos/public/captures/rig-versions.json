@@ -1,0 +1,46 @@
+{
+  "release": {
+    "cmd": "rig add release",
+    "output": "This is R 4.6.2 for arm64.\nRegistered default R version in RStudio\nUpdating R-* quick links (as needed)\nAdding R-release alias to R 4.6.2"
+  },
+  "oldrel": {
+    "cmd": "rig add oldrel",
+    "output": "This is R 4.5.3 for arm64.\nUpdating R-* quick links (as needed)\nAdding R-oldrel alias to R 4.5.3"
+  },
+  "patch": {
+    "cmd": "rig add 4.6.1",
+    "output": "This is R 4.6.1 for arm64.\nUpdating R-* quick links (as needed)"
+  },
+  "x86": {
+    "cmd": "rig add -a x86_64 release",
+    "output": "This is R 4.6.2 for x86_64.\nUpdating R-* quick links (as needed)\nAdding R-release-x86_64 alias to R 4.6.2-x86_64"
+  },
+  "list": {
+    "cmd": "rig ls",
+    "output": "* name          version    aliases\n------------------------------------------\n  4.5.3                    oldrel\n  4.6.1                    \n* 4.6.2                    release\n  4.6.2-x86_64  (R 4.6.2)  release-x86_64"
+  },
+  "links": {
+    "cmd": "ls ~/.local/bin",
+    "output": "R\nR-4.5.3\nR-4.6.1\nR-4.6.2\nR-4.6.2-x86_64\nR-oldrel\nR-release\nR-release-x86_64\nRscript"
+  },
+  "run1": {
+    "cmd": "R-4.6.2 --version | head -1",
+    "output": "R version 4.6.2 (2026-10-29)"
+  },
+  "run2": {
+    "cmd": "R-4.6.1 --version | head -1",
+    "output": "R version 4.6.1 (2026-06-24)"
+  },
+  "run3": {
+    "cmd": "R-4.6.2-x86_64 -s -e 'R.version$platform'",
+    "output": "[1] \"x86_64-apple-darwin20\""
+  },
+  "default": {
+    "cmd": "rig default 4.6.1",
+    "output": "Registered default R version in RStudio"
+  },
+  "showDefault": {
+    "cmd": "R --version | head -1",
+    "output": "R version 4.6.1 (2026-06-24)"
+  }
+}

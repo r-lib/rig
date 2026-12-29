@@ -44,7 +44,7 @@ re-captures and re-renders every video.
    `target/release/rig`. Run `cargo build --release` if the feature changed.
 
 3. **Write `src/videos/<name>/commands.mjs`.** Copy
-   `src/videos/rig-tool/commands.mjs`. Each key is one command. The
+   `src/videos/rig-versions/commands.mjs`. Each key is one command. The
    commands run in order in one throwaway home directory in user mode
    (`RIG_MODE=user`), so later commands see what earlier ones installed.
    They never touch the user's own setup.
@@ -61,7 +61,7 @@ re-captures and re-renders every video.
    cached in `videos/.work/cache`.
 
 5. **Write `src/videos/<name>/scenes.ts`.** Copy
-   `src/videos/rig-tool/scenes.ts`, import the new capture file and refer
+   `src/videos/rig-versions/scenes.ts`, import the new capture file and refer
    to captures as `c.<key>`. Scene kinds:
    - `title`: eyebrow (the command name), headline (the reader's outcome,
      one sentence), body (one short line), `seconds` (4 is good).
@@ -117,10 +117,12 @@ under a sandbox, pass `--cache <scratch dir>`.
 The videos follow the Posit brand. Load the `posit-brand` skill when
 changing the look, and keep these:
 
-- White background. The rig hex (`public/rig-hex.png`, from
-  `logo/posit/png/rig-hex-6.png`) sits in the top left corner of every
-  scene. The approved Posit full-color logo sits small in the bottom right
-  corner, with clear space of at least half its symbol height. Both fade
+- White background. A header sits in the top left corner of every scene:
+  the rig mark (`public/rig-mark.svg`, from `logo/posit/rig-mark-6.svg`)
+  and, next to it, a Posit Blue block as tall as the mark with
+  "**rig:** the R installation manager" in white Open Sans (`Header` in
+  `src/components.tsx`). The approved Posit full-color logo sits small in
+  the bottom right corner, with clear space of at least half its symbol height. Both fade
   in once and do not move. Never redraw, animate or recolor them, never
   put them into a lockup together, and put no text near the Posit logo.
 - Eyebrow: Source Code Pro, uppercase, Posit Blue. Headline: Open Sans
@@ -149,4 +151,4 @@ Give the output path, the scene list, and anything that could not follow
 the rules. End with the brand review note: the video needs review by
 creative/marketing in #AI-creative-review before it is published, and
 list the voice (none), music (none), logos (Posit full-color and the rig
-hex) and customer content (none).
+mark) and customer content (none).

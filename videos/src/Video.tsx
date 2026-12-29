@@ -6,7 +6,7 @@ import {
   Eyebrow,
   Headline,
   PositLogo,
-  RigHex,
+  Header,
   TerminalCard,
 } from "./components";
 import type { Scene } from "./types";
@@ -34,6 +34,7 @@ const useFonts = () => {
     Promise.all([
       document.fonts.load('300 84px "Open Sans"'),
       document.fonts.load('400 44px "Open Sans"'),
+      document.fonts.load('600 50px "Open Sans"'),
       document.fonts.load('400 28px "Source Code Pro"'),
     ]).then(() => continueRender(handle));
   }, [handle]);
@@ -114,7 +115,7 @@ export const Video: React.FC<{ scenes: Scene[] }> = ({ scenes }) => {
         return seq;
       })}
       {/* Outside the scenes, so they stay in place across the cuts. */}
-      <RigHex start={0} />
+      <Header start={0} />
       <PositLogo start={0} />
     </AbsoluteFill>
   );
