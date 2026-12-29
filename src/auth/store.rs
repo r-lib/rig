@@ -12,6 +12,9 @@ pub const BACKEND: &str = "wincred";
 #[cfg(target_os = "linux")]
 pub const BACKEND: &str = "secret service";
 
+use keyring_core::api::CredentialStoreApi;
+use keyring_core::{Entry, Error};
+
 /// R's `utils::URLencode(reserved = FALSE)`, used by keyring's Windows
 /// backend for the parts of the target name.
 #[cfg(any(target_os = "windows", test))]
@@ -28,16 +31,28 @@ fn r_urlencode(x: &str) -> String {
     out
 }
 
-fn entry(service: &str, user: &str) -> keyring::Result<keyring::Entry> {
+fn entry(service: &str, user: &str) -> keyring_core::Result<Entry> {
     #[cfg(target_os = "windows")]
     {
         // keyring (R): "<keyring>:<service>:<username>", for the default
         // keyring the first part is empty.
         let target = format!(":{}:{}", r_urlencode(service), r_urlencode(user));
-        keyring::Entry::new_with_target(&target, service, user)
+        let mods = std::collections::HashMap::from([("target", target.as_str())]);
+        windows_native_keyring_store::Store::new()?.build(service, user, Some(&mods))
     }
-    #[cfg(not(target_os = "windows"))]
-    keyring::Entry::new(service, user)
+    #[cfg(target_os = "macos")]
+    {
+        // A generic password in the login keychain.
+        apple_native_keyring_store::keychain::Store::new()?.build(service, user, None)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // Without a target the store looks for items with matching `service`
+        // and `username` attributes in every collection, and creates new
+        // items in the default collection. This finds the items of R's
+        // keyring package and of earlier rig versions.
+        zbus_secret_service_keyring_store::Store::new()?.build(service, user, None)
+    }
 }
 
 /// Run `f` on a fresh thread. The keyring backends may block on their own
@@ -53,7 +68,7 @@ pub fn get(service: &str, user: &str) -> Result<Option<String>, String> {
     off_runtime(
         || match entry(service, user).and_then(|e| e.get_password()) {
             Ok(pw) => Ok(Some(pw)),
-            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(Error::NoEntry) => Ok(None),
             Err(e) => Err(e.to_string()),
         },
     )
@@ -61,9 +76,14 @@ pub fn get(service: &str, user: &str) -> Result<Option<String>, String> {
 
 pub fn set(service: &str, user: &str, password: &str) -> Result<(), String> {
     off_runtime(|| {
-        entry(service, user)
-            .and_then(|e| e.set_password(password))
-            .map_err(|e| e.to_string())
+        let e = entry(service, user).map_err(|e| e.to_string())?;
+        e.set_password(password).map_err(|e| e.to_string())?;
+        // With an explicit target, a new Windows credential has an empty
+        // user name, so fill it in.
+        #[cfg(target_os = "windows")]
+        e.update_attributes(&std::collections::HashMap::from([("username", user)]))
+            .map_err(|e| e.to_string())?;
+        Ok(())
     })
 }
 
@@ -72,7 +92,7 @@ pub fn delete(service: &str, user: &str) -> Result<bool, String> {
     off_runtime(
         || match entry(service, user).and_then(|e| e.delete_credential()) {
             Ok(()) => Ok(true),
-            Err(keyring::Error::NoEntry) => Ok(false),
+            Err(Error::NoEntry) => Ok(false),
             Err(e) => Err(e.to_string()),
         },
     )
