@@ -15,8 +15,10 @@ website:
   description: "The R Installation Manager"
   site-url: https://r-lib.github.io/rig/
   repo-url: https://github.com/r-lib/rig
-  favicon: assets/rig-app.png
+  favicon: assets/mark.png
   navbar:
+    logo: assets/mark.svg
+    logo-alt: "rig logo"
     background: primary
     search: true
     tools:

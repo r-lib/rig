@@ -367,7 +367,7 @@ pub fn sc_add(args: &ArgMatches) -> Result<Option<AddResult>, Box<dyn Error>> {
         }
     }
 
-    let filename = basename(&url).unwrap_or("foo");
+    let filename = installer_file_name(&url);
     let tmp_dir = ensure_download_dir()?;
     let target = tmp_dir.join(filename);
     download_installer(&url, &target, etag.as_deref())?;
@@ -660,19 +660,15 @@ fn safe_user_install(
     std::fs::create_dir_all(&root)?;
 
     // Unpack into a staging directory next to the destination, so the final
-    // rename stays on the same filesystem.
-    let staging = root.join(format!(".rig-extract-{}", std::process::id()));
-    if staging.exists() {
-        std::fs::remove_dir_all(&staging)?;
-    }
-    std::fs::create_dir_all(&staging)?;
+    // rename stays on the same filesystem. It is removed when dropped.
+    let staging_dir = tempfile::Builder::new()
+        .prefix(".rig-extract-")
+        .tempdir_in(&root)?;
+    let staging = staging_dir.path().to_path_buf();
 
     OUTPUT.status(&format!("Unpacking {}", target.display()));
     debug!("Unpacking {} into {}", target.display(), staging.display());
-    if let Err(e) = unpack_tar_gz(target, &staging) {
-        let _ = std::fs::remove_dir_all(&staging);
-        return Err(e);
-    }
+    unpack_tar_gz(target, &staging)?;
 
     // The build is wrapped in a single top-level directory (named after the
     // version); descend into it so the R tree (`bin/`, `lib/`, `share/`) sits at
@@ -704,9 +700,7 @@ fn safe_user_install(
     }
 
     // Clean up the staging wrapper if we descended into a subdirectory.
-    if staging.exists() {
-        let _ = std::fs::remove_dir_all(&staging);
-    }
+    drop(staging_dir);
 
     write_install_metadata(&dest, platform)?;
 
@@ -2415,14 +2409,13 @@ fn download_fonts(force: bool) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all(&root)?;
     // Unpack into a staging directory next to the destination, so the final
     // rename stays on the same filesystem, as in `safe_user_install`.
-    let staging = root.join(format!(".rig-extract-{}", std::process::id()));
-    if staging.exists() {
-        std::fs::remove_dir_all(&staging)?;
-    }
-    std::fs::create_dir_all(&staging)?;
+    let staging_dir = tempfile::Builder::new()
+        .prefix(".rig-extract-")
+        .tempdir_in(&root)?;
+    let staging = staging_dir.path();
 
     let install = || -> Result<(), Box<dyn Error>> {
-        unpack_tar_gz(&target, &staging)?;
+        unpack_tar_gz(&target, staging)?;
         let content = staging.join("fonts");
         if !content.exists() {
             bail!(
@@ -2437,7 +2430,7 @@ fn download_fonts(force: bool) -> Result<(), Box<dyn Error>> {
         Ok(())
     };
     let result = install();
-    let _ = std::fs::remove_dir_all(&staging);
+    drop(staging_dir);
     if result.is_ok() {
         crate::cache::remove_download_if_no_cache(&target);
     }

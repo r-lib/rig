@@ -196,11 +196,10 @@ pub fn sc_add(args: &ArgMatches) -> Result<Option<AddResult>, Box<dyn Error>> {
         }
     }
 
-    let prefix = match arch {
-        Some(ref x) => x.to_owned(),
-        None => calculate_hash(&url),
+    let filename = match arch {
+        Some(ref x) => format!("{}-{}", x, installer_file_name(&url)),
+        None => installer_file_name(&url),
     };
-    let filename = prefix + "-" + basename(&url).unwrap_or("foo");
     let tmp_dir = ensure_download_dir()?;
     let target = tmp_dir.join(&filename);
     let target_str = target.to_owned().into_os_string();

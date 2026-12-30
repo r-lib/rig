@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use flate2::read::GzDecoder;
+use fs4::fs_std::FileExt;
 use log::debug;
 use rds2rust::RObject;
 use rds2rust::RObject::*;
@@ -16,7 +17,7 @@ use sha2::{Digest, Sha256};
 use xz2::read::XzDecoder;
 use zstd::stream::read::Decoder as ZstdDecoder;
 
-use crate::cache::get_cache_dir;
+use crate::cache::{get_cache_dir, lock_file_is_current, lock_file_path, open_lock_file};
 use crate::dcf::*;
 use crate::download::{
     download_first_available_, fetch_optional_if_modified_, fetch_range_suffix_, ConditionalFetch,
@@ -33,7 +34,7 @@ use crate::repos::feed::{
 use crate::repos::policy::VersionPolicy;
 use crate::repos::vulns::{self, Vuln, VulnSource};
 use crate::solver::PackageVersionLoader;
-use crate::utils::{calculate_hash, create_parent_dir_if_needed};
+use crate::utils::{calculate_hash, create_parent_dir_if_needed, get_metadata_lock_timeout};
 
 // `rig proj lock` now solves several `(R version, platform)` targets in
 // parallel, each opening its own connection to the same on-disk cache
@@ -48,6 +49,80 @@ fn open_db<P: AsRef<Path>>(path: P) -> Result<Connection, Box<dyn Error>> {
     let conn = Connection::open(path)?;
     conn.busy_timeout(std::time::Duration::from_secs(30))?;
     Ok(conn)
+}
+
+/// How often to check whether the metadata update lock is free.
+const METADATA_LOCK_POLL: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Take an exclusive lock on updating the metadata stored under `key`, held
+/// until the returned `File` is dropped. `name` is the repository's name, for
+/// the messages shown while waiting for the lock.
+///
+/// If another process holds the lock for longer than the
+/// `metadata-lock-timeout` setting ([`get_metadata_lock_timeout`]), e.g.
+/// because its download stalled, this warns and returns `None`, and the
+/// caller updates the metadata without the lock.
+///
+/// Callers must check freshness again after taking the lock.
+fn lock_metadata_update(key: &str, name: &str) -> Result<Option<File>, Box<dyn Error>> {
+    let lock_path = lock_file_path(&format!("metadata-{}", calculate_hash(key)))?;
+    lock_metadata_file(&lock_path, name, get_metadata_lock_timeout()?)
+}
+
+/// [`lock_metadata_update`], with the lock file at `lock_path`, waiting at
+/// most `timeout` for it.
+fn lock_metadata_file(
+    lock_path: &Path,
+    name: &str,
+    timeout: std::time::Duration,
+) -> Result<Option<File>, Box<dyn Error>> {
+    let mut lock_file = open_lock_file(lock_path)?;
+    let contended = fs4::lock_contended_error().raw_os_error();
+    let deadline = std::time::Instant::now() + timeout;
+    let mut announced = false;
+    loop {
+        match lock_file.try_lock_exclusive() {
+            Ok(()) if lock_file_is_current(&lock_file, lock_path) => return Ok(Some(lock_file)),
+            Ok(()) => {
+                // `rig cache clean --category locks` deleted the file while
+                // we waited for it, so this lock excludes no one.
+                debug!(
+                    "Lock file {} was removed, opening it again",
+                    lock_path.display()
+                );
+                lock_file = open_lock_file(lock_path)?;
+                continue;
+            }
+            Err(e) if e.raw_os_error() != contended => return Err(e.into()),
+            Err(_) => {}
+        }
+        if !announced {
+            debug!(
+                "Metadata update lock {} is taken, waiting",
+                lock_path.display()
+            );
+            OUTPUT.status(&format!(
+                "Waiting for another rig process to update the metadata of repository {}",
+                name
+            ));
+            announced = true;
+        }
+        if std::time::Instant::now() >= deadline {
+            let secs = timeout.as_secs();
+            let waited = if secs >= 60 && secs.is_multiple_of(60) {
+                format!("{} minutes", secs / 60)
+            } else {
+                format!("{} seconds", secs)
+            };
+            OUTPUT.warn(&format!(
+                "Gave up waiting for another rig process to update the metadata of \
+                 repository {} after {}, updating it here",
+                name, waited
+            ));
+            return Ok(None);
+        }
+        std::thread::sleep(METADATA_LOCK_POLL);
+    }
 }
 
 pub(crate) fn package_type_to_path(
@@ -665,6 +740,14 @@ pub(crate) fn ensure_cranlike_index_ttl(
     ensure_db_schema(&db)?;
     if is_repo_cache_recent_(&db, &key, pkg_type, ttl_hours).unwrap_or(false) {
         debug!("Metadata of {} is up to date (cached)", key);
+        return Ok(());
+    }
+
+    // Another process may be updating it already, see
+    // [`lock_metadata_update`].
+    let _lock = lock_metadata_update(&format!("{}/{}", key, pkg_type), &repo.name)?;
+    if is_repo_cache_recent_(&db, &key, pkg_type, ttl_hours).unwrap_or(false) {
+        debug!("Metadata of {} was updated by another process", key);
         return Ok(());
     }
 
@@ -2129,7 +2212,16 @@ fn ensure_packages_cached(
     // Ensure database schema exists early
     ensure_db_schema(&repo_db)?;
 
-    // Check if we have recent data in the database
+    if is_repo_cache_recent(&repo_db, repo_url_key, pkg_type).unwrap_or(false)
+        && is_feed_stored(&repo_db, repo_url_key, pkg_type, feed)?
+    {
+        debug!("Repo metadata is up to date (cached)");
+        return Ok(CacheState::Cached);
+    }
+
+    // The metadata is stale. Another process may be updating it already, in
+    // which case it is fresh once we get the lock, so check again.
+    let _lock = lock_metadata_update(cache_key, display_name)?;
     let should_download = match is_repo_cache_recent(&repo_db, repo_url_key, pkg_type) {
         Ok(is_recent) => {
             if is_recent {
@@ -2151,12 +2243,7 @@ fn ensure_packages_cached(
         // storing it: the cached download file then looks fresh while the
         // database is empty. Recover by forcing a fresh download rather than
         // dead-ending on a "database is corrupt" error.
-        // A recorded parse progress also counts: it is written in the same
-        // transaction as the rows, and a feed may have no rows at all (e.g.
-        // the ARCHIVEDPACKAGES of an old Bioconductor release).
-        if repo_has_packages(&repo_db, repo_url_key, pkg_type, feed)?
-            || get_repo_progress(&repo_db, repo_url_key, pkg_type).is_some()
-        {
+        if is_feed_stored(&repo_db, repo_url_key, pkg_type, feed)? {
             return Ok(CacheState::Cached);
         }
         debug!("Cached metadata missing from database, forcing a fresh download");
@@ -2248,6 +2335,17 @@ fn ensure_packages_cached(
         feed,
         true,
     )
+}
+
+/// Whether the database holds the metadata of the given repo.
+fn is_feed_stored(
+    db_path: &PathBuf,
+    repo_url: &str,
+    pkg_type: &str,
+    feed: Feed,
+) -> Result<bool, Box<dyn Error>> {
+    Ok(repo_has_packages(db_path, repo_url, pkg_type, feed)?
+        || get_repo_progress(db_path, repo_url, pkg_type).is_some())
 }
 
 /// Whether the database holds at least one row for the given repo, in the table
@@ -3039,6 +3137,46 @@ fn repo_local_file(url: &str) -> Result<PathBuf, Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_lock_metadata_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("sub").join("repo-x.lock");
+        let short = std::time::Duration::from_millis(500);
+
+        // A free lock is taken at once, creating its directory.
+        let held = lock_metadata_file(&path, "test", short).unwrap();
+        assert!(held.is_some());
+
+        // A held lock times out after about `short`, and returns no lock.
+        let start = std::time::Instant::now();
+        let waited = lock_metadata_file(&path, "test", short).unwrap();
+        assert!(waited.is_none());
+        assert!(start.elapsed() >= short);
+
+        // Once released, it can be taken again.
+        drop(held);
+        assert!(lock_metadata_file(&path, "test", short).unwrap().is_some());
+    }
+
+    #[test]
+    fn test_lock_metadata_file_removed_while_waiting() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("repo-x.lock");
+        let short = std::time::Duration::from_millis(500);
+
+        // A process opened the lock file and waits for it, then the file is
+        // deleted (by `rig cache clean --category locks`) and released.
+        let stale = open_lock_file(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(!lock_file_is_current(&stale, &path));
+
+        // The lock is taken on a new file at the path, so a later process
+        // that opens the path waits for it.
+        let held = lock_metadata_file(&path, "test", short).unwrap().unwrap();
+        assert!(lock_file_is_current(&held, &path));
+        assert!(lock_metadata_file(&path, "test", short).unwrap().is_none());
+    }
 
     #[test]
     fn test_parse_packages_zstd() {

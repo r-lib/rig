@@ -1,4 +1,10 @@
-# rig 0.12.1-dev (development version)
+# rig 0.12.2-dev (development version)
+
+# rig 0.12.1
+
+* `rig proj import` now keeps every entry of a `comment` in `Authors@R`,
+  not only `ORCID` and `ROR`, and every URL of the `URL:` field, so
+  `rig proj export` writes them back (#570).
 
 * New `rig tool` command to install, upgrade and run command line tools
   often needed for R development: `bin:air`, `bin:jarl`, `bin:pandoc` and
@@ -8,6 +14,17 @@
   set rig's data directory. `RIG_R_INSTALL_DIR` now only moves the R
   installations, see the
   [configuration docs](https://rig.r-lib.org/reference/config.html#configuration-entries) (#565).
+
+* A new `--sandbox` flag can be used to opt-in to building source packages
+  in a lightweight filesystem sandbox on Linux. The sandbox is best effort
+  and works better with Linux 7.1 and later, because it also stops builds
+  from connecting to Unix sockets outside the sandbox (#567).
+
+* `rig proj lock` keeps package versions closer to the existing lock file.
+  A platform or R version new to the lock file now gets the versions of
+  the most similar target already in the lock file: the same OS and Linux
+  distro first, e.g. the closest Ubuntu release, then the closest R
+  version (#541).
 
 # rig 0.12.0
 

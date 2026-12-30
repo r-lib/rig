@@ -16,6 +16,7 @@ Read `rproj.toml`, rig's project and package manifest, and write a
 | `[project].authors`            | `Authors@R`           |
 | `[project.urls].homepage`      | `URL:`                |
 | `[project.urls].source`        | `URL:`                |
+| `[project.urls].<other>`       | `URL:`                |
 | `[project.urls].bugreports`    | `BugReports:`         |
 | `[dependencies]`               | `Depends` / `Imports`   |
 | `[linking-dependencies]`       | `LinkingTo`           |
