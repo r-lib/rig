@@ -1,4 +1,6 @@
-# rig 0.12.1-dev (development version)
+# rig 0.12.2-dev (development version)
+
+# rig 0.12.1
 
 * `rig add` now takes several R versions, e.g. `rig add 4.5 release devel`.
   Requests that mean the same R version are installed once, and versions

@@ -9,7 +9,7 @@ members = ["xtask", "rig-help"]
 
 [package]
 name = "rig"
-version = "0.12.1-dev"
+version = "0.12.2-dev"
 edition = "2021"
 authors = ["Gábor Csárdi <csardi.gabor@gmail.com>"]
 license = "MIT"
@@ -72,6 +72,7 @@ globset = "0.4.18"
 ignore = "0.4"
 # dates, timestamps and spans for --exclude-newer
 jiff = "0.2"
+keyring-core = "1"
 # JSONC (JSON with comments), to edit Positron/VS Code settings.json in place
 jsonc-parser = { version = "0.33", features = ["cst"] }
 # lazy static variables
@@ -155,10 +156,10 @@ reqwest = { version = "0.13", features = [
 
 # system credential store, for authenticated repositories
 [target.'cfg(target_os = "macos")'.dependencies]
-keyring = { version = "3.6", features = ["apple-native"] }
+apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
 
 [target.'cfg(windows)'.dependencies]
-keyring = { version = "3.6", features = ["windows-native"] }
+windows-native-keyring-store = { version = "1.1", default-features = false }
 reqwest = { version = "0.13", features = ["native-tls"], default-features = false }
 is_elevated = "0.1.2"
 remove_dir_all = "1.0.0"
@@ -173,7 +174,7 @@ webpki-root-certs = "1.0.10"
 openssl-probe = "0.2.1"
 # system credential store via a pure-Rust Secret Service client (zbus), so the
 # static musl build works
-keyring = { version = "3.6", features = ["async-secret-service", "crypto-rust", "async-io"] }
+zbus-secret-service-keyring-store = { version = "2.1", features = ["crypto-rust"] }
 # sandboxing during source package installs
 landlock = "0.4.4"
 
