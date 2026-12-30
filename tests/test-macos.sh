@@ -1085,6 +1085,17 @@ SCRIPT
 @test "tool, R packages" {
     tmp="$BATS_TEST_TMPDIR"
     export RIG_TOOL_DIR="$tmp/tools" RIG_BINARY_DIR="$tmp/bin" RIG_CACHE_DIR="$tmp/cache"
+    export RIG_DATA_DIR="$tmp/data"
+
+    # rig tool needs user mode, and this file installs R in admin mode
+    # only, so install a user-mode R into the test's own directories
+    run rig -q --user add release --without-pak --without-path
+    echo "$output"
+    [[ "$status" -eq 0 ]]
+    run rig -q --user default
+    echo "$output"
+    [[ "$status" -eq 0 ]]
+    [[ -n "$output" ]]
     EXE=""
     pkg="$BATS_TEST_DIRNAME/fixtures/rtool"
     cp -R "$pkg" "$tmp/rtool"
