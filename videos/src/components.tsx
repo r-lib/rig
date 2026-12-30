@@ -97,8 +97,29 @@ export const PositLogo: React.FC<{ start?: number }> = ({ start = 0 }) => {
   );
 };
 
-// Top header: the rig mark (used as supplied) and the product name.
-// Simple fade only.
+// A wave band, drawn like the waves of the rig mark: a row of half
+// ellipses (height 0.7 of the half width) along the top edge, filled below.
+// It starts with a full wave on the left and is cut off on the right.
+const WaveBand: React.FC = () => {
+  const rx = 18;
+  const ry = 12.6;
+  const band = 10;
+  const n = Math.ceil(W / (2 * rx));
+  const h = ry + band;
+  const d =
+    `M0,${h} L0,${ry} ` + `a${rx},${ry} 0 0 1 ${2 * rx},0 `.repeat(n) + `L${n * 2 * rx},${h} Z`;
+  return (
+    <div style={{ flex: 1, height: h, overflow: "hidden" }}>
+      <svg width={n * 2 * rx} height={h} style={{ display: "block" }}>
+        <path d={d} fill={color.blue} />
+      </svg>
+    </div>
+  );
+};
+
+// Top header: the rig mark (used as supplied), as tall as the Posit logo,
+// the website address, and a wave band from there to the right margin,
+// centered on the mark. Simple fade only.
 export const Header: React.FC<{ start?: number }> = ({ start = 0 }) => {
   const frame = useCurrentFrame();
   return (
@@ -107,35 +128,28 @@ export const Header: React.FC<{ start?: number }> = ({ start = 0 }) => {
         position: "absolute",
         left: MARGIN,
         right: MARGIN,
-        top: 100,
+        top: 48,
+        height: 56,
         display: "flex",
         alignItems: "center",
-        gap: 32,
+        gap: 20,
         opacity: ramp(frame, start, 10),
       }}
     >
-      <Img src={staticFile("rig-mark.svg")} style={{ height: 120, width: 120 }} />
-      {/* White text on a Posit Blue block as tall as the mark. */}
-      <div
+      <Img src={staticFile("rig-mark.svg")} style={{ height: 56, width: 56 }} />
+      <span
         style={{
-          flex: 1,
-          height: 120,
-          display: "flex",
-          alignItems: "center",
-          padding: "0 30px",
-          borderRadius: 12,
-          background: color.blue,
           fontFamily: font.sans,
           fontWeight: 400,
-          fontSize: 50,
-          color: color.white,
+          fontSize: 32,
+          color: color.grayBody,
           whiteSpace: "nowrap",
+          marginRight: 12,
         }}
       >
-        <span>
-          <span style={{ fontWeight: 600 }}>rig:</span> the R installation manager
-        </span>
-      </div>
+        https://rig.r-lib.org
+      </span>
+      <WaveBand />
     </div>
   );
 };

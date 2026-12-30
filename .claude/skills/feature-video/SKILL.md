@@ -117,13 +117,16 @@ under a sandbox, pass `--cache <scratch dir>`.
 The videos follow the Posit brand. Load the `posit-brand` skill when
 changing the look, and keep these:
 
-- White background. A header sits in the top left corner of every scene:
-  the rig mark (`public/rig-mark.svg`, from `logo/posit/rig-mark-6.svg`)
-  and, next to it, a Posit Blue block as tall as the mark with
-  "**rig:** the R installation manager" in white Open Sans (`Header` in
-  `src/components.tsx`). The approved Posit full-color logo sits small in
-  the bottom right corner, with clear space of at least half its symbol height. Both fade
-  in once and do not move. Never redraw, animate or recolor them, never
+- White background. In the top left corner of every scene sits the rig
+  mark (`public/rig-mark.svg`, from `logo/posit/rig-mark-6.svg`), as tall
+  as the Posit logo, with "https://rig.r-lib.org" next to it in gray Open
+  Sans (`Header` in `src/components.tsx`). To their right, centered on
+  the mark, a thin Posit Blue wave band runs to the right edge: a row of
+  small half ellipses, like the waves in the rig mark, filled below
+  (`WaveBand`). The approved
+  Posit full-color logo sits small in the bottom right corner, with clear
+  space of at least half its symbol height. All of these fade in once and
+  do not move. Never redraw, animate or recolor them, never
   put them into a lockup together, and put no text near the Posit logo.
 - Eyebrow: Source Code Pro, uppercase, Posit Blue. Headline: Open Sans
   Light, sentence case, flush left. Body: Open Sans Regular, gray

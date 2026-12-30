@@ -47,7 +47,7 @@ const Page: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div
     style={{
       position: "absolute",
-      top: 400,
+      top: 160,
       bottom: 260,
       left: MARGIN,
       right: MARGIN,
