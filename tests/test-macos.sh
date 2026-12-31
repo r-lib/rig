@@ -7,7 +7,11 @@ setup() {
 }
 
 teardown() {
-    true
+    # An admin-mode install creates the tool and binary dirs as root, so
+    # bats could not remove its temporary directory without sudo.
+    if [[ "$BATS_TEST_DESCRIPTION" == "tool in admin mode" ]]; then
+        sudo rm -rf "$BATS_TEST_TMPDIR/tools" "$BATS_TEST_TMPDIR/bin"
+    fi
 }
 
 # These run before any `rig add`, on purpose: they must work with no R
