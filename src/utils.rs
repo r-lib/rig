@@ -690,6 +690,40 @@ pub fn get_rig_data_dir() -> Result<Option<String>, Box<dyn Error>> {
     Ok(Some(format!("{}\\rig\\data", appdata)))
 }
 
+/// The default directory of the tools in admin mode, next to the R
+/// installations.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub const ADMIN_TOOL_DIR: &str = "/opt/rig/tools";
+#[cfg(target_os = "windows")]
+pub const ADMIN_TOOL_DIR: &str = "C:\\Program Files\\R\\rig-tools";
+
+/// The directory of the tools that `rig tool install` installs, see
+/// `src/tool/`. `RIG_TOOL_DIR` and the `tool-dir` config key set it
+/// directly. Otherwise it is `tools` in the rig data directory in user mode,
+/// and [`ADMIN_TOOL_DIR`] in admin mode.
+pub fn get_tool_dir() -> Result<PathBuf, Box<dyn Error>> {
+    if let Ok(val) = std::env::var("RIG_TOOL_DIR") {
+        if !val.is_empty() {
+            return Ok(PathBuf::from(val));
+        }
+    }
+
+    if let Some(val) = crate::config::get_global_config_value("tool-dir")? {
+        if !val.is_empty() {
+            return Ok(PathBuf::from(val));
+        }
+    }
+
+    if get_mode()? == Mode::Admin {
+        return Ok(PathBuf::from(ADMIN_TOOL_DIR));
+    }
+
+    match get_rig_data_dir()? {
+        Some(dir) => Ok(Path::new(&dir).join("tools")),
+        None => bail!("Cannot find the rig data directory for the tools"),
+    }
+}
+
 /// The root directory for centralized `rig proj` package libraries, if
 /// configured. `None` means no override: each project's library stays at
 /// its default, in-project location.
