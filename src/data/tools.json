@@ -20,7 +20,54 @@
       "entrypoints": [
         { "name": "air", "paths": ["air"] }
       ],
-      "requires": { "glibc": "2.28" }
+      "requires": { "glibc": "2.28" },
+      "fallback": {
+        "tool": "air",
+        "platforms": { "linux-aarch64": "musl", "linux-x86_64": "musl" }
+      }
+    },
+    "checkbashisms": {
+      "description": "Find bash-specific syntax in /bin/sh scripts",
+      "homepage": "https://salsa.debian.org/debian/devscripts",
+      "source": { "type": "r-tools", "tool": "checkbashisms" },
+      "platforms": {
+        "macos-aarch64": "script",
+        "macos-x86_64": "script",
+        "linux-aarch64": "script",
+        "linux-x86_64": "script",
+        "windows-aarch64": "script",
+        "windows-x86_64": "script"
+      },
+      "entrypoints": [
+        { "name": "checkbashisms", "paths": ["bin/checkbashisms"], "script": true }
+      ],
+      "runtime": {
+        "tool": "perl",
+        "platforms": {
+          "linux-aarch64": "musl",
+          "linux-x86_64": "musl",
+          "windows-aarch64": "strawberry",
+          "windows-x86_64": "strawberry"
+        },
+        "dir": "perl",
+        "command": "bin/perl"
+      }
+    },
+    "ghostscript": {
+      "description": "PostScript and PDF interpreter",
+      "homepage": "https://ghostscript.com",
+      "source": { "type": "r-tools", "tool": "ghostscript" },
+      "platforms": {
+        "macos-aarch64": "native",
+        "macos-x86_64": "native",
+        "linux-aarch64": "musl",
+        "linux-x86_64": "musl",
+        "windows-aarch64": "installer",
+        "windows-x86_64": "installer"
+      },
+      "entrypoints": [
+        { "name": "gs", "paths": ["bin/gs"] }
+      ]
     },
     "jarl": {
       "description": "R linter",
@@ -81,7 +128,11 @@
       "entrypoints": [
         { "name": "qpdf", "paths": ["bin/qpdf"] }
       ],
-      "requires": { "glibc": "2.34" }
+      "requires": { "glibc": "2.34" },
+      "fallback": {
+        "tool": "qpdf",
+        "platforms": { "linux-aarch64": "musl", "linux-x86_64": "musl" }
+      }
     },
     "quarto": {
       "description": "Scientific and technical publishing system",
@@ -102,7 +153,27 @@
       "entrypoints": [
         { "name": "quarto", "paths": ["bin/quarto"] }
       ],
-      "requires": { "glibc": "2.27" }
+      "requires": { "glibc": "2.27" },
+      "fallback": {
+        "tool": "quarto",
+        "platforms": { "linux-aarch64": "musl", "linux-x86_64": "musl" }
+      }
+    },
+    "tidy": {
+      "description": "HTML syntax checker and reformatter",
+      "homepage": "https://www.html-tidy.org",
+      "source": { "type": "r-tools", "tool": "tidy" },
+      "platforms": {
+        "macos-aarch64": "native",
+        "macos-x86_64": "native",
+        "linux-aarch64": "musl",
+        "linux-x86_64": "musl",
+        "windows-aarch64": "msvc",
+        "windows-x86_64": "msvc"
+      },
+      "entrypoints": [
+        { "name": "tidy", "paths": ["bin/tidy"] }
+      ]
     }
   }
 }

@@ -13,8 +13,7 @@ as well.
 `--available-versions <tool>` lists the released versions of a tool, newest
 first, and marks the installed version and the versions in the cache. Add a
 version requirement to list only the matching versions, e.g.
-`bin:quarto@~1.7`. rig does not check that every version has a build for this
-platform. This works in admin mode as well.
+`bin:quarto@~1.7`.
 
 With `--json`, rig prints a JSON array to the standard output, with one entry
 for each installed tool. The fields are `name`, `backend`, `id` (e.g.

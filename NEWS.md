@@ -1,14 +1,15 @@
 # rig 0.12.2-dev (development version)
 
+* New `rig tool` command to install, upgrade and run command line tools
+  often needed for R development: `bin:air`, `bin:checkbashisms`,
+  `bin:ghostscript`, `bin:jarl`, `bin:pandoc`, `bin:qpdf`, `bin:quarto`
+  and `bin:tidy`.
+
 # rig 0.12.1
 
 * `rig proj import` now keeps every entry of a `comment` in `Authors@R`,
   not only `ORCID` and `ROR`, and every URL of the `URL:` field, so
   `rig proj export` writes them back (#570).
-
-* New `rig tool` command to install, upgrade and run command line tools
-  often needed for R development: `bin:air`, `bin:jarl`, `bin:pandoc` and
-  `bin:quarto`, `bin::qpdf`.
 
 * New `RIG_DATA_DIR` environment variable and `data-dir` config entry to
   set rig's data directory. `RIG_R_INSTALL_DIR` now only moves the R

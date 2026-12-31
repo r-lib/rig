@@ -15,6 +15,7 @@ use crate::output::OUTPUT;
 
 mod bin;
 mod links;
+mod rtools;
 mod run;
 pub mod spec;
 mod store;
@@ -478,7 +479,7 @@ fn sc_tool_list_available_versions(args: &ArgMatches, tool: &str) -> Result<i32,
     let recipe = registry.get(&spec.name)?;
     let platform = store::current_platform();
     recipe.check_platform(&spec.name, &platform)?;
-    let versions = bin::released_versions(recipe, &spec.req)?;
+    let versions = bin::released_versions(recipe, &spec.name, &spec.req, &platform)?;
     // In admin mode there is no tool directory, so nothing is installed.
     let installed = store::read_installed(spec.backend, &spec.name)
         .ok()

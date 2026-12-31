@@ -3,7 +3,10 @@
 //!
 //! The registry says, for each tool, where its releases are, which file to
 //! download on each platform, and where its commands are in the unpacked
-//! archive. Only GitHub releases are supported for now.
+//! archive. A tool comes from its GitHub releases, or from the builds of
+//! r-hub/r-tools (see [`super::rtools`]). A tool with GitHub releases may
+//! also have r-tools builds as a fallback, for systems where the upstream
+//! builds do not run, e.g. Linux with musl or an old glibc.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -12,6 +15,7 @@ use std::path::{Path, PathBuf};
 use log::debug;
 use serde::Deserialize;
 
+use super::rtools;
 use super::spec::{Backend, VersionReq};
 use super::store::{
     cache_entry_dir, cache_receipt_path, cache_tool_dir, read_cache_entry, temp_sibling,
@@ -42,13 +46,56 @@ pub struct Recipe {
     #[serde(default)]
     pub homepage: String,
     pub source: Source,
-    /// Platform (`macos-aarch64`, ...) to asset name template.
+    /// Platform (`macos-aarch64`, ...) to asset name template, for GitHub
+    /// releases, or to r-tools build variant (`musl`, `native`, ...).
     pub platforms: BTreeMap<String, String>,
     pub entrypoints: Vec<EntrypointRecipe>,
-    /// What the system needs to run the tool, beyond a build for the
-    /// platform.
+    /// What the system needs to run the upstream builds, beyond a build
+    /// for the platform.
     #[serde(default)]
     pub requires: Requires,
+    /// r-tools builds to use where the upstream builds do not run.
+    #[serde(default)]
+    pub fallback: Option<RToolsBuilds>,
+    /// An interpreter that rig installs with the tool, e.g. perl for a perl
+    /// script, on the platforms the interpreter has builds for. Elsewhere
+    /// the tool uses the interpreter of the system.
+    #[serde(default)]
+    pub runtime: Option<Runtime>,
+}
+
+/// The r-tools builds of a tool.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RToolsBuilds {
+    /// The tool's name in r-tools.
+    pub tool: String,
+    /// Platform to build variant.
+    pub platforms: BTreeMap<String, String>,
+}
+
+/// An interpreter, from r-tools, that runs the tool's entry points.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Runtime {
+    /// The interpreter's name in r-tools.
+    pub tool: String,
+    /// Platform to build variant.
+    pub platforms: BTreeMap<String, String>,
+    /// Where to put the interpreter, in the tool's directory.
+    pub dir: String,
+    /// The interpreter's executable, relative to `dir`. `.exe` is added
+    /// on Windows.
+    pub command: String,
+}
+
+/// Where to get a tool for a platform.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Chosen<'a> {
+    /// The upstream GitHub releases, with the asset name template.
+    Github { template: &'a str },
+    /// The r-tools builds of `tool`, of `variant`.
+    RTools { tool: &'a str, variant: &'a str },
 }
 
 /// System requirements of a tool.
@@ -134,6 +181,11 @@ pub enum Source {
         /// The tag of a version, e.g. `v{version}`.
         tag: String,
     },
+    /// The builds of r-hub/r-tools.
+    RTools {
+        /// The tool's name in r-tools.
+        tool: String,
+    },
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -141,8 +193,12 @@ pub struct EntrypointRecipe {
     pub name: String,
     /// Where the executable may be, relative to the unpacked archive, after
     /// removing a single top level directory. The first that exists wins.
-    /// `.exe` is added on Windows.
+    /// `.exe` is added on Windows, unless `script` is set.
     pub paths: Vec<String>,
+    /// The entry point is a script, run by the tool's `runtime` or the
+    /// system's interpreter, not an executable.
+    #[serde(default)]
+    pub script: bool,
 }
 
 impl Registry {
@@ -188,50 +244,84 @@ impl Recipe {
     /// has a build for the platform, and that the system meets its
     /// requirements. `name` is the tool's name, for the error message.
     pub fn check_platform(&self, name: &str, platform: &str) -> Result<(), Box<dyn Error>> {
-        self.check_platform_with(name, platform, system_libc())
+        self.choose(name, platform).map(|_| ())
     }
 
-    fn check_platform_with(
+    /// Where to get the tool for `platform`, on this system.
+    pub fn choose(&self, name: &str, platform: &str) -> Result<Chosen<'_>, Box<dyn Error>> {
+        self.choose_with(name, platform, system_libc())
+    }
+
+    /// Where to get the tool for `platform`, with the C library `libc`:
+    /// the tool's own source if it has a build for the platform that runs
+    /// with `libc`, otherwise the fallback r-tools builds, if they have one.
+    fn choose_with(
         &self,
         name: &str,
         platform: &str,
         libc: &SystemLibc,
-    ) -> Result<(), Box<dyn Error>> {
-        self.asset_template(platform)?;
-        if platform.starts_with("linux-") {
-            if let Some(min) = &self.requires.glibc {
-                if let Err(msg) = check_glibc(min, libc) {
-                    bail!("{}{} {}", Backend::Bin.prefix(), name, msg);
+    ) -> Result<Chosen<'_>, Box<dyn Error>> {
+        let mut problem = None;
+        if let Some(value) = self.platforms.get(platform) {
+            let glibc = match self.requires.glibc.as_deref() {
+                Some(min) if platform.starts_with("linux-") => check_glibc(min, libc),
+                _ => Ok(()),
+            };
+            match glibc {
+                Ok(()) => {
+                    return Ok(match &self.source {
+                        Source::GithubRelease { .. } => Chosen::Github { template: value },
+                        Source::RTools { tool } => Chosen::RTools {
+                            tool,
+                            variant: value,
+                        },
+                    })
                 }
+                Err(msg) => problem = Some(msg),
             }
         }
-        Ok(())
-    }
-
-    pub fn asset_template(&self, platform: &str) -> Result<&str, Box<dyn Error>> {
-        match self.platforms.get(platform) {
-            Some(t) => Ok(t),
-            None => bail!(
-                "No build for {}. This tool is available for: {}.",
-                platform,
-                self.platforms
-                    .keys()
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
+        if let Some(fb) = &self.fallback {
+            if let Some(variant) = fb.platforms.get(platform) {
+                debug!("Using the r-tools build of {} for {}", name, platform);
+                return Ok(Chosen::RTools {
+                    tool: &fb.tool,
+                    variant,
+                });
+            }
         }
+        if let Some(msg) = problem {
+            bail!("{}{} {}", Backend::Bin.prefix(), name, msg);
+        }
+        let mut platforms: Vec<&String> = self.platforms.keys().collect();
+        if let Some(fb) = &self.fallback {
+            platforms.extend(fb.platforms.keys());
+        }
+        platforms.sort();
+        platforms.dedup();
+        bail!(
+            "No build for {}. This tool is available for: {}.",
+            platform,
+            platforms
+                .iter()
+                .map(|p| p.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
     }
 
+    /// The repository of a tool with GitHub releases, empty otherwise.
     fn repo(&self) -> &str {
         match &self.source {
             Source::GithubRelease { repo, .. } => repo,
+            Source::RTools { .. } => "",
         }
     }
 
+    /// The tag template of a tool with GitHub releases, empty otherwise.
     fn tag_template(&self) -> &str {
         match &self.source {
             Source::GithubRelease { tag, .. } => tag,
+            Source::RTools { .. } => "",
         }
     }
 
@@ -242,6 +332,9 @@ impl Recipe {
     /// The version of a tag, `None` if the tag does not fit the template.
     pub fn version_of_tag(&self, tag: &str) -> Option<String> {
         let template = self.tag_template();
+        if template.is_empty() {
+            return None;
+        }
         let (pre, post) = template.split_once("{version}")?;
         let version = tag.strip_prefix(pre)?.strip_suffix(post)?;
         if version.is_empty() || RPackageVersion::from_str(version).is_err() {
@@ -266,6 +359,8 @@ pub struct Resolved {
     pub name: String,
     pub version: String,
     pub url: String,
+    /// The expected sha256 of the download, if the source publishes it.
+    pub sha256: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -400,6 +495,7 @@ impl Recipe {
                 &self.tag_for(version),
                 &asset_template.replace("{version}", version),
             ),
+            sha256: None,
         }
     }
 
@@ -439,11 +535,24 @@ fn candidate_versions(
     versions.into_iter().map(|(_, v)| v).collect()
 }
 
-/// The released versions of a tool that match `req`, newest first: the
-/// latest release and the older versions from the tags. This does not
-/// check which versions have a build for the current platform, because that
-/// needs a request for each version.
-pub fn released_versions(recipe: &Recipe, req: &VersionReq) -> Result<Vec<String>, Box<dyn Error>> {
+/// The released versions of a tool that match `req`, newest first. For
+/// GitHub releases, the latest release and the older versions from the
+/// tags. This does not check which of these have a build for the platform,
+/// because that needs a request for each version. For r-tools builds, the
+/// versions with a build for `platform`.
+pub fn released_versions(
+    recipe: &Recipe,
+    name: &str,
+    req: &VersionReq,
+    platform: &str,
+) -> Result<Vec<String>, Box<dyn Error>> {
+    if let Chosen::RTools { tool, variant } = recipe.choose(name, platform)? {
+        let index = rtools::index(tool)?;
+        return Ok(rtools::versions(&index, req, platform, variant)
+            .into_iter()
+            .map(|(v, _)| v.to_string())
+            .collect());
+    }
     let latest = recipe.latest_version()?;
     let tags = list_tags(recipe.repo())?;
     Ok(released_from_tags(recipe, &tags, req, latest.as_deref()))
@@ -465,15 +574,20 @@ fn released_from_tags(
     out
 }
 
-/// Find the version of a tool to use for `req`, from GitHub: the newest
-/// version that matches `req` and has a build for `platform`.
+/// Find the version of a tool to use for `req`: the newest version that
+/// matches `req` and has a build for `platform`.
 pub fn resolve(
     recipe: &Recipe,
     name: &str,
     req: &VersionReq,
     platform: &str,
 ) -> Result<Resolved, Box<dyn Error>> {
-    let template = recipe.asset_template(platform)?;
+    let template = match recipe.choose(name, platform)? {
+        Chosen::Github { template } => template,
+        Chosen::RTools { tool, variant } => {
+            return resolve_rtools(name, tool, variant, req, platform)
+        }
+    };
     let prefix = Backend::Bin.prefix();
 
     if let Some(version) = req.exact() {
@@ -532,6 +646,34 @@ pub fn resolve(
     )
 }
 
+/// The newest r-tools build of `tool` that matches `req`, for `platform`.
+/// `name` is the tool's name in rig.
+fn resolve_rtools(
+    name: &str,
+    tool: &str,
+    variant: &str,
+    req: &VersionReq,
+    platform: &str,
+) -> Result<Resolved, Box<dyn Error>> {
+    let index = rtools::index(tool)?;
+    match rtools::versions(&index, req, platform, variant).first() {
+        Some((version, asset)) => Ok(Resolved {
+            name: name.to_string(),
+            version: version.to_string(),
+            url: asset.url.clone(),
+            sha256: Some(asset.sha256.clone()),
+        }),
+        None => bail!(
+            "No version of {}{} matches `{}` for {} \
+             (in the builds at https://github.com/r-hub/r-tools)",
+            Backend::Bin.prefix(),
+            name,
+            req.to_string().trim_start_matches('@'),
+            platform
+        ),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Download and unpack into the cache
 
@@ -558,11 +700,8 @@ fn archive_root(dir: &Path) -> Result<PathBuf, Box<dyn Error>> {
 pub fn find_entrypoints(recipe: &Recipe, root: &Path) -> Result<Vec<Entrypoint>, Box<dyn Error>> {
     let mut out = Vec::new();
     for ep in &recipe.entrypoints {
-        let found = ep
-            .paths
-            .iter()
-            .map(|p| exe_name(p))
-            .find(|p| root.join(p).is_file());
+        let name = |p: &String| if ep.script { p.clone() } else { exe_name(p) };
+        let found = ep.paths.iter().map(name).find(|p| root.join(p).is_file());
         match found {
             Some(path) => out.push(Entrypoint {
                 name: ep.name.clone(),
@@ -573,15 +712,144 @@ pub fn find_entrypoints(recipe: &Recipe, root: &Path) -> Result<Vec<Entrypoint>,
             None => bail!(
                 "Cannot find `{}` in the downloaded archive (looked for {})",
                 ep.name,
-                ep.paths
-                    .iter()
-                    .map(|p| exe_name(p))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                ep.paths.iter().map(name).collect::<Vec<_>>().join(", ")
             ),
         }
     }
     Ok(out)
+}
+
+/// Fail if `actual` is not the `expected` sha256 of `url`.
+fn check_sha256(url: &str, expected: Option<&str>, actual: &str) -> Result<(), Box<dyn Error>> {
+    match expected {
+        Some(exp) if !exp.eq_ignore_ascii_case(actual) => bail!(
+            "The sha256 of {} is {}, but it should be {}",
+            url,
+            actual,
+            exp
+        ),
+        _ => Ok(()),
+    }
+}
+
+/// Download `url` to `path`, and check its sha256 against `expected`.
+/// Returns the sha256.
+fn download_checked(
+    url: &str,
+    expected: Option<&str>,
+    path: &Path,
+) -> Result<String, Box<dyn Error>> {
+    crate::output::OUTPUT.status(&format!("Downloading {}", url));
+    let client = crate::utils::http_client();
+    crate::download::download_file(&client, url, path.as_os_str())?;
+    let actual = crate::utils::calculate_file_hash(path)?;
+    check_sha256(url, expected, &actual)?;
+    Ok(actual)
+}
+
+/// Where rig puts the wrappers that run entry points with a runtime.
+const WRAPPER_DIR: &str = "rig-bin";
+
+/// The wrapper that runs `script` with `interpreter`, both relative to the
+/// tool's directory, with `/`. The wrapper is in [`WRAPPER_DIR`], and finds
+/// the tool's directory from its own path, so the tool directory can move.
+fn wrapper_text(interpreter: &str, script: &str, windows: bool) -> String {
+    if windows {
+        let interpreter = interpreter.replace('/', "\\");
+        let script = script.replace('/', "\\");
+        format!(
+            "@echo off\r\n\
+             rem Written by rig.\r\n\
+             \"%~dp0..\\{}\" \"%~dp0..\\{}\" %*\r\n\
+             exit /b %ERRORLEVEL%\r\n",
+            interpreter, script
+        )
+    } else {
+        format!(
+            "#!/bin/sh\n\
+             # Written by rig.\n\
+             d=\"$(dirname \"$(readlink -f \"$0\")\")/..\"\n\
+             exec \"$d/{}\" \"$d/{}\" \"$@\"\n",
+            interpreter, script
+        )
+    }
+}
+
+/// The wrapper of the entry point `name`, relative to the tool's
+/// directory.
+fn wrapper_path(name: &str, windows: bool) -> String {
+    if windows {
+        format!("{}/{}.bat", WRAPPER_DIR, name)
+    } else {
+        format!("{}/{}", WRAPPER_DIR, name)
+    }
+}
+
+/// Install the runtime of `recipe` into `root`, if it has one for
+/// `platform`, and point `entrypoints` to wrappers that run them with it.
+/// `scratch` is a path prefix for temporary files.
+fn add_runtime(
+    recipe: &Recipe,
+    platform: &str,
+    root: &Path,
+    entrypoints: &mut [Entrypoint],
+    scratch: &Path,
+) -> Result<(), Box<dyn Error>> {
+    let rt = match &recipe.runtime {
+        Some(rt) => rt,
+        None => return Ok(()),
+    };
+    let variant = match rt.platforms.get(platform) {
+        Some(v) => v,
+        None => return Ok(()),
+    };
+    let index = rtools::index(&rt.tool)?;
+    let (version, asset) = rtools::versions(&index, &VersionReq::Any, platform, variant)
+        .first()
+        .cloned()
+        .ok_or_else(|| {
+            format!(
+                "No {} build for {} at https://github.com/r-hub/r-tools",
+                rt.tool, platform
+            )
+        })?;
+    debug!("Adding {} {} to the tool", rt.tool, version);
+
+    let download = temp_sibling(scratch, &format!("{}-download", rt.tool));
+    let unpack = temp_sibling(scratch, &format!("{}-unpack", rt.tool));
+    let result = (|| -> Result<(), Box<dyn Error>> {
+        download_checked(&asset.url, Some(&asset.sha256), &download)?;
+        crate::install::unpack_package(&download, &unpack)
+            .map_err(|err| format!("Cannot unpack {}: {}", asset.url, err))?;
+        let rt_root = archive_root(&unpack)?;
+        let command = exe_name(&rt.command);
+        if !rt_root.join(&command).is_file() {
+            bail!("Cannot find `{}` in {}", command, asset.url);
+        }
+        std::fs::rename(&rt_root, root.join(&rt.dir))?;
+
+        let windows = cfg!(windows);
+        let interpreter = format!("{}/{}", rt.dir, command);
+        std::fs::create_dir_all(root.join(WRAPPER_DIR))?;
+        for ep in entrypoints.iter_mut() {
+            let wrapper = wrapper_path(&ep.name, windows);
+            let path = root.join(&wrapper);
+            std::fs::write(&path, wrapper_text(&interpreter, &ep.path, windows))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
+            }
+            ep.path = wrapper;
+        }
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(&download);
+    let mut tmp = download.as_os_str().to_os_string();
+    tmp.push(".tmp");
+    let _ = std::fs::remove_file(&tmp);
+    let _ = std::fs::remove_dir_all(&unpack);
+    result
 }
 
 /// Download `resolved`, check it, unpack it into the cache, and write the
@@ -598,17 +866,16 @@ pub fn fetch(
     let download = temp_sibling(&dest, "download");
     let unpack = temp_sibling(&dest, "unpack");
     let result = (|| -> Result<CacheEntry, Box<dyn Error>> {
-        crate::output::OUTPUT.status(&format!("Downloading {}", resolved.url));
-        let client = crate::utils::http_client();
-        crate::download::download_file(&client, &resolved.url, download.as_os_str())?;
-
-        // Recorded in the receipt, not checked: the download is over HTTPS.
-        let actual = crate::utils::calculate_file_hash(&download)?;
+        // Checked if the source publishes a sha256, e.g. r-tools.
+        // Otherwise only recorded in the receipt: the download is over
+        // HTTPS.
+        let actual = download_checked(&resolved.url, resolved.sha256.as_deref(), &download)?;
 
         crate::install::unpack_package(&download, &unpack)
             .map_err(|err| format!("Cannot unpack {}: {}", resolved.url, err))?;
         let root = archive_root(&unpack)?;
-        let entrypoints = find_entrypoints(recipe, &root)?;
+        let mut entrypoints = find_entrypoints(recipe, &root)?;
+        add_runtime(recipe, platform, &root, &mut entrypoints, &dest)?;
 
         let receipt = Receipt {
             tool: ReceiptTool {
@@ -665,11 +932,25 @@ mod tests {
     #[test]
     fn embedded_registry_parses() {
         let reg = Registry::load().unwrap();
-        for name in ["air", "jarl", "pandoc", "qpdf", "quarto"] {
+        let new_glibc = SystemLibc::Glibc("2.39".to_string());
+        for name in [
+            "air",
+            "checkbashisms",
+            "ghostscript",
+            "jarl",
+            "pandoc",
+            "qpdf",
+            "quarto",
+            "tidy",
+        ] {
             let recipe = reg.get(name).unwrap();
             for p in PLATFORMS {
-                let t = recipe.asset_template(p).unwrap();
-                assert!(!t.is_empty(), "{} {}", name, p);
+                match recipe.choose_with(name, p, &new_glibc).unwrap() {
+                    Chosen::Github { template } => assert!(!template.is_empty()),
+                    Chosen::RTools { tool, variant } => {
+                        assert!(!tool.is_empty() && !variant.is_empty())
+                    }
+                }
             }
             assert!(!recipe.entrypoints.is_empty());
         }
@@ -690,39 +971,200 @@ mod tests {
         assert!(check_glibc("2.34", &SystemLibc::Unknown).is_ok());
     }
 
+    fn test_registry() -> Registry {
+        Registry::parse(
+            r#"{"format": 1, "tools": {
+              "t": {
+                "source": { "type": "github-release", "repo": "o/t", "tag": "v{version}" },
+                "platforms": { "linux-x86_64": "t-linux.zip", "macos-aarch64": "t-mac.zip" },
+                "entrypoints": [ { "name": "t", "paths": ["t"] } ],
+                "requires": { "glibc": "2.34" }
+              },
+              "f": {
+                "source": { "type": "github-release", "repo": "o/f", "tag": "v{version}" },
+                "platforms": { "linux-x86_64": "f-linux.zip", "macos-aarch64": "f-mac.zip" },
+                "entrypoints": [ { "name": "f", "paths": ["f"] } ],
+                "requires": { "glibc": "2.34" },
+                "fallback": { "tool": "f2", "platforms": { "linux-x86_64": "musl", "linux-aarch64": "musl" } }
+              },
+              "r": {
+                "source": { "type": "r-tools", "tool": "r2" },
+                "platforms": { "linux-x86_64": "musl", "windows-x86_64": "msvc" },
+                "entrypoints": [ { "name": "r", "paths": ["bin/r"] } ]
+              }
+            }}"#,
+        )
+        .unwrap()
+    }
+
     #[test]
     fn requirements_apply_on_linux_only() {
-        let reg = Registry::load().unwrap();
-        let qpdf = reg.get("qpdf").unwrap();
-        assert_eq!(qpdf.requires.glibc.as_deref(), Some("2.34"));
+        let reg = test_registry();
+        let t = reg.get("t").unwrap();
         let old = SystemLibc::Glibc("2.31".to_string());
-        let err = qpdf
-            .check_platform_with("qpdf", "linux-x86_64", &old)
+        let err = t
+            .choose_with("t", "linux-x86_64", &old)
             .unwrap_err()
             .to_string();
         assert_eq!(
             err,
-            "bin:qpdf needs glibc 2.34 or newer, this system has glibc 2.31"
+            "bin:t needs glibc 2.34 or newer, this system has glibc 2.31"
         );
-        assert!(qpdf
-            .check_platform_with("qpdf", "macos-aarch64", &old)
-            .is_ok());
-        assert!(qpdf
-            .check_platform_with("qpdf", "windows-x86_64", &old)
-            .is_ok());
+        assert_eq!(
+            t.choose_with("t", "macos-aarch64", &old).unwrap(),
+            Chosen::Github {
+                template: "t-mac.zip"
+            }
+        );
         let new = SystemLibc::Glibc("2.39".to_string());
-        assert!(qpdf
-            .check_platform_with("qpdf", "linux-aarch64", &new)
-            .is_ok());
+        assert!(t.choose_with("t", "linux-x86_64", &new).is_ok());
 
         // Tools without requirements run everywhere they have a build.
-        let pandoc = reg.get("pandoc").unwrap();
+        let pandoc = Registry::load().unwrap();
+        let pandoc = pandoc.get("pandoc").unwrap();
         assert!(pandoc
-            .check_platform_with("pandoc", "linux-x86_64", &SystemLibc::Musl)
+            .choose_with("pandoc", "linux-x86_64", &SystemLibc::Musl)
             .is_ok());
-        assert!(pandoc
-            .check_platform_with("pandoc", "solaris-sparc", &new)
+        assert!(pandoc.choose_with("pandoc", "solaris-sparc", &new).is_err());
+    }
+
+    #[test]
+    fn r_tools_fallback_where_upstream_does_not_run() {
+        let reg = test_registry();
+        let f = reg.get("f").unwrap();
+        let rtools = Chosen::RTools {
+            tool: "f2",
+            variant: "musl",
+        };
+        let new = SystemLibc::Glibc("2.39".to_string());
+        let old = SystemLibc::Glibc("2.31".to_string());
+        assert_eq!(
+            f.choose_with("f", "linux-x86_64", &new).unwrap(),
+            Chosen::Github {
+                template: "f-linux.zip"
+            }
+        );
+        assert_eq!(f.choose_with("f", "linux-x86_64", &old).unwrap(), rtools);
+        assert_eq!(
+            f.choose_with("f", "linux-x86_64", &SystemLibc::Musl)
+                .unwrap(),
+            rtools
+        );
+        // Unknown C library: assume the upstream build runs.
+        assert_eq!(
+            f.choose_with("f", "linux-x86_64", &SystemLibc::Unknown)
+                .unwrap(),
+            Chosen::Github {
+                template: "f-linux.zip"
+            }
+        );
+        // No upstream build for the platform at all.
+        assert_eq!(
+            f.choose_with("f", "linux-aarch64", &new).unwrap(),
+            Chosen::RTools {
+                tool: "f2",
+                variant: "musl"
+            }
+        );
+        assert_eq!(
+            f.choose_with("f", "macos-aarch64", &SystemLibc::Unknown)
+                .unwrap(),
+            Chosen::Github {
+                template: "f-mac.zip"
+            }
+        );
+        let err = f
+            .choose_with("f", "windows-x86_64", &new)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            err,
+            "No build for windows-x86_64. This tool is available for: \
+             linux-aarch64, linux-x86_64, macos-aarch64."
+        );
+    }
+
+    #[test]
+    fn r_tools_source() {
+        let reg = test_registry();
+        let r = reg.get("r").unwrap();
+        assert_eq!(
+            r.choose_with("r", "linux-x86_64", &SystemLibc::Musl)
+                .unwrap(),
+            Chosen::RTools {
+                tool: "r2",
+                variant: "musl"
+            }
+        );
+        assert_eq!(
+            r.choose_with("r", "windows-x86_64", &SystemLibc::Unknown)
+                .unwrap(),
+            Chosen::RTools {
+                tool: "r2",
+                variant: "msvc"
+            }
+        );
+        assert!(r
+            .choose_with("r", "macos-aarch64", &SystemLibc::Unknown)
             .is_err());
+        assert_eq!(r.version_of_tag("1.0.0"), None);
+    }
+
+    #[test]
+    fn embedded_fallbacks() {
+        let reg = Registry::load().unwrap();
+        for name in ["air", "qpdf", "quarto"] {
+            let recipe = reg.get(name).unwrap();
+            for p in ["linux-x86_64", "linux-aarch64"] {
+                assert_eq!(
+                    recipe.choose_with(name, p, &SystemLibc::Musl).unwrap(),
+                    Chosen::RTools {
+                        tool: name,
+                        variant: "musl"
+                    }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn sha256_check() {
+        assert!(check_sha256("u", None, "abc").is_ok());
+        assert!(check_sha256("u", Some("abc"), "abc").is_ok());
+        assert!(check_sha256("u", Some("ABC"), "abc").is_ok());
+        let err = check_sha256("u", Some("abd"), "abc")
+            .unwrap_err()
+            .to_string();
+        assert_eq!(err, "The sha256 of u is abc, but it should be abd");
+    }
+
+    #[test]
+    fn wrappers() {
+        assert_eq!(
+            wrapper_text("perl/bin/perl", "bin/checkbashisms", false),
+            "#!/bin/sh\n# Written by rig.\n\
+             d=\"$(dirname \"$(readlink -f \"$0\")\")/..\"\n\
+             exec \"$d/perl/bin/perl\" \"$d/bin/checkbashisms\" \"$@\"\n"
+        );
+        assert_eq!(
+            wrapper_text("perl/bin/perl.exe", "bin/checkbashisms", true),
+            "@echo off\r\nrem Written by rig.\r\n\
+             \"%~dp0..\\perl\\bin\\perl.exe\" \"%~dp0..\\bin\\checkbashisms\" %*\r\n\
+             exit /b %ERRORLEVEL%\r\n"
+        );
+        assert_eq!(wrapper_path("cb", false), "rig-bin/cb");
+        assert_eq!(wrapper_path("cb", true), "rig-bin/cb.bat");
+    }
+
+    #[test]
+    fn script_entrypoints_get_no_exe() {
+        let reg = Registry::load().unwrap();
+        let cb = reg.get("checkbashisms").unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("bin")).unwrap();
+        std::fs::write(tmp.path().join("bin/checkbashisms"), "").unwrap();
+        let eps = find_entrypoints(cb, tmp.path()).unwrap();
+        assert_eq!(eps[0].path, "bin/checkbashisms");
     }
 
     #[test]

@@ -28,18 +28,8 @@ rig tool list --available-versions bin:pandoc
 rig tool list --available-versions "bin:quarto@>=1.7"
 ```
 
-rig downloads the tools from their own GitHub releases, for macOS, Linux
-and Windows, on x86_64 and arm64. It checks the downloads against the
-SHA-256 checksums that GitHub publishes.
-
-Some tools need a newer system. The Linux builds of `bin:qpdf` need glibc
-2.34 or newer, so rig does not offer it on RHEL 8, Debian 11, Ubuntu 20.04
-or musl-based systems like Alpine Linux. `bin:quarto` needs glibc 2.27 or
-newer, `bin:air` glibc 2.28 or newer.
-
-External tools have the `bin:` prefix, because some of them, e.g. `quarto`
-and `pandoc`, are also names of R packages. Later `rig tool` will also
-install command line tools from R packages, these will not have a prefix.
+External tools have the `bin:` prefix. rig downloads external tools from
+their GitHub releases, or from [r-hub/r-tools](https://github.com/r-hub/r-tools).
 
 ## Installing tools
 
