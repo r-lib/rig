@@ -305,6 +305,85 @@ pub fn replace_dir(new: &Path, dest: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Copy the directory `src` to `dst`, which must not exist, for an admin-mode
+/// install. Unlike `link_package_tree()`, this never hard-links or clones a
+/// file: the copies belong to the user running rig (root, in admin mode),
+/// not to the owner of the cache, who could otherwise change a tool that
+/// other users run. Symbolic links are copied as links. On Unix everyone can
+/// read the files, and run the ones the owner can run.
+pub fn copy_tree(src: &Path, dst: &Path) -> Result<(), Box<dyn Error>> {
+    std::fs::create_dir_all(dst)?;
+    set_mode(dst, true)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        let file_type = entry.file_type()?;
+        if file_type.is_dir() {
+            copy_tree(&from, &to)?;
+        } else if file_type.is_symlink() {
+            copy_symlink(&from, &to)?;
+        } else {
+            copy_file(&from, &to)?;
+        }
+    }
+    Ok(())
+}
+
+/// Copy a regular file into a new file. Not `std::fs::copy()`: on macOS
+/// that clones the file, and a clone made by root keeps the owner of the
+/// original.
+fn copy_file(from: &Path, to: &Path) -> Result<(), Box<dyn Error>> {
+    let mut input = std::fs::File::open(from)?;
+    let mut output = std::fs::File::create(to)?;
+    std::io::copy(&mut input, &mut output)?;
+    drop(output);
+    set_mode(to, is_executable(&input.metadata()?))?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn is_executable(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode() & 0o100 != 0
+}
+
+#[cfg(windows)]
+fn is_executable(_meta: &std::fs::Metadata) -> bool {
+    false
+}
+
+/// `0755` for a directory or an executable, `0644` otherwise.
+#[cfg(unix)]
+fn set_mode(path: &Path, executable: bool) -> Result<(), Box<dyn Error>> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = if executable { 0o755 } else { 0o644 };
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn set_mode(_path: &Path, _executable: bool) -> Result<(), Box<dyn Error>> {
+    Ok(())
+}
+
+#[cfg(unix)]
+fn copy_symlink(from: &Path, to: &Path) -> Result<(), Box<dyn Error>> {
+    std::os::unix::fs::symlink(std::fs::read_link(from)?, to)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn copy_symlink(from: &Path, to: &Path) -> Result<(), Box<dyn Error>> {
+    let target = std::fs::read_link(from)?;
+    if from.is_dir() {
+        std::os::windows::fs::symlink_dir(target, to)?;
+    } else {
+        std::os::windows::fs::symlink_file(target, to)?;
+    }
+    Ok(())
+}
+
 /// The current time, for `installed-at`.
 pub fn now() -> String {
     jiff::Timestamp::now().to_string()
@@ -386,5 +465,40 @@ mod tests {
     fn cache_receipt_is_next_to_the_entry() {
         let p = cache_receipt_path(Path::new("/c/tools/bin/pandoc/3.14-macos-aarch64"));
         assert_eq!(p, Path::new("/c/tools/bin/pandoc/3.14-macos-aarch64.toml"));
+    }
+
+    #[test]
+    fn copy_tree_copies_files_and_links() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        std::fs::create_dir_all(src.join("bin")).unwrap();
+        std::fs::write(src.join("bin/tool"), "#!/bin/sh\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(src.join("bin/tool"), std::fs::Permissions::from_mode(0o700))
+                .unwrap();
+            std::os::unix::fs::symlink("bin/tool", src.join("link")).unwrap();
+        }
+        let dst = tmp.path().join("dst");
+        copy_tree(&src, &dst).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dst.join("bin/tool")).unwrap(),
+            "#!/bin/sh\n"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            let meta = std::fs::metadata(dst.join("bin/tool")).unwrap();
+            // everyone can read and run it
+            assert_eq!(meta.permissions().mode() & 0o777, 0o755);
+            // a new file, not a hard link to the cache
+            let orig = std::fs::metadata(src.join("bin/tool")).unwrap();
+            assert_ne!(meta.ino(), orig.ino());
+            assert_eq!(
+                std::fs::read_link(dst.join("link")).unwrap(),
+                Path::new("bin/tool")
+            );
+        }
     }
 }

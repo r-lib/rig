@@ -51,8 +51,9 @@ configuration file takes precedence over rig's built-in default.
 
 - `tool-dir` (`RIG_TOOL_DIR`): the directory of the tools that [`rig tool`](tool.qmd)
   installs. Defaults to `tools` in the data directory, i.e.
-  `~/.local/share/rig/tools` (`%APPDATA%\rig\data\tools` on Windows). `rig tool`
-  only works in user mode for now.
+  `~/.local/share/rig/tools` (`%APPDATA%\rig\data\tools` on Windows), in user
+  mode, and to `/opt/rig/tools` (`C:\Program Files\R\rig-tools` on Windows) in
+  admin mode.
 
 - `download-dir` (`RIG_DOWNLOAD_DIR`): the directory rig downloads the R (and
   on Windows the Rtools) installers into, before installing them. Defaults

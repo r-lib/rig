@@ -959,10 +959,10 @@ SCRIPT
     export RIG_TOOL_DIR="$tmp/tools" RIG_BINARY_DIR="$tmp/bin" RIG_CACHE_DIR="$tmp/cache"
     EXE=""
 
-    # admin mode is not supported yet
-    run rig -q --admin tool list
-    [[ "$status" -ne 0 ]]
-    echo "$output" | grep -q "user mode"
+    # admin mode uses the same overrides
+    run rig -q --admin tool dir
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "tools"
 
     # the available tools, in any mode
     run rig -q --admin tool list --available
@@ -1044,4 +1044,36 @@ SCRIPT
     [[ ! -e "$RIG_BINARY_DIR/quarto$EXE" ]]
     run rig -q --user tool list --json
     [[ "$output" = "[]" ]]
+}
+
+@test "tool in admin mode" {
+    tmp="$BATS_TEST_TMPDIR"
+    export RIG_TOOL_DIR="$tmp/tools" RIG_BINARY_DIR="$tmp/bin" RIG_CACHE_DIR="$tmp/cache"
+
+    run rig -q --admin tool install bin:air
+    [[ "$status" -eq 0 ]]
+    run "$RIG_BINARY_DIR/air" --version
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "air"
+
+    # the installed tool is a copy owned by root, not a link into the cache
+    target="$(readlink "$RIG_BINARY_DIR/air")"
+    [[ "$target" == "$RIG_TOOL_DIR/bin/air/"* ]]
+    [[ "$(stat -f %u "$target")" -eq 0 ]]
+
+    # nothing in the user's cache belongs to root
+    [[ -z "$(find "$RIG_CACHE_DIR" -user 0)" ]]
+
+    run rig -q --admin tool list
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "^bin:air "
+
+    # already installed, nothing to do
+    run rig -q --admin tool install bin:air
+    [[ "$status" -eq 0 ]]
+
+    run rig -q --admin tool uninstall bin:air
+    [[ "$status" -eq 0 ]]
+    [[ ! -e "$RIG_BINARY_DIR/air" ]]
+    [[ ! -e "$RIG_TOOL_DIR/bin/air" ]]
 }

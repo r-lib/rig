@@ -170,10 +170,10 @@ expected_platform() {
     export RIG_TOOL_DIR="$tmp/tools" RIG_BINARY_DIR="$tmp/bin" RIG_CACHE_DIR="$tmp/cache"
     EXE=""
 
-    # admin mode is not supported yet
-    run rig -q --admin tool list
-    [[ "$status" -ne 0 ]]
-    echo "$output" | grep -q "user mode"
+    # admin mode uses the same overrides
+    run rig -q --admin tool dir
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "tools"
 
     # the available tools, in any mode
     run rig -q --admin tool list --available

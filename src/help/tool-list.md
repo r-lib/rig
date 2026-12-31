@@ -7,8 +7,7 @@ also shows the tool directories and the links of the commands.
 
 `--available` lists the tools that rig can install on this platform instead,
 with a short description and the tool's homepage. Tools that need a newer
-system, e.g. a newer glibc on Linux, are left out. This works in admin mode
-as well.
+system, e.g. a newer glibc on Linux, are left out.
 
 `--available-versions <tool>` lists the released versions of a tool, newest
 first, and marks the installed version and the versions in the cache. Add a

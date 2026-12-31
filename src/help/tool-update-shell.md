@@ -9,6 +9,10 @@ find the commands.
 
 `rig tool install` does this automatically, unless you use `--without-path`.
 
+In admin mode the binary directory is the directory of R's quick links,
+`/usr/local/bin` (`C:\Program Files\R\bin` on Windows), which is already on the
+`PATH`, so this does nothing.
+
 ## Examples
 
 ```sh

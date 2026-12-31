@@ -1,15 +1,13 @@
 R development often needs programs besides R: Quarto and Pandoc to render
 documents, Air to format R code, Jarl to lint it.
-`rig tool` installs these programs into your home directory, keeps them up
+`rig tool` installs these programs, keeps them up
 to date, and runs any version of them on demand. It works like
 [`uv tool`](https://docs.astral.sh/uv/concepts/tools/), the tool manager of
 the uv Python package manager.
 
-::: {.callout-note}
-`rig tool` only works in [user mode](admin-vs-user-mode.qmd) for now.
-Switch to user mode with `rig system user-mode`, or add `--user` to the
-commands. Admin mode support will come later.
-:::
+`rig tool` works in both [user mode and admin mode](admin-vs-user-mode.qmd).
+In user mode it installs the tools into your home directory, in admin mode
+it installs them for all users of the machine, next to R.
 
 ## Available tools
 
@@ -38,11 +36,21 @@ rig tool install bin:quarto bin:pandoc
 ```
 
 rig puts each tool into its own directory (`rig tool dir` shows where), and
-links its commands into the binary directory, `~/.local/bin`
-(`%USERPROFILE%\.local\bin` on Windows). This is the same directory that
-holds the quick links of R in user mode, so it is probably on your `PATH`
-already. If it is not, `rig tool install` adds it, or you can run
-`rig tool update-shell`.
+links its commands into the binary directory, next to the quick links of R:
+
+| Mode, platform        | Tools                           | Commands                     |
+|-----------------------|---------------------------------|------------------------------|
+| user, macOS and Linux | `~/.local/share/rig/tools`      | `~/.local/bin`               |
+| user, Windows         | `%APPDATA%\rig\data\tools`      | `%USERPROFILE%\.local\bin`   |
+| admin, macOS and Linux | `/opt/rig/tools`                | `/usr/local/bin`             |
+| admin, Windows        | `C:\Program Files\R\rig-tools`  | `C:\Program Files\R\bin`     |
+
+In user mode the binary directory is probably on your `PATH` already. If it
+is not, `rig tool install` adds it, or you can run `rig tool update-shell`.
+
+In admin mode rig downloads the tools as you, into your cache, then uses
+`sudo` (an administrator prompt on Windows) to copy them into place. Only
+`rig tool install`, `rig tool upgrade` and `rig tool uninstall` need this.
 
 `rig tool list` shows the installed tools and their commands:
 

@@ -1,12 +1,18 @@
 //! `rig tool`: install and run command line tools, like `uv tool`.
 //!
-//! For now only external tools (`bin:` prefix, see [`bin`]) in user mode.
+//! For now only external tools (`bin:` prefix, see [`bin`]).
 //! The registry also defines groups of tools (`@` prefix, e.g. `@check`),
 //! for installing, upgrading and uninstalling several tools at once.
 //! One version of a tool is installed in the tool directory and linked into
 //! the binary directory. Every version rig downloads stays in the cache,
 //! unpacked, so switching versions and `rig tool run tool@version` are fast
 //! and work offline.
+//!
+//! In admin mode the tools are installed system-wide, see
+//! `crate::utils::get_tool_dir()`, and the links go next to R's quick
+//! links. rig downloads them as the user, into the user's cache, then
+//! re-runs itself with `sudo` (or gsudo) to copy them into place, see
+//! [`AdminPlan`].
 
 use std::collections::HashSet;
 use std::error::Error;
@@ -23,10 +29,78 @@ mod run;
 pub mod spec;
 mod store;
 
+use crate::utils::Mode;
 use bin::Registry;
 use links::LinkOwner;
 use spec::{Backend, ToolArg, ToolSpec, VersionReq, GROUP_PREFIX};
-use store::{CacheEntry, Receipt};
+use store::{CacheEntry, Entrypoint, Receipt};
+
+/// The environment variable that passes an [`AdminPlan`] to the elevated
+/// rig.
+const PLAN_ENV: &str = "RIG_TOOL_PLAN";
+
+/// The tools to install in admin mode, from the user's cache. The rig
+/// process of the user resolves and downloads them, and the elevated rig
+/// only copies them into place, without the network, and without writing
+/// to the user's cache.
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct AdminPlan {
+    items: Vec<PlanItem>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PlanItem {
+    /// The unpacked tool in the cache.
+    cache_dir: PathBuf,
+    requirement: String,
+    force: bool,
+}
+
+/// Whether this rig must collect an [`AdminPlan`] and hand it to an elevated
+/// rig, instead of installing the tools itself.
+fn needs_admin_plan() -> Result<bool, Box<dyn Error>> {
+    Ok(crate::utils::get_mode()? == Mode::Admin && !crate::escalate::is_elevated_now())
+}
+
+/// Re-run rig elevated, to carry out `plan`. Does not return if the
+/// elevated rig succeeds.
+fn escalate_plan(plan: &AdminPlan, task: &str) -> Result<(), Box<dyn Error>> {
+    std::env::set_var(PLAN_ENV, serde_json::to_string(plan)?);
+    crate::escalate::escalate(task)?;
+    // Only here if escalate() did not re-run rig, i.e. we are elevated
+    // after all: then do the work here.
+    apply_admin_plan()?;
+    Ok(())
+}
+
+/// In the elevated rig: install the tools of the plan the user's rig made,
+/// if there is one. Returns whether there was a plan.
+fn apply_admin_plan() -> Result<bool, Box<dyn Error>> {
+    if crate::utils::get_mode()? != Mode::Admin || !crate::escalate::is_elevated_now() {
+        return Ok(false);
+    }
+    let Some(text) = std::env::var_os(PLAN_ENV) else {
+        return Ok(false);
+    };
+    std::env::remove_var(PLAN_ENV);
+    let plan: AdminPlan = serde_json::from_str(&text.to_string_lossy())
+        .map_err(|err| format!("Invalid {}: {}", PLAN_ENV, err))?;
+    for item in &plan.items {
+        let receipt = Receipt::read(&store::cache_receipt_path(&item.cache_dir))?;
+        let entry = CacheEntry {
+            dir: item.cache_dir.clone(),
+            receipt,
+        };
+        let backend = entry
+            .receipt
+            .tool
+            .backend()
+            .ok_or_else(|| format!("Unknown tool backend `{}`", entry.receipt.tool.backend))?;
+        let installed = store::read_installed(backend, &entry.receipt.tool.name)?;
+        install_entry(&entry, &item.requirement, installed.as_ref(), item.force)?;
+    }
+    Ok(true)
+}
 
 pub fn sc_tool(args: &ArgMatches, _mainargs: &ArgMatches) -> Result<i32, Box<dyn Error>> {
     match args.subcommand() {
@@ -176,23 +250,15 @@ fn requirement_of(receipt: &Receipt) -> Result<VersionReq, Box<dyn Error>> {
     }
 }
 
-/// Install the cached version `entry`, replacing the installed version, if
-/// any, and update the links.
-fn install_entry(
-    entry: &CacheEntry,
-    requirement: &str,
-    installed: Option<&Receipt>,
-    force: bool,
-) -> Result<(), Box<dyn Error>> {
-    let tool = &entry.receipt.tool;
+/// Check that the links of the commands of `tool` can be made, and return
+/// its entry points with the links filled in. Changes nothing.
+fn check_links(tool: &store::ReceiptTool, force: bool) -> Result<Vec<Entrypoint>, Box<dyn Error>> {
     let backend = tool
         .backend()
         .ok_or_else(|| format!("Unknown tool backend `{}`", tool.backend))?;
     let tool_dir = crate::utils::get_tool_dir()?;
     let install_dir = store::tool_install_dir(backend, &tool.name)?;
     let bin_dir = binary_dir()?;
-
-    // Check the links first, so nothing changes if one is in the way.
     let mut entrypoints = tool.entrypoints.clone();
     for ep in &mut entrypoints {
         links::check_name(&ep.name)?;
@@ -220,6 +286,27 @@ fn install_entry(
         }
         ep.install_path = link.to_string_lossy().to_string();
     }
+    Ok(entrypoints)
+}
+
+/// Install the cached version `entry`, replacing the installed version, if
+/// any, and update the links.
+fn install_entry(
+    entry: &CacheEntry,
+    requirement: &str,
+    installed: Option<&Receipt>,
+    force: bool,
+) -> Result<(), Box<dyn Error>> {
+    let tool = &entry.receipt.tool;
+    let backend = tool
+        .backend()
+        .ok_or_else(|| format!("Unknown tool backend `{}`", tool.backend))?;
+    let tool_dir = crate::utils::get_tool_dir()?;
+    let install_dir = store::tool_install_dir(backend, &tool.name)?;
+    let bin_dir = binary_dir()?;
+
+    // Check the links first, so nothing changes if one is in the way.
+    let entrypoints = check_links(tool, force)?;
 
     // Put the files in place: a new directory, then swap it in.
     if let Some(parent) = install_dir.parent() {
@@ -235,8 +322,14 @@ fn install_entry(
             ..tool.clone()
         },
     };
-    let staged = crate::install::link_package_tree(&entry.dir, &tmp)
-        .and_then(|_| receipt.write(&tmp.join(store::RECEIPT_FILE)));
+    // In admin mode the tool is shared by all users, so it gets its own
+    // copy of the files, not links to the cache of one user.
+    let copied = if crate::utils::get_mode()? == Mode::Admin {
+        store::copy_tree(&entry.dir, &tmp)
+    } else {
+        crate::install::link_package_tree(&entry.dir, &tmp)
+    };
+    let staged = copied.and_then(|_| receipt.write(&tmp.join(store::RECEIPT_FILE)));
     if let Err(err) = staged {
         let _ = std::fs::remove_dir_all(&tmp);
         bail!("Cannot install {}: {}", tool.id(), err);
@@ -271,7 +364,12 @@ fn install_entry(
     Ok(())
 }
 
+/// Put the binary directory on the PATH. Only in user mode: R's quick links
+/// are already on the PATH in admin mode.
 fn check_path() -> Result<(), Box<dyn Error>> {
+    if crate::utils::get_mode()? == Mode::Admin {
+        return Ok(());
+    }
     #[cfg(unix)]
     crate::utils::check_local_bin_path()?;
     #[cfg(windows)]
@@ -283,6 +381,10 @@ fn check_path() -> Result<(), Box<dyn Error>> {
 
 fn sc_tool_install(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
     crate::utils::set_skip_path_setup(args.get_flag("without-path"));
+    if apply_admin_plan()? {
+        return Ok(0);
+    }
+    let mut plan = needs_admin_plan()?.then(AdminPlan::default);
     let force = args.get_flag("force");
     let reinstall = args.get_flag("reinstall");
     let registry = Registry::load()?;
@@ -332,15 +434,31 @@ fn sc_tool_install(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
                 continue;
             }
         }
-        install_entry(
-            &entry,
-            &requirement_text(&spec.req),
-            installed.as_ref(),
-            force,
-        )?;
+        match &mut plan {
+            Some(plan) => {
+                check_links(&entry.receipt.tool, force)?;
+                plan.items.push(PlanItem {
+                    cache_dir: entry.dir,
+                    requirement: requirement_text(&spec.req),
+                    force,
+                });
+            }
+            None => install_entry(
+                &entry,
+                &requirement_text(&spec.req),
+                installed.as_ref(),
+                force,
+            )?,
+        }
         changed = true;
     }
 
+    if let Some(plan) = plan {
+        if !plan.items.is_empty() {
+            escalate_plan(&plan, "installing tools")?;
+        }
+        return Ok(0);
+    }
     if changed {
         check_path()?;
     }
@@ -375,6 +493,9 @@ fn uninstall_one(backend: Backend, name: &str) -> Result<(), Box<dyn Error>> {
 }
 
 fn sc_tool_uninstall(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
+    if crate::utils::get_mode()? == Mode::Admin {
+        crate::escalate::escalate("uninstalling tools")?;
+    }
     if args.get_flag("all") {
         let tools = store::installed_tools()?;
         if tools.is_empty() {
@@ -408,6 +529,10 @@ fn sc_tool_uninstall(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
 
 fn sc_tool_upgrade(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
     crate::utils::set_skip_path_setup(args.get_flag("without-path"));
+    if apply_admin_plan()? {
+        return Ok(0);
+    }
+    let mut plan = needs_admin_plan()?.then(AdminPlan::default);
     let registry = Registry::load()?;
     let platform = store::current_platform();
     let all = args.get_flag("all");
@@ -460,8 +585,24 @@ fn sc_tool_upgrade(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
             ));
             continue;
         }
-        install_entry(&entry, &rc.tool.requirement, Some(&rc), false)?;
+        match &mut plan {
+            Some(plan) => {
+                check_links(&entry.receipt.tool, false)?;
+                plan.items.push(PlanItem {
+                    cache_dir: entry.dir,
+                    requirement: rc.tool.requirement.clone(),
+                    force: false,
+                });
+            }
+            None => install_entry(&entry, &rc.tool.requirement, Some(&rc), false)?,
+        }
         changed = true;
+    }
+    if let Some(plan) = plan {
+        if !plan.items.is_empty() {
+            escalate_plan(&plan, "upgrading tools")?;
+        }
+        return Ok(0);
     }
     if changed {
         check_path()?;
@@ -609,7 +750,6 @@ fn sc_tool_list_available_versions(args: &ArgMatches, tool: &str) -> Result<i32,
     let platform = store::current_platform();
     recipe.check_platform(&spec.name, &platform)?;
     let versions = bin::released_versions(recipe, &spec.name, &spec.req, &platform)?;
-    // In admin mode there is no tool directory, so nothing is installed.
     let installed = store::read_installed(spec.backend, &spec.name)
         .ok()
         .flatten()
@@ -757,8 +897,6 @@ fn sc_tool_run(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
 
 fn sc_tool_dir(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
     let dir = if args.get_flag("bin") {
-        // Same check as the other commands, so admin mode gets the hint.
-        crate::utils::get_tool_dir()?;
         binary_dir()?
     } else {
         crate::utils::get_tool_dir()?
@@ -768,7 +906,14 @@ fn sc_tool_dir(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
 }
 
 fn sc_tool_update_shell() -> Result<i32, Box<dyn Error>> {
-    crate::utils::get_tool_dir()?;
+    if crate::utils::get_mode()? == Mode::Admin {
+        OUTPUT.info(&format!(
+            "Admin mode: the tools are linked into {}, next to R's quick links, \
+             nothing to do",
+            binary_dir()?.display()
+        ));
+        return Ok(0);
+    }
     #[cfg(unix)]
     crate::utils::add_local_bin_to_path()?;
     #[cfg(windows)]

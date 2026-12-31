@@ -17,14 +17,21 @@ install`, `rig tool upgrade` and `rig tool uninstall`, see [Tool groups](#tool-g
 
 Each tool has one installed version, in its own directory in the tool
 directory (see `rig tool dir`). rig links its commands into the binary
-directory, `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows), next to the
-quick links of R. rig keeps every version it downloads in its cache, so
-switching to another version, or running another version with `rig tool run`,
-does not need to download it again.
+directory, next to the quick links of R. rig keeps every version it
+downloads in its cache, so switching to another version, or running another
+version with `rig tool run`, does not need to download it again.
 
-`rig tool` only works in [user mode](../admin-vs-user-mode.qmd) for now. Switch to user mode with `rig
-system user-mode`, or use the `--user` flag. Admin mode support will come
-later.
+`rig tool` works in both [user mode and admin mode](../admin-vs-user-mode.qmd):
+
+- In user mode the tools go into your home directory,
+  `~/.local/share/rig/tools` (`%APPDATA%\rig\data\tools` on Windows), and their
+  commands into `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows).
+- In admin mode the tools are installed for all users, into `/opt/rig/tools`
+  (`C:\Program Files\R\rig-tools` on Windows), and their commands go into
+  `/usr/local/bin` (`C:\Program Files\R\bin` on Windows). rig downloads the
+  tools as you, into your cache, then uses `sudo` (an administrator prompt on
+  Windows) to install them. `rig tool install`, `rig tool upgrade` and `rig tool
+  uninstall` need this, the other commands do not.
 
 To pick a version, add it after an `@`: `bin:pandoc@3.8` is exactly version
 3.8, `bin:pandoc@latest` is the newest version. You can also use a
