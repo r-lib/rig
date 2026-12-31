@@ -3,18 +3,18 @@ List the installed or the available tools [alias: ls]
 ## Description
 
 List the installed tools, with their versions and commands, and the R
-version of R package tools. `--show-paths` also shows the tool directories
-and the links of the commands.
+version they use, if they are R packages. `--show-paths` also shows the tool
+directories and the links of the commands.
 
-`--available` lists the tools that rig can install on this platform instead,
-with a short description and the tool's homepage. Tools that need a newer
-system, e.g. a newer glibc on Linux, are left out. R packages are not
-listed: any package with commands can be a tool, and the repository
+`--available` lists the [external tools](#external-tools) that rig can install on this platform
+instead, with a short description and the tool's homepage. Tools that need
+a newer system, e.g. a newer glibc on Linux, are left out. R packages are
+not listed: any package with commands can be a tool, and the repository
 metadata does not say which packages have commands.
 
-`--available-versions <tool>` lists the released versions of a tool, newest
-first, and marks the installed version and the versions in the cache. Add a
-version requirement to list only the matching versions, e.g.
+`--available-versions <tool>` lists the released versions of an external
+tool, newest first, and marks the installed version and the versions in the
+cache. Add a version requirement to list only the matching versions, e.g.
 `bin:quarto@~1.7`. It only works for `bin:` tools: whether an R package has
 commands can change from version to version, and the repository metadata
 does not say which versions have them.

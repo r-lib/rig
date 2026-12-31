@@ -1,148 +1,266 @@
-R development often needs programs besides R: Quarto and Pandoc to render
-documents, Air to format R code, Jarl to lint it. Some R packages also come
-with command line apps.
-`rig tool` installs these programs, keeps them up
-to date, and runs any version of them on demand.
+Some R packages come with command line apps: commands that you run from a
+terminal, without starting R first. `rig tool` installs these commands, keeps
+them up to date, and can also run them without installing them.
+
+For example, the [btw](https://github.com/posit-dev/btw) package has a `btw`
+command, which prints R documentation and information about R packages:
+
+```sh
+rig tool install btw
+btw docs --help
+```
+
+Each tool has its own package library and its own R version. Installing or
+upgrading a tool does not change the packages you use in R, and updating
+those packages does not break the tool.
+
+`rig tool` can also install some programs that are not R packages, but are
+often needed for R development, like Quarto, Pandoc and Air. Their names start
+with `bin:`, see [External tools](#external-tools) below.
 
 `rig tool` works in both [user mode and admin mode](admin-vs-user-mode.qmd).
 In user mode it installs the tools into your home directory, in admin mode
-it installs them for all users of the machine, next to R.
-
-## Available tools
-
-`rig tool list --available` lists the tools that rig can install on your
-platform:
-
-```sh
-rig tool list --available
-```
-
-`rig tool list --available-versions` lists the released versions of a tool,
-newest first. Add a version requirement to see only the matching versions:
-
-```sh
-rig tool list --available-versions bin:pandoc
-rig tool list --available-versions "bin:quarto@>=1.7"
-```
-
-rig downloads external tools from their GitHub releases, or from
-[r-hub/r-tools](https://github.com/r-hub/r-tools).
-
-External tools have the `bin:` prefix, because some of them, e.g. `quarto`
-and `pandoc`, are also names of R packages. The command line apps of R
-packages have no prefix, see [R package tools](#r-package-tools) below.
+it installs them for all users of the machine.
 
 ## Installing tools
 
+Give the name of the package to `rig tool install`:
+
 ```sh
-rig tool install bin:quarto bin:pandoc
+rig tool install btw
 ```
 
-rig puts each tool into its own directory (`rig tool dir` shows where), and
-links its commands into the binary directory, next to the quick links of R:
+rig installs the package and its dependencies into a new library, which only
+this tool uses, and puts all commands of the package into the binary
+directory. You need to have an R version installed, rig does not install R
+for a tool.
 
-| Mode, platform        | Tools                           | Commands                     |
-|-----------------------|---------------------------------|------------------------------|
-| user, macOS and Linux | `~/.local/share/rig/tools`      | `~/.local/bin`               |
-| user, Windows         | `%APPDATA%\rig\data\tools`      | `%USERPROFILE%\.local\bin`   |
-| admin, macOS and Linux | `/opt/rig/tools`                | `/usr/local/bin`             |
-| admin, Windows        | `C:\Program Files\R\rig-tools`  | `C:\Program Files\R\bin`     |
-
-In user mode the binary directory is probably on your `PATH` already. If it
-is not, `rig tool install` adds it, or you can run `rig tool update-shell`.
-
-In admin mode rig downloads the tools as you, into your cache, then uses
-`sudo` (an administrator prompt on Windows) to copy them into place. R
-package tools work the same way: rig installs the packages as you, into a
-staging folder in your cache, then copies the finished tool into place. Only
-`rig tool install`, `rig tool upgrade` and `rig tool uninstall` need an
-administrator shell. `rig tool run` never needs it: it uses an installed tool
-where it is, and builds other tools in your own cache.
-
-`rig tool list` shows the installed tools and their commands:
+`rig tool list` shows the installed tools, the R version they use, and their
+commands:
 
 ```sh
 rig tool list
 ```
 ```
-bin:pandoc v3.8.3
-- pandoc
-bin:quarto v1.8.25
-- quarto
+btw v1.5.1 (R 4.6.1)
+- btw
 ```
 
-## Versions
+If the package has no commands, `rig tool install` fails. rig cannot list the
+packages that have commands, because the package repositories do not have this
+information. Look for it in the documentation of the package.
+
+### Where the tools are
+
+| Mode, platform         | Tools                          | Commands                   |
+|------------------------|--------------------------------|----------------------------|
+| user, macOS and Linux  | `~/.local/share/rig/tools`     | `~/.local/bin`             |
+| user, Windows          | `%APPDATA%\rig\data\tools`     | `%USERPROFILE%\.local\bin` |
+| admin, macOS and Linux | `/opt/rig/tools`               | `/usr/local/bin`           |
+| admin, Windows         | `C:\Program Files\R\rig-tools` | `C:\Program Files\R\bin`   |
+
+`rig tool dir` prints the directory of the tools, and `rig tool dir --bin`
+prints the directory of the commands, which is also where rig puts the quick
+links of R.
+
+In user mode the directory of the commands is probably on your `PATH`
+already. If it is not, `rig tool install` adds it, and new terminals will find
+the commands. You can also add it with `rig tool update-shell`.
+
+In admin mode `rig tool install`, `rig tool upgrade` and `rig tool uninstall`
+need administrator rights, and rig asks for them with `sudo` (an administrator
+prompt on Windows). rig downloads and installs the packages as the calling user, and only
+uses the administrator rights to copy the finished tool into place. The other
+`rig tool` commands do not need administrator rights.
+
+### Choosing a version
 
 Each tool has one installed version. To install a specific version, add it
 after an `@`:
 
 ```sh
-rig tool install bin:pandoc@3.7.0.2
+rig tool install btw@1.5.1
 ```
 
-A bare version means exactly that version. `@latest` asks for the newest
-version, even if another version is installed. You can also give a version
-requirement, in the same form as in `rig proj add`. Quote it in the shell:
+You can also give a version requirement, in the same form as in
+`rig proj add`. Quote it in the shell:
 
 ```sh
-rig tool install 'bin:pandoc@~3.8'
-rig tool install 'bin:pandoc@>= 3.7, < 3.9'
+rig tool install 'btw@~1.5'
+rig tool install 'btw@>= 1.4, < 2.0'
 ```
 
-rig keeps the requirement, and `rig tool upgrade` only installs versions
-that match it:
+rig keeps the version or the requirement, and `rig tool upgrade` stays within
+it. `rig tool install btw@latest` installs the newest version, and drops the
+requirement.
+
+To ignore package versions published after a date, for the package and also
+for its dependencies, use `--exclude-newer`:
 
 ```sh
-rig tool upgrade bin:pandoc
-rig tool upgrade --all
+rig tool install --exclude-newer 2026-12-01 btw
 ```
 
-To change the requirement, install the tool again with a new one.
+### Packages from GitHub and other places
 
-rig keeps every version it downloads in its cache, unpacked. Switching back
-to a version you used before takes no download, and works offline. The
-installed tools do not depend on the cache, so `rig cache clean` does not
-break them. `rig cache clean --category tools` deletes only the cached
-tools.
-
-## Running tools
-
-`rig tool run` runs a tool without installing it, or runs another version
-than the installed one:
+Use `--from` to install a package that is not in a package repository. The
+argument after it is then the name of a command in the package:
 
 ```sh
-rig tool run bin:air --version
-rig tool run bin:pandoc@3.7.0.2 -- --version
-```
-
-If the tool is installed and the installed version matches, rig runs that.
-Otherwise it runs the newest matching version from the cache, and downloads
-it first if needed. This does not change the installed version.
-
-Give the options of `rig tool run` before the tool. Everything after the
-tool goes to the tool's command. Use `--` if you want to make this
-explicit.
-
-## R package tools
-
-A tool name without a prefix is an R package. rig installs the package and
-its dependencies into a separate, locked library for the tool, and links a
-launcher for each of the package's commands into the binary directory.
-They work in both user mode and admin mode:
-
-```sh
-rig tool install mypkg
-rig tool install --from r-lib/mypkg mypkg
+rig tool install --from posit-dev/btw btw
 rig tool install --from ./mypkg mycommand
 ```
 
-The commands of a package are the `.R` (or `.r`) files in its `exec`
-directory whose first line is an `Rapp` or `Rscript` shebang, e.g.
-`#!/usr/bin/env Rscript`. rig finds them and runs them the same way as
-[Rapp](https://github.com/r-lib/Rapp)'s `install_pkg_cli_apps()`, so a
-package that works with Rapp works with `rig tool` too. The name of a
-command is the file name without `.R`, unless the script's front matter
-sets another one:
+`--from` takes the same references as `rig proj add`: `<owner>/<repo>` for
+GitHub, `url::<url>`, a local path, and so on. rig still installs all commands
+of the package, but it fails if the package does not have the one you named.
+
+### Extra packages
+
+A command might use a package that its own package does not depend on. Add
+such packages to the library of the tool with `--with`. You can use it
+several times:
+
+```sh
+rig tool install --with ggplot2 --with dplyr btw
+```
+
+### If the command already exists
+
+rig does not replace a file in the binary directory that it did not install,
+or that belongs to another tool. Use `--force` to replace it. This includes
+the commands that `Rapp::install_pkg_cli_apps()` installed.
+
+## Running tools without installing them
+
+`rig tool run` runs a command without installing it. Everything after the name
+of the tool goes to the command:
+
+```sh
+rig tool run btw docs --help
+```
+
+If the tool is installed, and it has the version you ask for, rig runs the
+installed tool. Otherwise rig installs the package into its cache, and runs it
+from there. The first run takes longer, but later runs with the same options
+use the cache, and do not need the network.
+
+You can use this to try another version of an installed tool. It does not
+change the installed version:
+
+```sh
+rig tool run 'btw@~1.4' docs --help
+```
+
+`rig tool run btw` runs the `btw` command of the btw package. If the command
+is not named like the package, or the package is not in a repository, name the
+package with `--from`:
+
+```sh
+rig tool run --from mypkg mycommand
+rig tool run --from posit-dev/btw btw docs --help
+```
+
+Give the options of `rig tool run`, e.g. `--from`, `--with`, `--r-version` or
+`--exclude-newer`, before the name of the tool. If you want to mark the end of
+these options, add `--` after the name of the tool.
+
+## Upgrading and uninstalling tools
+
+```sh
+rig tool upgrade btw
+rig tool upgrade --all
+```
+
+This upgrades the package and its dependencies to their newest versions, within
+the version requirement of the tool, if it has one. The tool keeps its R
+version, and its `--from`, `--with` and `--exclude-newer` settings.
+
+```sh
+rig tool uninstall btw
+rig tool uninstall --all
+```
+
+This removes the tool and its commands. The downloaded packages stay in rig's
+cache. `rig cache clean --category tools` removes the cached tools, e.g. the
+ones that `rig tool run` put there. It does not change the installed tools.
+
+## The R version of a tool
+
+A tool always runs with the R version that it was installed for. This is the
+default R version at the time of the installation, or the one you choose with
+`--r-version`:
+
+```sh
+rig tool install --r-version 4.5 btw
+```
+
+Changing the default R version later does not change the tool. To move a
+tool to the current default R version, or to another one, install it again:
+
+```sh
+rig tool install --reinstall btw
+rig tool install --reinstall --r-version 4.6 btw
+```
+
+If you remove an R version that some tools use, `rig rm` warns you, and lists
+the tools. They do not work until you install them again for another R
+version.
+
+## Tools and R projects
+
+A tool works the same way in every directory, including R projects. It only
+uses the packages in its own library, and it does not read `~/.Rprofile`, or
+the `.Rprofile` and `.Renviron` files of the current directory. It does read
+`~/.Renviron`, because that file often has tokens, like `GITHUB_PAT`.
+
+Some tools need these files, e.g. because you set options for them in your
+`.Rprofile`. Use `--startup-files` for these, and R reads its startup files as
+usual:
+
+```sh
+rig tool install --startup-files btw
+```
+
+To change it back, install the tool again with `--no-startup-files`.
+
+## Adding commands to your own package
+
+A command is an R script in the `exec` directory of the package that
+
+- has a file name ending in `.R` (or `.r`), and
+- has a first line that starts with `#!/` and names `Rscript` or `Rapp`.
+
+For example, this `exec/hello.R` file adds a `hello` command to the package:
+
+```r
+#!/usr/bin/env Rscript
+args <- commandArgs(trailingOnly = TRUE)
+cat("Hello ", args[1], "!\n", sep = "")
+```
+
+To try it before you publish the package, install the package from its
+directory:
+
+```sh
+rig tool install --from "$PWD" hello
+hello world
+```
+
+If you change the package, install it again with `--reinstall`:
+
+```sh
+rig tool install --reinstall --from "$PWD" hello
+```
+
+With `Rapp` in the first line, the [Rapp](https://github.com/r-lib/Rapp)
+package runs the script. Rapp handles the command line arguments and
+creates the `--help` output for you. rig finds and runs the commands the same
+way as `Rapp::install_pkg_cli_apps()`, so a package that works with Rapp works
+with `rig tool` too.
+
+The name of the command is the name of the file, without `.R`. To use another
+name, set it in `#|` comments after the first line:
 
 ```r
 #!/usr/bin/env Rapp
@@ -150,48 +268,57 @@ sets another one:
 #| description: Manage a simple todo list.
 ```
 
-`--from` names the package if it is not a package of a repository, or if
-the command is not named like the package. It takes the same references as
-`rig proj add`: `<owner>/<repo>` for GitHub, `url::<url>`, a local path, and
-so on. The argument after it is then a command of the package. `--with`
-adds packages that a command needs, but the package does not depend on.
-`--exclude-newer` ignores package versions published after a date.
+## External tools
 
-Each R package tool is pinned to an R version: the default R version when
-you install it, or the one `--r-version` names. That R version must be
-installed. Changing the default R version does not change the tools.
-`rig tool install --reinstall <tool>` moves a tool to the current default R
-version. `rig rm` warns you if you remove an R version that tools use.
+External tools are programs that are not R packages. Their names start with
+`bin:`, because some of them, e.g. `quarto` and `pandoc`, are also names of R
+packages: `rig tool install bin:quarto` installs Quarto itself, and
+`quarto` without the prefix means the quarto R package.
 
-The launchers use the tool's own library only, and they do not read
-`~/.Rprofile`, or the `.Rprofile` and `.Renviron` files of the current
-directory, so a tool works the same way in every R project. They do read
-`~/.Renviron`, which often has tokens like `GITHUB_PAT`. If a tool needs the
-usual R startup, e.g. a `.Rprofile` that sets options, install it with
-`--startup-files`. Then R reads all its startup files, as with plain
-`Rscript`. `--no-startup-files` switches back.
-
-`rig tool upgrade` locks the tool's library again, with all packages
-allowed to upgrade, within the version requirement. `rig tool run` builds
-an environment in the cache for a package that is not installed, and uses
-it again for later runs with the same arguments, without the network:
+rig has a fixed list of external tools. To see the ones that work on your
+platform:
 
 ```sh
-rig tool run --from r-lib/mypkg mycommand --help
+rig tool list --available
 ```
 
-`rig tool list --available` does not list R packages: any package with
-commands can be a tool, and the repository metadata does not say which
-packages have commands. For the same reason
-`rig tool list --available-versions` only works for `bin:` tools.
-
-## Uninstalling tools
+All `rig tool` commands work with external tools as well:
 
 ```sh
-rig tool uninstall bin:jarl
-rig tool uninstall --all
+rig tool install bin:quarto bin:pandoc
+rig tool install 'bin:pandoc@~3.8'
+rig tool run bin:air --version
+rig tool upgrade bin:quarto
+rig tool uninstall bin:pandoc
 ```
 
-This removes the tool and its commands from the binary directory. The
-downloaded versions stay in the cache, and so do the R packages of R
-package tools.
+There are some differences from the tools in R packages:
+
+- External tools do not use R, so the `--with`, `--r-version`,
+  `--exclude-newer` and `--startup-files` options do not work with them.
+- rig can list the released versions of an external tool, newest first. Add a
+  version requirement to see only the matching versions:
+
+  ```sh
+  rig tool list --available-versions bin:pandoc
+  rig tool list --available-versions 'bin:quarto@>=1.7'
+  ```
+
+- rig downloads them from their GitHub releases, or from the
+  [r-hub/r-tools](https://github.com/r-hub/r-tools) releases, and keeps every
+  downloaded version in its cache. Switching back to a version you used
+  before needs no download, and works offline.
+
+### Tool groups
+
+A tool group is a name for several external tools, and starts with `@`. The
+`@check` group has the tools that `R CMD check` uses: `bin:checkbashisms`,
+`bin:tidy`, `bin:qpdf` and `bin:ghostscript`:
+
+```sh
+rig tool install @check
+rig tool upgrade @check
+rig tool uninstall @check
+```
+
+rig skips the tools of the group that do not run on your system.

@@ -1,27 +1,28 @@
-Install and run command line tools
+Install and run command line tools from R packages
 
 ## Description
 
-Install and run command line tools that are often needed for R development,
-e.g. Quarto, Pandoc or Air, and the command line apps of R packages.
+Install and run the command line apps of R packages, and other command line
+tools that are often needed for R development, e.g. Quarto, Pandoc or Air.
 
-There are two kinds of tools. External tools have a `bin:` prefix, e.g.
-`bin:pandoc`, because some of them have the same name as an R package. `rig
-tool list --available` lists them. A name without a prefix, e.g. `lintr`, is
-an R package. rig installs the package and its dependencies into a
-separate, locked library for the tool, pins the R version, and links the
-package's commands into the binary directory. The commands are the `.R` files
-in the package's `exec` directory that start with an `Rapp` or `Rscript` shebang,
-the same as for Rapp's `install_pkg_cli_apps()`.
+A tool is the name of an R package that has commands, e.g. `btw`. rig
+installs the package and its dependencies into a separate library that only
+this tool uses, and puts the package's commands into the binary directory.
+The tool always runs with the R version it was installed for. See [Commands
+of a package](#commands-of-a-package) below for which files are commands.
 
-Tool groups have an `@` prefix. A group stands for several tools in `rig tool
-install`, `rig tool upgrade` and `rig tool uninstall`, see [Tool groups](#tool-groups) below.
+Tools with a `bin:` prefix, e.g. `bin:pandoc`, are not R packages, see [External
+tools](#external-tools) below.
 
-Each tool has one installed version, in its own directory in the tool
-directory (see `rig tool dir`). rig links its commands into the binary
-directory, next to the quick links of R. rig keeps every version it
-downloads in its cache, so switching to another version, or running another
-version with `rig tool run`, does not need to download it again.
+Each tool has one installed version. To pick a version, add it after an `@`:
+`btw@1.5.1` is exactly version 1.5.1, `btw@latest` is the newest version. You
+can also use a requirement, as in `rig proj add`, e.g. `btw@~1.5` or `btw@>=
+1.4, < 2`. Note that a bare version means exactly that version here, not the
+newest compatible one. Quote requirements with spaces or `<` and `>` in the
+shell.
+
+`rig tool run` runs a tool without installing it, or runs another version
+than the installed one, from rig's cache.
 
 `rig tool` works in both [user mode and admin mode](../admin-vs-user-mode.qmd):
 
@@ -30,19 +31,34 @@ version with `rig tool run`, does not need to download it again.
   commands into `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows).
 - In admin mode the tools are installed for all users, into `/opt/rig/tools`
   (`C:\Program Files\R\rig-tools` on Windows), and their commands go into
-  `/usr/local/bin` (`C:\Program Files\R\bin` on Windows). rig downloads the
-  tools as you, into your cache, then uses `sudo` (an administrator prompt on
-  Windows) to install them. `rig tool install`, `rig tool upgrade` and `rig tool
-  uninstall` need an administrator shell, the other commands do not. R
-  package tools are built as you as well, then copied into place.
+  `/usr/local/bin` (`C:\Program Files\R\bin` on Windows). rig downloads and
+  builds the tools as the calling user, in their cache, then uses `sudo` (an
+  administrator prompt on Windows) to copy them into place. Only `rig tool
+  install`, `rig tool upgrade` and `rig tool uninstall` need administrator
+  rights.
 
-To pick a version, add it after an `@`: `bin:pandoc@3.8` is exactly version
-3.8, `bin:pandoc@latest` is the newest version. You can also use a
-requirement, as in `rig proj add`, e.g. `bin:pandoc@~3.8` or `bin:pandoc@>= 3, <
-4`. Note that a bare version means exactly that version here, not the newest
-compatible one. Quote requirements with spaces or `<` and `>` in the shell.
+## Commands of a package
+
+The commands of a package are the `.R` files in its `exec` directory that have
+a first line that starts with `#!/` and names `Rscript` or `Rapp`, e.g.
+`#!/usr/bin/env Rscript`. These are the same files that
+`Rapp::install_pkg_cli_apps()` uses. The name of the command is the file name
+without `.R`, unless the script sets another name in its `#|` comments.
+
+## External tools
+
+External tools are programs that are not R packages. They have a `bin:`
+prefix, because some of them have the same name as an R package. `rig tool
+list --available` lists them. They do not use R, so the options for R
+versions and R packages do not work with them.
+
+rig keeps every version of an external tool that it downloads in its cache,
+so switching to another version does not need to download it again.
 
 ## Tool groups
+
+A tool group has an `@` prefix, and stands for several external tools in `rig
+tool install`, `rig tool upgrade` and `rig tool uninstall`:
 
 - `@check`: the tools that `R CMD check` uses: `bin:checkbashisms`, `bin:tidy`,
   `bin:qpdf` and `bin:ghostscript`.
@@ -52,12 +68,15 @@ compatible one. Quote requirements with spaces or `<` and `>` in the shell.
 ## Examples
 
 ```sh
+rig tool install btw
+rig tool install 'btw@~1.5'
+rig tool install --from posit-dev/btw btw
+rig tool run btw --help
+rig tool list
+rig tool upgrade --all
+
 rig tool list --available
 rig tool install bin:quarto bin:pandoc
 rig tool install @check
-rig tool list
 rig tool run bin:air --version
-rig tool install lintr
-rig tool install --from r-lib/lintr lintr
-rig tool upgrade --all
 ```

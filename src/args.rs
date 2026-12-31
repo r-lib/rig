@@ -489,8 +489,8 @@ fn cmd_tool() -> Command {
         .aliases(["add"])
         .arg(
             tools_arg(
-                "Tools to install, e.g. bin:pandoc, bin:pandoc@3.8 or lintr, groups, e.g. @check,\n\
-                or the command, with --from",
+                "Tools to install, e.g. btw, btw@1.5.1 or bin:pandoc, groups,\n\
+                e.g. @check, or the command, with --from",
             )
             .required(true),
         )
@@ -498,7 +498,7 @@ fn cmd_tool() -> Command {
             Arg::new("from")
                 .help(
                     "R package to install, if it is not a package of a repository,\n\
-                    e.g. r-lib/lintr, url::<url> or ./path. Same references as\n\
+                    e.g. posit-dev/btw, url::<url> or ./path. Same references as\n\
                     `rig proj add`. The argument is then a command of the package.",
                 )
                 .long("from")
@@ -529,7 +529,7 @@ fn cmd_tool() -> Command {
         .display_order(0)
         .aliases(["rm", "remove"])
         .arg(
-            tools_arg("Tools to uninstall, e.g. bin:pandoc or lintr, or groups, e.g. @check")
+            tools_arg("Tools to uninstall, e.g. btw or bin:pandoc, or groups, e.g. @check")
                 .required_unless_present("all"),
         )
         .arg(
@@ -545,7 +545,7 @@ fn cmd_tool() -> Command {
         .long_about(HELP_TOOL_UPGRADE)
         .display_order(0)
         .arg(
-            tools_arg("Tools to upgrade, e.g. bin:pandoc or lintr, or groups, e.g. @check")
+            tools_arg("Tools to upgrade, e.g. btw or bin:pandoc, or groups, e.g. @check")
                 .required_unless_present("all"),
         )
         .arg(
@@ -577,7 +577,7 @@ fn cmd_tool() -> Command {
         )
         .arg(
             Arg::new("available-versions")
-                .help("List the versions of a tool that rig can install, e.g. bin:pandoc or lintr")
+                .help("List the versions of an external tool that rig can install, e.g. bin:pandoc")
                 .long("available-versions")
                 .value_name("TOOL")
                 .num_args(1)
@@ -598,7 +598,7 @@ fn cmd_tool() -> Command {
             Arg::new("from")
                 .help(
                     "Tool or R package that has the command, if it is not named like\n\
-                    the command, e.g. bin:quarto, lintr, r-lib/lintr or ./path",
+                    the command, e.g. btw, posit-dev/btw, ./path or bin:quarto",
                 )
                 .long("from")
                 .value_name("TOOL")
@@ -616,7 +616,7 @@ fn cmd_tool() -> Command {
         )
         .arg(
             Arg::new("command")
-                .help("Tool to run, e.g. bin:pandoc, bin:pandoc@3.8 or lintr, or the command, with --from")
+                .help("Tool to run, e.g. btw, btw@1.5.1 or bin:pandoc, or the command, with --from")
                 .value_name("TOOL")
                 .required(true),
         )
