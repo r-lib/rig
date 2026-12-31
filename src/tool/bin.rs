@@ -990,6 +990,7 @@ mod tests {
             "ghostscript",
             "jarl",
             "pandoc",
+            "q2",
             "qpdf",
             "quarto",
             "tidy",
@@ -1293,6 +1294,27 @@ mod tests {
         assert_eq!(
             pandoc.download_url("3.14", "pandoc-3.14-arm64-macOS.zip"),
             "https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-arm64-macOS.zip"
+        );
+    }
+
+    #[test]
+    fn q2_tags_and_assets() {
+        let reg = Registry::load().unwrap();
+        let q2 = reg.get("q2").unwrap();
+        assert_eq!(q2.version_of_tag("v2.0.56").as_deref(), Some("2.0.56"));
+        assert_eq!(q2.version_of_tag("nightly"), None);
+        assert_eq!(q2.version_of_tag("ge-demo-1dca4b67a"), None);
+        assert_eq!(q2.version_of_tag("git-epochs-demo-2026-11-25"), None);
+        let template = match q2
+            .choose_with("q2", "macos-aarch64", &SystemLibc::Unknown)
+            .unwrap()
+        {
+            Chosen::Github { template } => template,
+            other => panic!("unexpected choice: {:?}", other),
+        };
+        assert_eq!(
+            q2.resolved("q2", "2.0.56", template).url,
+            "https://github.com/quarto-dev/q2/releases/download/v2.0.56/q2-2.0.56-darwin_arm64.tar.gz"
         );
     }
 

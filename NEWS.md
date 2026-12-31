@@ -2,9 +2,9 @@
 
 * New `rig tool` command to install, upgrade and run command line tools
   often needed for R development: `bin:air`, `bin:checkbashisms`,
-  `bin:ghostscript`, `bin:jarl`, `bin:pandoc`, `bin:qpdf`, `bin:quarto`
-  and `bin:tidy`. Tool groups install several tools at once: `@check`
-  has the tools that `R CMD check` uses.
+  `bin:ghostscript`, `bin:jarl`, `bin:pandoc`, `bin:q2` (Quarto 2),
+  `bin:qpdf`, `bin:quarto` and `bin:tidy`. Tool groups install several
+  tools at once: `@check` has the tools that `R CMD check` uses.
 
 # rig 0.12.1
 

@@ -134,6 +134,26 @@
         "platforms": { "linux-aarch64": "musl", "linux-x86_64": "musl" }
       }
     },
+    "q2": {
+      "description": "Quarto 2, the next major version of Quarto",
+      "homepage": "https://github.com/quarto-dev/q2",
+      "source": {
+        "type": "github-release",
+        "repo": "quarto-dev/q2",
+        "tag": "v{version}"
+      },
+      "platforms": {
+        "macos-aarch64": "q2-{version}-darwin_arm64.tar.gz",
+        "macos-x86_64": "q2-{version}-darwin_amd64.tar.gz",
+        "linux-aarch64": "q2-{version}-linux_arm64.tar.gz",
+        "linux-x86_64": "q2-{version}-linux_amd64.tar.gz",
+        "windows-aarch64": "q2-{version}-windows_arm64.zip",
+        "windows-x86_64": "q2-{version}-windows_amd64.zip"
+      },
+      "entrypoints": [
+        { "name": "q2", "paths": ["q2"] }
+      ]
+    },
     "quarto": {
       "description": "Scientific and technical publishing system",
       "homepage": "https://quarto.org",
