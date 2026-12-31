@@ -541,6 +541,12 @@ teardown() {
 }
 
 @test "tool, R packages" {
+    # The fixture's Rapp command needs yaml12, which has no aarch64 Windows
+    # binary on CRAN, and its source build fails there: savvy's C code does
+    # not find setjmp.h with the Rtools aarch64 clang.
+    if rig -q system dirs | grep -q "^Architecture  *aarch64$"; then
+        skip "yaml12 (for Rapp) does not build on aarch64 Windows"
+    fi
     tmp="$BATS_TEST_TMPDIR"
     export RIG_TOOL_DIR="$tmp/tools" RIG_BINARY_DIR="$tmp/bin" RIG_CACHE_DIR="$tmp/cache"
     export RIG_DATA_DIR="$tmp/data"
