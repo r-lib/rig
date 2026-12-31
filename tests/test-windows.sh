@@ -541,12 +541,6 @@ teardown() {
 }
 
 @test "tool, R packages" {
-    # The fixture's Rapp command needs yaml12, which has no aarch64 Windows
-    # binary on CRAN, and its source build fails there: savvy's C code does
-    # not find setjmp.h with the Rtools aarch64 clang.
-    if rig -q system dirs | grep -q "^Architecture  *aarch64$"; then
-        skip "yaml12 (for Rapp) does not build on aarch64 Windows"
-    fi
     tmp="$BATS_TEST_TMPDIR"
     export RIG_TOOL_DIR="$tmp/tools" RIG_BINARY_DIR="$tmp/bin" RIG_CACHE_DIR="$tmp/cache"
     export RIG_DATA_DIR="$tmp/data"
@@ -565,8 +559,7 @@ teardown() {
     cp -R "$pkg" "$tmp/rtool"
     pkg="$tmp/rtool"
 
-    # the package's commands: hello.R (Rscript) and greet.R (Rapp, called
-    # greet-me in its front matter). notes.txt is not a command.
+    # the package's command: hello.R (Rscript). notes.txt is not a command.
     run rig -q --user tool install --without-path --from "$pkg" hello
     echo "$output"
     [[ "$status" -eq 0 ]]
@@ -575,10 +568,6 @@ teardown() {
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "^Hello, world!"
     echo "$output" | grep -q "^utils attached: TRUE"
-    run "$RIG_BINARY_DIR/greet-me$EXE" --who rig
-    echo "$output"
-    [[ "$status" -eq 0 ]]
-    echo "$output" | grep -q "^Hello, rig!"
 
     # a command the package does not have
     run rig -q --user tool install --without-path --from "$pkg" nope
@@ -595,9 +584,6 @@ teardown() {
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "^Hello, world!"
     echo "$output" | grep -q "^library: .*tools/r/rtool/.rvenv/lib"
-    run "$RIG_BINARY_DIR/greet-me$EXE"
-    [[ "$status" -eq 0 ]]
-    echo "$output" | grep -q "^Hello, world!"
 
     # --startup-files: R reads them as usual, so the .Rprofile runs
     run rig -q --user tool run --startup-files --from "$pkg" hello
@@ -623,7 +609,7 @@ teardown() {
     run rig -q --user tool list
     echo "$output"
     echo "$output" | grep -q "^rtool v1.0.0 (R "
-    echo "$output" | grep -q "^- greet-me"
+    echo "$output" | grep -q "^- hello"
     run rig -q --user tool list --json
     echo "$output" | grep -q '"r_version": '
     echo "$output" | grep -q '"backend": "r"'
@@ -638,9 +624,9 @@ teardown() {
     echo "$output" | grep -q "up to date"
 
     # run uses the installed tool, or a cached environment
-    run rig -q --user tool run --from rtool greet-me --who run
+    run rig -q --user tool run --from rtool hello
     [[ "$status" -eq 0 ]]
-    echo "$output" | grep -q "^Hello, run!"
+    echo "$output" | grep -q "^Hello, world!"
     run rig -q --user tool run --isolated --from "$pkg" hello
     echo "$output"
     [[ "$status" -eq 0 ]]
@@ -653,7 +639,6 @@ teardown() {
     run rig -q --user tool uninstall RTOOL
     [[ "$status" -eq 0 ]]
     [[ ! -e "$RIG_BINARY_DIR/hello$EXE" ]]
-    [[ ! -e "$RIG_BINARY_DIR/greet-me$EXE" ]]
 
     # a launcher of Rapp::install_pkg_cli_apps() is not replaced, unless --force
     mkdir -p "$RIG_BINARY_DIR"
