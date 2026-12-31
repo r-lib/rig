@@ -124,21 +124,3 @@ rig tool uninstall --all
 
 This removes the tool and its commands from the binary directory. The
 downloaded versions stay in the cache.
-
-## Similarity to `uv tool`
-
-| uv                       | rig                       |
-|--------------------------|---------------------------|
-| `uv tool install`        | `rig tool install`        |
-| `uv tool uninstall`      | `rig tool uninstall`      |
-| `uv tool upgrade`        | `rig tool upgrade`        |
-| `uv tool list`           | `rig tool list`           |
-| `uv tool run`, `uvx`     | `rig tool run`            |
-| `uv tool dir`            | `rig tool dir`            |
-| `uv tool update-shell`   | `rig tool update-shell`   |
-| `UV_TOOL_DIR`            | `RIG_TOOL_DIR`            |
-| `uv-receipt.toml`        | `rig-receipt.toml`        |
-
-A bare version is an exact version, `@latest` is the newest version, and
-`--force`, `--reinstall`, `--isolated` and `--from` mean the same. See the
-[`rig tool` reference](reference/tool.qmd) for all options.
