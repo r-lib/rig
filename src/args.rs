@@ -447,7 +447,7 @@ fn cmd_tool() -> Command {
         .long_about(HELP_TOOL_INSTALL)
         .display_order(0)
         .aliases(["add"])
-        .arg(tools_arg("Tools to install, e.g. bin:pandoc or bin:pandoc@3.8").required(true))
+        .arg(tools_arg("Tools to install, e.g. bin:pandoc or bin:pandoc@3.8, or groups, e.g. @check").required(true))
         .arg(
             Arg::new("force")
                 .help("Replace commands in the binary directory that rig did not install, or that belong to another tool")
@@ -467,7 +467,10 @@ fn cmd_tool() -> Command {
         .long_about(HELP_TOOL_UNINSTALL)
         .display_order(0)
         .aliases(["rm", "remove"])
-        .arg(tools_arg("Tools to uninstall, e.g. bin:pandoc").required_unless_present("all"))
+        .arg(
+            tools_arg("Tools to uninstall, e.g. bin:pandoc, or groups, e.g. @check")
+                .required_unless_present("all"),
+        )
         .arg(
             Arg::new("all")
                 .help("Uninstall all tools")
@@ -480,7 +483,10 @@ fn cmd_tool() -> Command {
         .about(ABOUT_TOOL_UPGRADE)
         .long_about(HELP_TOOL_UPGRADE)
         .display_order(0)
-        .arg(tools_arg("Tools to upgrade, e.g. bin:pandoc").required_unless_present("all"))
+        .arg(
+            tools_arg("Tools to upgrade, e.g. bin:pandoc, or groups, e.g. @check")
+                .required_unless_present("all"),
+        )
         .arg(
             Arg::new("all")
                 .help("Upgrade all tools")

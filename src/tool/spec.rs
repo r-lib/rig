@@ -1,5 +1,6 @@
 //! Parsing `rig tool` arguments: `bin:pandoc`, `bin:pandoc@3.1.11`,
-//! `bin:pandoc@latest`, `bin:pandoc@~3.1`, `bin:pandoc@>= 3, < 4`.
+//! `bin:pandoc@latest`, `bin:pandoc@~3.1`, `bin:pandoc@>= 3, < 4`, and
+//! groups of tools, e.g. `@check`.
 
 use std::error::Error;
 use std::fmt;
@@ -9,6 +10,16 @@ use crate::dcf::{RPackageVersion, VersionConstraint, VersionConstraintType};
 /// The prefix of external tools. R-package tools, which `rig tool` will
 /// support later, have no prefix.
 pub const BIN_PREFIX: &str = "bin:";
+
+/// The prefix of tool groups, e.g. `@check`. The registry defines the
+/// groups.
+pub const GROUP_PREFIX: &str = "@";
+
+/// Whether `name` is a valid tool or group name.
+fn valid_name(name: &str) -> bool {
+    name.chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+}
 
 /// Where a tool comes from. Each backend keeps its tools in its own
 /// subdirectory of the tool directory, so an external tool and an R package
@@ -143,15 +154,25 @@ pub struct ToolSpec {
 impl ToolSpec {
     pub fn parse(spec: &str) -> Result<ToolSpec, Box<dyn Error>> {
         let spec = spec.trim();
+        if spec.starts_with(GROUP_PREFIX) {
+            bail!(
+                "`{}` is a group of tools, use a single tool here, e.g. `{}pandoc`",
+                spec,
+                BIN_PREFIX
+            );
+        }
         let rest = match spec.strip_prefix(BIN_PREFIX) {
             Some(rest) => rest,
             None => bail!(
                 "Cannot use `{}`: tools from R packages are not supported yet. \
-                 External tools need the `{}` prefix, e.g. `{}pandoc`. See \
-                 `rig tool --help` for the available tools.",
+                 External tools need the `{}` prefix, e.g. `{}pandoc`, groups \
+                 of tools the `{}` prefix, e.g. `{}check`. See \
+                 `rig tool list --available` for the available tools and groups.",
                 spec,
                 BIN_PREFIX,
-                BIN_PREFIX
+                BIN_PREFIX,
+                GROUP_PREFIX,
+                GROUP_PREFIX
             ),
         };
         let (name, req) = match rest.split_once('@') {
@@ -161,10 +182,7 @@ impl ToolSpec {
         if name.is_empty() {
             bail!("Invalid tool `{}`: the tool name is missing", spec);
         }
-        if !name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
-        {
+        if !valid_name(name) {
             bail!("Invalid tool name `{}`", name);
         }
         Ok(ToolSpec {
@@ -183,6 +201,37 @@ impl ToolSpec {
 impl fmt::Display for ToolSpec {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}{}", self.id(), self.req)
+    }
+}
+
+/// A tool or a group of tools, as given on the command line.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ToolArg {
+    Tool(ToolSpec),
+    /// A group, by its name, without the `@`.
+    Group(String),
+}
+
+impl ToolArg {
+    pub fn parse(arg: &str) -> Result<ToolArg, Box<dyn Error>> {
+        let arg = arg.trim();
+        let Some(name) = arg.strip_prefix(GROUP_PREFIX) else {
+            return Ok(ToolArg::Tool(ToolSpec::parse(arg)?));
+        };
+        if name.contains('@') {
+            bail!(
+                "Invalid tool group `{}`: groups take no version, give the tool \
+                 with a version instead",
+                arg
+            );
+        }
+        if name.is_empty() {
+            bail!("Invalid tool group `{}`: the group name is missing", arg);
+        }
+        if !valid_name(name) {
+            bail!("Invalid tool group name `{}`", name);
+        }
+        Ok(ToolArg::Group(name.to_lowercase()))
     }
 }
 
@@ -222,6 +271,28 @@ mod tests {
         assert!(ToolSpec::parse("bin:@1.0").is_err());
         assert!(ToolSpec::parse("bin:pan/doc").is_err());
         assert!(ToolSpec::parse("bin:pandoc@").is_err());
+    }
+
+    #[test]
+    fn groups() {
+        assert_eq!(
+            ToolArg::parse("@check").unwrap(),
+            ToolArg::Group("check".to_string())
+        );
+        assert_eq!(
+            ToolArg::parse(" @Check ").unwrap(),
+            ToolArg::Group("check".to_string())
+        );
+        assert_eq!(
+            ToolArg::parse("bin:pandoc@3.8").unwrap(),
+            ToolArg::Tool(ToolSpec::parse("bin:pandoc@3.8").unwrap())
+        );
+        assert!(ToolArg::parse("@").is_err());
+        assert!(ToolArg::parse("@check@1.0").is_err());
+        assert!(ToolArg::parse("@ch/eck").is_err());
+        assert!(ToolArg::parse("pandoc").is_err());
+        let err = ToolSpec::parse("@check").unwrap_err().to_string();
+        assert!(err.contains("group"), "{}", err);
     }
 
     #[test]

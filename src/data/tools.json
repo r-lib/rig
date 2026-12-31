@@ -175,5 +175,11 @@
         { "name": "tidy", "paths": ["bin/tidy"] }
       ]
     }
+  },
+  "groups": {
+    "check": {
+      "description": "Tools that R CMD check uses",
+      "tools": ["bin:checkbashisms", "bin:tidy", "bin:qpdf", "bin:ghostscript"]
+    }
   }
 }

@@ -21,6 +21,9 @@ install, or that belongs to another tool. Use `--force` to replace it.
 rig downloads tools from their GitHub releases, or from
 https://github.com/r-hub/rtools/releases.
 
+A [tool group](#tool-groups) installs every tool of the group. rig skips, with a warning,
+the tools of the group that do not run on this system.
+
 ## Examples
 
 ```sh
@@ -28,4 +31,5 @@ rig tool install bin:quarto
 rig tool install bin:pandoc@3.8.3
 rig tool install 'bin:pandoc@>= 3.7, < 3.9'
 rig tool install bin:air bin:jarl
+rig tool install @check
 ```

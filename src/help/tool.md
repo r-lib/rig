@@ -12,6 +12,9 @@ from R packages, these will have no prefix.
 
 `rig tool list --available` lists the tools that rig can install.
 
+Tool groups have an `@` prefix. A group stands for several tools in `rig tool
+install`, `rig tool upgrade` and `rig tool uninstall`, see [Tool groups](#tool-groups) below.
+
 Each tool has one installed version, in its own directory in the tool
 directory (see `rig tool dir`). rig links its commands into the binary
 directory, `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows), next to the
@@ -29,11 +32,19 @@ requirement, as in `rig proj add`, e.g. `bin:pandoc@~3.8` or `bin:pandoc@>= 3, <
 4`. Note that a bare version means exactly that version here, not the newest
 compatible one. Quote requirements with spaces or `<` and `>` in the shell.
 
+## Tool groups
+
+- `@check`: the tools that `R CMD check` uses: `bin:checkbashisms`, `bin:tidy`,
+  `bin:qpdf` and `bin:ghostscript`.
+
+`rig tool list --available` lists the groups as well.
+
 ## Examples
 
 ```sh
 rig tool list --available
 rig tool install bin:quarto bin:pandoc
+rig tool install @check
 rig tool list
 rig tool run bin:air --version
 rig tool upgrade --all

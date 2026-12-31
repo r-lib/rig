@@ -16,7 +16,7 @@ use log::debug;
 use serde::Deserialize;
 
 use super::rtools;
-use super::spec::{Backend, VersionReq};
+use super::spec::{Backend, ToolSpec, VersionReq, GROUP_PREFIX};
 use super::store::{
     cache_entry_dir, cache_receipt_path, cache_tool_dir, read_cache_entry, temp_sibling,
     CacheEntry, Entrypoint, Receipt, ReceiptSource, ReceiptTool,
@@ -37,6 +37,19 @@ const MAX_CANDIDATES: usize = 10;
 pub struct Registry {
     pub format: u32,
     pub tools: BTreeMap<String, Recipe>,
+    /// Groups of tools, e.g. `@check`, by name, without the `@`.
+    #[serde(default)]
+    pub groups: BTreeMap<String, Group>,
+}
+
+/// A group of tools, installed, upgraded and uninstalled together.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Group {
+    #[serde(default)]
+    pub description: String,
+    /// The tools of the group, without versions, e.g. `bin:qpdf`.
+    pub tools: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -216,7 +229,45 @@ impl Registry {
                 REGISTRY_FORMAT
             );
         }
+        for (name, group) in &registry.groups {
+            for tool in &group.tools {
+                let spec = ToolSpec::parse(tool).map_err(|err| {
+                    format!(
+                        "Invalid tool registry, group `{}{}`: {}",
+                        GROUP_PREFIX, name, err
+                    )
+                })?;
+                if spec.req != VersionReq::Any || !registry.tools.contains_key(&spec.name) {
+                    bail!(
+                        "Invalid tool registry, group `{}{}` has an unknown tool, \
+                         or a version: `{}`",
+                        GROUP_PREFIX,
+                        name,
+                        tool
+                    );
+                }
+            }
+        }
         Ok(registry)
+    }
+
+    /// The tools of the group `name` (without the `@`).
+    pub fn group(&self, name: &str) -> Result<Vec<ToolSpec>, Box<dyn Error>> {
+        let Some(group) = self.groups.get(name) else {
+            let known: Vec<String> = self
+                .groups
+                .iter()
+                .map(|(k, g)| format!("  {}{}: {}", GROUP_PREFIX, k, g.description))
+                .collect();
+            bail!(
+                "Unknown tool group `{}{}`. Known groups:\n{}",
+                GROUP_PREFIX,
+                name,
+                known.join("\n")
+            )
+        };
+        // `Registry::parse` checked them already.
+        group.tools.iter().map(|t| ToolSpec::parse(t)).collect()
     }
 
     pub fn get(&self, name: &str) -> Result<&Recipe, Box<dyn Error>> {
@@ -956,6 +1007,44 @@ mod tests {
         }
         let err = reg.get("nope").unwrap_err().to_string();
         assert!(err.contains("bin:pandoc"), "{}", err);
+    }
+
+    #[test]
+    fn groups_are_checked() {
+        let reg = Registry::load().unwrap();
+        let check: Vec<String> = reg.group("check").unwrap().iter().map(|s| s.id()).collect();
+        assert_eq!(
+            check,
+            vec![
+                "bin:checkbashisms",
+                "bin:tidy",
+                "bin:qpdf",
+                "bin:ghostscript"
+            ]
+        );
+        let err = reg.group("nope").unwrap_err().to_string();
+        assert!(err.contains("@check"), "{}", err);
+
+        let json = |tools: &str| {
+            format!(
+                r#"{{
+                  "format": 1,
+                  "tools": {{
+                    "one": {{
+                      "source": {{ "type": "github-release", "repo": "o/one", "tag": "v{{version}}" }},
+                      "platforms": {{ "linux-x86_64": "one.tar.gz" }},
+                      "entrypoints": [ {{ "name": "one", "paths": ["one"] }} ]
+                    }}
+                  }},
+                  "groups": {{ "g": {{ "tools": [{}] }} }}
+                }}"#,
+                tools
+            )
+        };
+        assert!(Registry::parse(&json(r#""bin:one""#)).is_ok());
+        assert!(Registry::parse(&json(r#""bin:two""#)).is_err());
+        assert!(Registry::parse(&json(r#""bin:one@1.0""#)).is_err());
+        assert!(Registry::parse(&json(r#""one""#)).is_err());
     }
 
     #[test]

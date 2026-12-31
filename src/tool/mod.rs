@@ -1,11 +1,14 @@
 //! `rig tool`: install and run command line tools, like `uv tool`.
 //!
 //! For now only external tools (`bin:` prefix, see [`bin`]) in user mode.
+//! The registry also defines groups of tools (`@` prefix, e.g. `@check`),
+//! for installing, upgrading and uninstalling several tools at once.
 //! One version of a tool is installed in the tool directory and linked into
 //! the binary directory. Every version rig downloads stays in the cache,
 //! unpacked, so switching versions and `rig tool run tool@version` are fast
 //! and work offline.
 
+use std::collections::HashSet;
 use std::error::Error;
 use std::path::PathBuf;
 
@@ -22,7 +25,7 @@ mod store;
 
 use bin::Registry;
 use links::LinkOwner;
-use spec::{Backend, ToolSpec, VersionReq};
+use spec::{Backend, ToolArg, ToolSpec, VersionReq, GROUP_PREFIX};
 use store::{CacheEntry, Receipt};
 
 pub fn sc_tool(args: &ArgMatches, _mainargs: &ArgMatches) -> Result<i32, Box<dyn Error>> {
@@ -48,11 +51,58 @@ fn strings(args: &ArgMatches, id: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn parse_specs(args: &ArgMatches, id: &str) -> Result<Vec<ToolSpec>, Box<dyn Error>> {
-    strings(args, id)
-        .iter()
-        .map(|s| ToolSpec::parse(s))
-        .collect()
+/// A tool to work on, and the group it comes from, if it was not named
+/// on its own.
+struct Target {
+    spec: ToolSpec,
+    group: Option<String>,
+}
+
+/// The tools of the arguments, with the groups expanded to their tools.
+/// Each tool is there once: a tool named on its own wins over the same
+/// tool of a group, otherwise the first one wins.
+fn expand_args(args: &[String], registry: &Registry) -> Result<Vec<Target>, Box<dyn Error>> {
+    let mut out: Vec<Target> = Vec::new();
+    let mut add = |target: Target| match out.iter_mut().find(|t| t.spec.id() == target.spec.id()) {
+        Some(old) if old.group.is_some() && target.group.is_none() => *old = target,
+        Some(_) => {}
+        None => out.push(target),
+    };
+    for arg in args {
+        match ToolArg::parse(arg)? {
+            ToolArg::Tool(spec) => add(Target { spec, group: None }),
+            ToolArg::Group(name) => {
+                for spec in registry.group(&name)? {
+                    add(Target {
+                        spec,
+                        group: Some(name.clone()),
+                    });
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn expand_specs(
+    args: &ArgMatches,
+    id: &str,
+    registry: &Registry,
+) -> Result<Vec<Target>, Box<dyn Error>> {
+    expand_args(&strings(args, id), registry)
+}
+
+/// Say so for each group of `targets` that had no installed tools.
+fn report_untouched_groups(targets: &[Target], done: &HashSet<String>, what: &str) {
+    let mut seen = HashSet::new();
+    for group in targets.iter().filter_map(|t| t.group.as_ref()) {
+        if !done.contains(group) && seen.insert(group) {
+            OUTPUT.info(&format!(
+                "No tools of {}{} are installed, nothing to {}",
+                GROUP_PREFIX, group, what
+            ));
+        }
+    }
 }
 
 /// The version of a tool to use, from the cache if possible. `req` is
@@ -233,14 +283,30 @@ fn check_path() -> Result<(), Box<dyn Error>> {
 
 fn sc_tool_install(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
     crate::utils::set_skip_path_setup(args.get_flag("without-path"));
-    let specs = parse_specs(args, "tools")?;
     let force = args.get_flag("force");
     let reinstall = args.get_flag("reinstall");
     let registry = Registry::load()?;
+    let targets = expand_specs(args, "tools", &registry)?;
     let platform = store::current_platform();
     let mut changed = false;
 
-    for spec in specs {
+    for Target { spec, group } in targets {
+        // A group installs the tools that run here, and skips the others.
+        if let Some(group) = &group {
+            if let Err(err) = registry
+                .get(&spec.name)?
+                .check_platform(&spec.name, &platform)
+            {
+                OUTPUT.warn(&format!(
+                    "Skipping {} of {}{}: {}",
+                    spec.id(),
+                    GROUP_PREFIX,
+                    group,
+                    err
+                ));
+                continue;
+            }
+        }
         let installed = store::read_installed(spec.backend, &spec.name)?;
         if let Some(rc) = &installed {
             if !reinstall
@@ -321,15 +387,22 @@ fn sc_tool_uninstall(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
         }
         return Ok(0);
     }
-    for spec in parse_specs(args, "tools")? {
-        if spec.req != VersionReq::Any {
-            bail!(
-                "Give the tool without a version: `{}`",
-                spec::tool_id(spec.backend, &spec.name)
-            );
+    let registry = Registry::load()?;
+    let targets = expand_specs(args, "tools", &registry)?;
+    if let Some(t) = targets.iter().find(|t| t.spec.req != VersionReq::Any) {
+        bail!("Give the tool without a version: `{}`", t.spec.id());
+    }
+    let mut done = HashSet::new();
+    for Target { spec, group } in &targets {
+        if let Some(group) = group {
+            if store::read_installed(spec.backend, &spec.name)?.is_none() {
+                continue;
+            }
+            done.insert(group.clone());
         }
         uninstall_one(spec.backend, &spec.name)?;
     }
+    report_untouched_groups(&targets, &done, "uninstall");
     Ok(0)
 }
 
@@ -337,14 +410,17 @@ fn sc_tool_upgrade(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
     crate::utils::set_skip_path_setup(args.get_flag("without-path"));
     let registry = Registry::load()?;
     let platform = store::current_platform();
-    let todo: Vec<Receipt> = if args.get_flag("all") {
+    let all = args.get_flag("all");
+    let todo: Vec<Receipt> = if all {
         store::installed_tools()?
             .into_iter()
             .map(|(_, rc)| rc)
             .collect()
     } else {
+        let targets = expand_specs(args, "tools", &registry)?;
         let mut out = Vec::new();
-        for spec in parse_specs(args, "tools")? {
+        let mut done = HashSet::new();
+        for Target { spec, group } in &targets {
             if spec.req != VersionReq::Any {
                 bail!(
                     "`rig tool upgrade` keeps the version requirement of the install. \
@@ -352,14 +428,21 @@ fn sc_tool_upgrade(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
                     spec
                 );
             }
-            match store::read_installed(spec.backend, &spec.name)? {
-                Some(rc) => out.push(rc),
-                None => bail!("{} is not installed", spec.id()),
+            match (store::read_installed(spec.backend, &spec.name)?, group) {
+                (Some(rc), group) => {
+                    if let Some(group) = group {
+                        done.insert(group.clone());
+                    }
+                    out.push(rc)
+                }
+                (None, Some(_)) => {}
+                (None, None) => bail!("{} is not installed", spec.id()),
             }
         }
+        report_untouched_groups(&targets, &done, "upgrade");
         out
     };
-    if todo.is_empty() {
+    if all && todo.is_empty() {
         OUTPUT.info("No tools installed");
     }
 
@@ -411,6 +494,9 @@ struct AvailableEntry {
     id: String,
     description: String,
     homepage: String,
+    /// The tools of a group, empty for a tool.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tools: Vec<String>,
 }
 
 /// The tools of the registry that can run on `platform`, on this system:
@@ -427,28 +513,39 @@ fn available_tools(registry: &Registry, platform: &str) -> Vec<AvailableEntry> {
             id: format!("{}{}", Backend::Bin.prefix(), name),
             description: recipe.description.clone(),
             homepage: recipe.homepage.clone(),
+            tools: Vec::new(),
         })
         .collect()
 }
 
-fn sc_tool_list_available(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
-    let registry = Registry::load()?;
-    let platform = store::current_platform();
-    let entries = available_tools(&registry, &platform);
+/// The groups of the registry that have at least one tool that can run on
+/// `platform`, on this system. Installing a group skips the others.
+fn available_groups(registry: &Registry, platform: &str) -> Vec<AvailableEntry> {
+    registry
+        .groups
+        .iter()
+        .filter_map(|(name, group)| {
+            let tools: Vec<ToolSpec> = registry.group(name).ok()?;
+            let runs = tools.iter().any(|t| {
+                registry
+                    .tools
+                    .get(&t.name)
+                    .is_some_and(|r| r.check_platform(&t.name, platform).is_ok())
+            });
+            runs.then(|| AvailableEntry {
+                name: name.clone(),
+                backend: "group".to_string(),
+                id: format!("{}{}", GROUP_PREFIX, name),
+                description: group.description.clone(),
+                homepage: String::new(),
+                tools: tools.iter().map(|t| t.id()).collect(),
+            })
+        })
+        .collect()
+}
 
-    if args.get_flag("json") {
-        println!("{}", serde_json::to_string_pretty(&entries)?);
-        return Ok(0);
-    }
-    if entries.is_empty() {
-        OUTPUT.info(&format!("No tools are available for {}", platform));
-        return Ok(0);
-    }
-    let mut tab = tabular::Table::new("{:<}  {:<}  {:<}");
-    tab.add_row(tabular::row!("tool", "description", "homepage"));
-    for e in &entries {
-        tab.add_row(tabular::row!(&e.id, &e.description, &e.homepage));
-    }
+/// Print a table, with a line under the header.
+fn print_table(tab: tabular::Table) {
     let rendered = tab.to_string();
     let mut lines = rendered.lines().map(str::trim_end);
     let width = rendered
@@ -462,6 +559,38 @@ fn sc_tool_list_available(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
     }
     for line in lines {
         println!("{}", line);
+    }
+}
+
+fn sc_tool_list_available(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
+    let registry = Registry::load()?;
+    let platform = store::current_platform();
+    let entries = available_tools(&registry, &platform);
+    let groups = available_groups(&registry, &platform);
+
+    if args.get_flag("json") {
+        let all: Vec<&AvailableEntry> = entries.iter().chain(groups.iter()).collect();
+        println!("{}", serde_json::to_string_pretty(&all)?);
+        return Ok(0);
+    }
+    if entries.is_empty() {
+        OUTPUT.info(&format!("No tools are available for {}", platform));
+        return Ok(0);
+    }
+    let mut tab = tabular::Table::new("{:<}  {:<}  {:<}");
+    tab.add_row(tabular::row!("tool", "description", "homepage"));
+    for e in &entries {
+        tab.add_row(tabular::row!(&e.id, &e.description, &e.homepage));
+    }
+    print_table(tab);
+    if !groups.is_empty() {
+        println!();
+        let mut tab = tabular::Table::new("{:<}  {:<}  {:<}");
+        tab.add_row(tabular::row!("group", "description", "tools"));
+        for g in &groups {
+            tab.add_row(tabular::row!(&g.id, &g.description, g.tools.join(" ")));
+        }
+        print_table(tab);
     }
     Ok(0)
 }
@@ -695,6 +824,86 @@ mod tests {
         assert_eq!(one.description, "First tool");
         assert_eq!(one.homepage, "https://example.com/one");
         assert_eq!(available_tools(&registry, "linux-x86_64")[1].homepage, "");
+    }
+
+    fn group_registry() -> Registry {
+        let tool = |name: &str, platforms: &str| {
+            format!(
+                r#""{name}": {{
+                  "source": {{ "type": "github-release", "repo": "o/{name}", "tag": "v{{version}}" }},
+                  "platforms": {platforms},
+                  "entrypoints": [ {{ "name": "{name}", "paths": ["{name}"] }} ]
+                }}"#
+            )
+        };
+        Registry::parse(&format!(
+            r#"{{
+              "format": 1,
+              "tools": {{ {}, {}, {} }},
+              "groups": {{
+                "g": {{ "description": "A group", "tools": ["bin:one", "bin:two"] }},
+                "h": {{ "tools": ["bin:three"] }}
+              }}
+            }}"#,
+            tool("one", r#"{ "linux-x86_64": "x" }"#),
+            tool("two", r#"{ "linux-x86_64": "x", "macos-aarch64": "x" }"#),
+            tool("three", r#"{ "linux-x86_64": "x" }"#),
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn groups_expand_to_their_tools() {
+        let registry = group_registry();
+        let expand = |args: &[&str]| -> Vec<(String, Option<String>)> {
+            let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+            expand_args(&args, &registry)
+                .unwrap()
+                .into_iter()
+                .map(|t| (t.spec.to_string(), t.group))
+                .collect()
+        };
+        let g = Some("g".to_string());
+        assert_eq!(
+            expand(&["@g"]),
+            vec![
+                ("bin:one".to_string(), g.clone()),
+                ("bin:two".to_string(), g.clone())
+            ]
+        );
+        // A tool named on its own wins, in the place of the group's.
+        assert_eq!(
+            expand(&["@g", "bin:two@1.0", "bin:three"]),
+            vec![
+                ("bin:one".to_string(), g.clone()),
+                ("bin:two@1.0".to_string(), None),
+                ("bin:three".to_string(), None),
+            ]
+        );
+        assert_eq!(
+            expand(&["bin:one", "@G", "@g"]),
+            vec![("bin:one".to_string(), None), ("bin:two".to_string(), g)]
+        );
+        let args = vec!["@nope".to_string()];
+        assert!(expand_args(&args, &registry).is_err());
+    }
+
+    #[test]
+    fn available_groups_have_a_tool_for_the_platform() {
+        let registry = group_registry();
+        let ids = |platform: &str| -> Vec<String> {
+            available_groups(&registry, platform)
+                .into_iter()
+                .map(|e| e.id)
+                .collect()
+        };
+        assert_eq!(ids("linux-x86_64"), vec!["@g", "@h"]);
+        assert_eq!(ids("macos-aarch64"), vec!["@g"]);
+        assert!(ids("windows-x86_64").is_empty());
+        let g = &available_groups(&registry, "macos-aarch64")[0];
+        assert_eq!(g.backend, "group");
+        assert_eq!(g.description, "A group");
+        assert_eq!(g.tools, vec!["bin:one", "bin:two"]);
     }
 
     #[test]
