@@ -1,9 +1,7 @@
 R development often needs programs besides R: Quarto and Pandoc to render
 documents, Air to format R code, Jarl to lint it.
 `rig tool` installs these programs, keeps them up
-to date, and runs any version of them on demand. It works like
-[`uv tool`](https://docs.astral.sh/uv/concepts/tools/), the tool manager of
-the uv Python package manager.
+to date, and runs any version of them on demand.
 
 `rig tool` works in both [user mode and admin mode](admin-vs-user-mode.qmd).
 In user mode it installs the tools into your home directory, in admin mode
@@ -50,7 +48,8 @@ is not, `rig tool install` adds it, or you can run `rig tool update-shell`.
 
 In admin mode rig downloads the tools as you, into your cache, then uses
 `sudo` (an administrator prompt on Windows) to copy them into place. Only
-`rig tool install`, `rig tool upgrade` and `rig tool uninstall` need this.
+`rig tool install`, `rig tool upgrade` and `rig tool uninstall` need an
+administrator shell.
 
 `rig tool list` shows the installed tools and their commands:
 
@@ -140,6 +139,6 @@ downloaded versions stay in the cache.
 | `UV_TOOL_DIR`            | `RIG_TOOL_DIR`            |
 | `uv-receipt.toml`        | `rig-receipt.toml`        |
 
-As in uv, a bare version is an exact version, `@latest` is the newest
-version, and `--force`, `--reinstall`, `--isolated` and `--from` mean the
-same. See the [`rig tool` reference](reference/tool.qmd) for all options.
+A bare version is an exact version, `@latest` is the newest version, and
+`--force`, `--reinstall`, `--isolated` and `--from` mean the same. See the
+[`rig tool` reference](reference/tool.qmd) for all options.

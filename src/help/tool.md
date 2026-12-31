@@ -3,8 +3,7 @@ Install and run command line tools
 ## Description
 
 Install and run command line tools that are often needed for R development,
-e.g. Quarto, Pandoc or Air. `rig tool` works like `uv tool`, the tool manager
-of the uv Python package manager.
+e.g. Quarto, Pandoc or Air.
 
 External tools have a `bin:` prefix, e.g. `bin:pandoc`, because some of them
 have the same name as an R package. Later `rig tool` will also install tools
@@ -31,7 +30,7 @@ version with `rig tool run`, does not need to download it again.
   `/usr/local/bin` (`C:\Program Files\R\bin` on Windows). rig downloads the
   tools as you, into your cache, then uses `sudo` (an administrator prompt on
   Windows) to install them. `rig tool install`, `rig tool upgrade` and `rig tool
-  uninstall` need this, the other commands do not.
+  uninstall` need an administrator shell, the other commands do not.
 
 To pick a version, add it after an `@`: `bin:pandoc@3.8` is exactly version
 3.8, `bin:pandoc@latest` is the newest version. You can also use a

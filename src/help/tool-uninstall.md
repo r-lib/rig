@@ -6,8 +6,8 @@ Uninstall tools, and remove their commands from the binary directory. `--all`
 uninstalls every tool. A [tool group](#tool-groups) uninstalls the installed tools of the
 group.
 
-The downloaded versions stay in the cache. Use `rig cache clean tools` to
-remove them.
+The downloaded versions stay in the cache. Use `rig cache clean --category
+tools` to remove them.
 
 ## Examples
 
