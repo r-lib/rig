@@ -1018,11 +1018,17 @@ SCRIPT
     [[ "$target" == "$RIG_TOOL_DIR/r/rtool/"* ]]
     [[ "$(stat -c %u "$target")" -eq 0 ]]
     [[ "$(stat -c %u "$RIG_TOOL_DIR/r/rtool/.rvenv/lib/rtool/DESCRIPTION")" -eq 0 ]]
-    [[ -z "$(find "$RIG_CACHE_DIR" -user 0)" ]]
-    # the staged copy is gone
-    [[ -z "$(ls -A "$RIG_CACHE_DIR/tools/staging")" ]]
-    # nothing points to the staging directory
-    ! grep -rq "tools/staging" "$RIG_TOOL_DIR/r/rtool"
+    # As root (e.g. on CI) rig is elevated already, and it builds the tool
+    # in place, without staging it in the cache and without sudo. So these
+    # checks only make sense for a regular user.
+    if [[ "$EUID" -ne 0 ]]; then
+        [[ -z "$(find "$RIG_CACHE_DIR" -user 0)" ]]
+        # the staged copy is gone
+        [[ -z "$(ls -A "$RIG_CACHE_DIR/tools/staging")" ]]
+        # nothing points to the staging directory
+        # (bats ignores the status of `! cmd`, hence the `|| false`)
+        ! grep -rq "tools/staging" "$RIG_TOOL_DIR/r/rtool" || false
+    fi
 
     run rig -q --admin tool list
     [[ "$status" -eq 0 ]]
@@ -1036,7 +1042,9 @@ SCRIPT
     echo "$output"
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "up to date"
-    [[ -z "$(ls -A "$RIG_CACHE_DIR/tools/staging")" ]]
+    if [[ "$EUID" -ne 0 ]]; then
+        [[ -z "$(ls -A "$RIG_CACHE_DIR/tools/staging")" ]]
+    fi
 
     # --reinstall builds it again
     run rig -q --admin tool install --reinstall --from "$pkg" hello
