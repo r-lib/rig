@@ -33,8 +33,8 @@ version with `rig tool run`, does not need to download it again.
   `/usr/local/bin` (`C:\Program Files\R\bin` on Windows). rig downloads the
   tools as you, into your cache, then uses `sudo` (an administrator prompt on
   Windows) to install them. `rig tool install`, `rig tool upgrade` and `rig tool
-  uninstall` need an administrator shell, the other commands do not. R package
-  tools only work in user mode for now.
+  uninstall` need an administrator shell, the other commands do not. R
+  package tools are built as you as well, then copied into place.
 
 To pick a version, add it after an `@`: `bin:pandoc@3.8` is exactly version
 3.8, `bin:pandoc@latest` is the newest version. You can also use a

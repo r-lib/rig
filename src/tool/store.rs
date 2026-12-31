@@ -307,6 +307,51 @@ pub fn cached_versions(
     Ok(out)
 }
 
+/// The staging directory of the user's cache, where rig builds R package
+/// tools for an admin-mode install, see `AdminPlan`.
+fn staging_root() -> Result<PathBuf, Box<dyn Error>> {
+    Ok(crate::cache::get_cache_dir()?.join("tools").join("staging"))
+}
+
+/// How long a staged tool may stay. The elevated rig removes it after
+/// copying it, so only the ones of a failed or cancelled install are left.
+const STAGING_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// A new, unique path in the staging directory, for building the tool
+/// `name`. The directory itself is not created. Staged tools older than a
+/// day are removed first.
+pub fn staging_dir(backend: Backend, name: &str) -> Result<PathBuf, Box<dyn Error>> {
+    let root = staging_root()?;
+    remove_old_staged(&root, STAGING_MAX_AGE);
+    std::fs::create_dir_all(&root)?;
+    use rand::Rng;
+    let suffix: u64 = rand::thread_rng().gen();
+    Ok(root.join(format!("{}-{}-{:x}", backend.key(), name, suffix)))
+}
+
+/// Remove the directories in `root` that were last changed more than
+/// `max_age` ago. Best effort.
+fn remove_old_staged(root: &Path, max_age: std::time::Duration) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    let now = std::time::SystemTime::now();
+    for entry in entries.flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| now.duration_since(t).ok())
+            .is_some_and(|age| age > max_age);
+        if old {
+            let path = entry.path();
+            if let Err(err) = std::fs::remove_dir_all(&path) {
+                log::debug!("Cannot remove {}: {}", path.display(), err);
+            }
+        }
+    }
+}
+
 /// A unique sibling path of `path`, for a temporary directory that is later
 /// renamed to `path`. On the same file system, so the rename is atomic.
 pub fn temp_sibling(path: &Path, what: &str) -> PathBuf {
@@ -621,6 +666,20 @@ path = "bin/pandoc"
         assert!(!new.exists());
         let left: Vec<_> = std::fs::read_dir(tmp.path()).unwrap().collect();
         assert_eq!(left.len(), 1);
+    }
+
+    #[test]
+    fn old_staged_tools_are_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("r-todo-1/bin")).unwrap();
+        std::fs::write(tmp.path().join("r-todo-1/bin/todo"), "x").unwrap();
+        remove_old_staged(tmp.path(), std::time::Duration::from_secs(3600));
+        assert!(tmp.path().join("r-todo-1").exists());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        remove_old_staged(tmp.path(), std::time::Duration::ZERO);
+        assert!(!tmp.path().join("r-todo-1").exists());
+        // No directory, nothing to do.
+        remove_old_staged(&tmp.path().join("nope"), std::time::Duration::ZERO);
     }
 
     #[test]

@@ -6,7 +6,7 @@
   `bin:qpdf`, `bin:quarto` and `bin:tidy`. Tool groups install several
   tools at once: `@check` has the tools that `R CMD check` uses.
   `rig tool` also installs and runs the command line apps of R packages,
-  e.g. `rig tool install lintr`, in user mode.
+  e.g. `rig tool install lintr`, in user mode and in admin mode.
 
 # rig 0.12.1
 

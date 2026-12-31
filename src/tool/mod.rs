@@ -14,8 +14,9 @@
 //! `crate::utils::get_tool_dir()`, and the links go next to R's quick
 //! links. rig downloads them as the user, into the user's cache, then
 //! re-runs itself with `sudo` (or gsudo) to copy them into place, see
-//! [`AdminPlan`]. R package tools can only be installed in user mode for
-//! now.
+//! [`AdminPlan`]. R package tools are built the same way: the user's rig
+//! builds the tool's environment in a staging directory in the user's cache,
+//! for the tool's final place, and the elevated rig copies it there.
 
 use std::collections::HashSet;
 use std::error::Error;
@@ -52,12 +53,26 @@ struct AdminPlan {
     items: Vec<PlanItem>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-struct PlanItem {
-    /// The unpacked tool in the cache.
-    cache_dir: PathBuf,
-    requirement: String,
-    force: bool,
+#[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum PlanItem {
+    /// An external tool.
+    Bin {
+        /// The unpacked tool in the cache.
+        cache_dir: PathBuf,
+        requirement: String,
+        force: bool,
+    },
+    /// An R package tool.
+    R {
+        /// The built tool, with its receipt, in the staging directory of
+        /// the user's cache, see `store::staging_dir()`.
+        staged_dir: PathBuf,
+        force: bool,
+        /// For an upgrade, the version before it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        upgrade_from: Option<String>,
+    },
 }
 
 /// Whether this rig must collect an [`AdminPlan`] and hand it to an elevated
@@ -90,20 +105,120 @@ fn apply_admin_plan() -> Result<bool, Box<dyn Error>> {
     let plan: AdminPlan = serde_json::from_str(&text.to_string_lossy())
         .map_err(|err| format!("Invalid {}: {}", PLAN_ENV, err))?;
     for item in &plan.items {
-        let receipt = Receipt::read(&store::cache_receipt_path(&item.cache_dir))?;
-        let entry = CacheEntry {
-            dir: item.cache_dir.clone(),
-            receipt,
-        };
-        let backend = entry
-            .receipt
-            .tool
-            .backend()
-            .ok_or_else(|| format!("Unknown tool backend `{}`", entry.receipt.tool.backend))?;
-        let installed = store::read_installed(backend, &entry.receipt.tool.name)?;
-        install_entry(&entry, &item.requirement, installed.as_ref(), item.force)?;
+        match item {
+            PlanItem::Bin {
+                cache_dir,
+                requirement,
+                force,
+            } => {
+                let receipt = Receipt::read(&store::cache_receipt_path(cache_dir))?;
+                let entry = CacheEntry {
+                    dir: cache_dir.clone(),
+                    receipt,
+                };
+                let backend = entry.receipt.tool.backend().ok_or_else(|| {
+                    format!("Unknown tool backend `{}`", entry.receipt.tool.backend)
+                })?;
+                let installed = store::read_installed(backend, &entry.receipt.tool.name)?;
+                install_entry(&entry, requirement, installed.as_ref(), *force)?;
+            }
+            PlanItem::R {
+                staged_dir,
+                force,
+                upgrade_from,
+            } => install_staged_r(staged_dir, *force, upgrade_from.as_deref())?,
+        }
     }
     Ok(true)
+}
+
+/// In the elevated rig: copy the R package tool that the user's rig built in
+/// `staged`, into its place, and link its commands. The copies belong to
+/// the elevated user, see `store::copy_tree()`.
+fn install_staged_r(
+    staged: &Path,
+    force: bool,
+    upgrade_from: Option<&str>,
+) -> Result<(), Box<dyn Error>> {
+    let mut receipt = Receipt::read(&staged.join(store::RECEIPT_FILE))?;
+    if receipt.tool.backend() != Some(Backend::R) {
+        bail!("{} is not an R package tool", staged.display());
+    }
+    let install_dir = store::tool_install_dir(Backend::R, &receipt.tool.name)?;
+    let installed = store::read_installed(Backend::R, &receipt.tool.name)?;
+    // Check again, the links might have changed since the user's rig did.
+    let remove = check_links(&mut receipt.tool.entrypoints, &install_dir, force)?;
+    if let Some(parent) = install_dir.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = store::temp_sibling(&install_dir, "new");
+    let copied =
+        store::copy_tree(staged, &tmp).and_then(|_| receipt.write(&tmp.join(store::RECEIPT_FILE)));
+    if let Err(err) = copied {
+        remove_failed(&tmp);
+        bail!("Cannot install {}: {}", receipt.tool.name, err);
+    }
+    swap_in_r(&tmp, &receipt, installed, &remove)?;
+    report_r(&receipt, upgrade_from);
+    // The user's rig cannot do this, it does not run again.
+    if let Err(err) = std::fs::remove_dir_all(staged) {
+        log::debug!("Cannot remove {}: {}", staged.display(), err);
+    }
+    Ok(())
+}
+
+/// Put the R package tool `new`, with `receipt`, in place of the
+/// `installed` one, if any, and update the links. `remove`: see
+/// [`check_links`].
+fn swap_in_r(
+    new: &Path,
+    receipt: &Receipt,
+    mut installed: Option<Receipt>,
+    remove: &[PathBuf],
+) -> Result<(), Box<dyn Error>> {
+    let install_dir = store::tool_install_dir(Backend::R, &receipt.tool.name)?;
+    // A tool installed under another case of its name, e.g. `rapp` before
+    // the real name was known.
+    if let Some(rc) = &installed {
+        if rc.tool.name != receipt.tool.name {
+            uninstall_one(Backend::R, &rc.tool.name)?;
+            installed = None;
+        }
+    }
+    store::replace_dir(new, &install_dir)?;
+    update_links(
+        installed.as_ref(),
+        &receipt.tool.entrypoints,
+        &install_dir,
+        remove,
+    )
+}
+
+/// Say that the R package tool of `receipt` was installed, or upgraded
+/// from the version `upgrade_from`.
+fn report_r(receipt: &Receipt, upgrade_from: Option<&str>) {
+    let t = &receipt.tool;
+    match upgrade_from {
+        None => {
+            let names: Vec<&str> = t.entrypoints.iter().map(|e| e.name.as_str()).collect();
+            OUTPUT.success(&format!(
+                "Installed {} {} for R {} (commands: {})",
+                t.name,
+                t.version,
+                t.r_version,
+                names.join(", ")
+            ));
+        }
+        Some(old) if old == t.version => {
+            OUTPUT.success(&format!(
+                "Upgraded the dependencies of {} {}",
+                t.name, t.version
+            ));
+        }
+        Some(old) => {
+            OUTPUT.success(&format!("Upgraded {} {} -> {}", t.name, old, t.version));
+        }
+    }
 }
 
 pub fn sc_tool(args: &ArgMatches, _mainargs: &ArgMatches) -> Result<i32, Box<dyn Error>> {
@@ -596,19 +711,23 @@ fn remove_failed(dir: &Path) {
     }
 }
 
-/// R package tools can only be installed in user mode for now.
-fn check_r_user_mode() -> Result<(), Box<dyn Error>> {
-    if crate::utils::get_mode()? == Mode::Admin {
-        bail!(
-            "R package tools only work in user mode for now. Switch to user mode \
-             with `rig system user-mode`, or add `--user` to the command."
-        );
+/// The directory to build the R package tool `name` in, for its install
+/// directory `install_dir`: next to it, or with an admin `plan`, in the
+/// staging directory of the user's cache.
+fn r_build_dir(name: &str, install_dir: &Path, plan: bool) -> Result<PathBuf, Box<dyn Error>> {
+    if plan {
+        return store::staging_dir(Backend::R, name);
     }
-    Ok(())
+    if let Some(parent) = install_dir.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    Ok(store::temp_sibling(install_dir, "new"))
 }
 
 /// Install the R package tool of `request`. `command`: the command that the
-/// package must have, with `--from`. Returns whether anything changed.
+/// package must have, with `--from`. With an admin `plan`, the tool is only
+/// built, and added to the plan. Returns whether anything changed.
+#[allow(clippy::too_many_arguments)]
 fn install_r(
     tool: Option<&ToolSpec>,
     command: Option<&str>,
@@ -616,8 +735,8 @@ fn install_r(
     force: bool,
     reinstall: bool,
     args: &ArgMatches,
+    plan: Option<&mut AdminPlan>,
 ) -> Result<bool, Box<dyn Error>> {
-    check_r_user_mode()?;
     // The installed tool, under the name as given, or the name in --from.
     let lookup = match (&opts.from, tool) {
         (Some(from), _) if rpkg::is_repo_reference(from) => Some(ToolSpec::parse(from)?.name),
@@ -674,9 +793,6 @@ fn install_r(
     }
 
     let install_dir = store::tool_install_dir(Backend::R, &spec.pkg)?;
-    if let Some(parent) = install_dir.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
     // Start from the installed tool's lock file, so only what has to change
     // does, unless the newest versions are wanted.
     let lock = match &installed {
@@ -687,7 +803,7 @@ fn install_r(
         }
         _ => None,
     };
-    let tmp = store::temp_sibling(&install_dir, "new");
+    let tmp = r_build_dir(&spec.pkg, &install_dir, plan.is_some())?;
     OUTPUT.status(&format!(
         "Installing {} for R {}",
         spec.from.as_deref().unwrap_or(&spec.pkg),
@@ -720,34 +836,16 @@ fn install_r(
             return Err(err);
         }
     };
-    // A tool installed under another case of its name, e.g. `rapp` before
-    // the real name was known.
-    if let Some(rc) = &installed {
-        if rc.tool.name != receipt.tool.name {
-            uninstall_one(Backend::R, &rc.tool.name)?;
-            installed = None;
-        }
+    if let Some(plan) = plan {
+        plan.items.push(PlanItem::R {
+            staged_dir: tmp,
+            force,
+            upgrade_from: None,
+        });
+        return Ok(true);
     }
-    store::replace_dir(&tmp, &install_dir)?;
-    update_links(
-        installed.as_ref(),
-        &receipt.tool.entrypoints,
-        &install_dir,
-        &remove,
-    )?;
-    let names: Vec<&str> = receipt
-        .tool
-        .entrypoints
-        .iter()
-        .map(|e| e.name.as_str())
-        .collect();
-    OUTPUT.success(&format!(
-        "Installed {} {} for R {} (commands: {})",
-        receipt.tool.name,
-        receipt.tool.version,
-        receipt.tool.r_version,
-        names.join(", ")
-    ));
+    swap_in_r(&tmp, &receipt, installed, &remove)?;
+    report_r(&receipt, None);
     Ok(true)
 }
 
@@ -776,7 +874,15 @@ fn sc_tool_install(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
             vec![(Target { spec, group: None }, Some(tools[0].as_str()))]
         }
         Some(_) => {
-            changed |= install_r(None, Some(&tools[0]), &opts, force, reinstall, args)?;
+            changed |= install_r(
+                None,
+                Some(&tools[0]),
+                &opts,
+                force,
+                reinstall,
+                args,
+                plan.as_mut(),
+            )?;
             vec![]
         }
         None => expand_args(&tools, &registry)?
@@ -787,7 +893,15 @@ fn sc_tool_install(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
 
     for (Target { spec, group }, command) in targets {
         if spec.backend == Backend::R {
-            changed |= install_r(Some(&spec), None, &opts, force, reinstall, args)?;
+            changed |= install_r(
+                Some(&spec),
+                None,
+                &opts,
+                force,
+                reinstall,
+                args,
+                plan.as_mut(),
+            )?;
             continue;
         }
         opts.check_bin(&spec.id())?;
@@ -861,7 +975,7 @@ fn sc_tool_install(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
                 let install_dir = store::tool_install_dir(spec.backend, &spec.name)?;
                 let mut entrypoints = entry.receipt.tool.entrypoints.clone();
                 check_links(&mut entrypoints, &install_dir, force)?;
-                plan.items.push(PlanItem {
+                plan.items.push(PlanItem::Bin {
                     cache_dir: entry.dir,
                     requirement: requirement_text(&spec.req),
                     force,
@@ -959,10 +1073,14 @@ fn sc_tool_uninstall(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
 /// remove first, see [`check_links`].
 type Staged = (Receipt, Vec<PathBuf>);
 
-/// Upgrade the R package tool of the receipt `rc`. Returns whether it
+/// Upgrade the R package tool of the receipt `rc`. With an admin `plan`,
+/// the new version is only built, and added to the plan. Returns whether it
 /// changed.
-fn upgrade_r(rc: &Receipt, args: &ArgMatches) -> Result<bool, Box<dyn Error>> {
-    check_r_user_mode()?;
+fn upgrade_r(
+    rc: &Receipt,
+    args: &ArgMatches,
+    plan: Option<&mut AdminPlan>,
+) -> Result<bool, Box<dyn Error>> {
     let t = &rc.tool;
     let Some(pin) = rpkg::find_pin(&t.r_version, &t.r_arch)? else {
         bail!(
@@ -992,7 +1110,7 @@ fn upgrade_r(rc: &Receipt, args: &ArgMatches) -> Result<bool, Box<dyn Error>> {
 
     let install_dir = store::tool_install_dir(Backend::R, &t.name)?;
     let lock = std::fs::read(install_dir.join(crate::rvenv::RPROJ_LOCK_FILE)).ok();
-    let tmp = store::temp_sibling(&install_dir, "new");
+    let tmp = r_build_dir(&t.name, &install_dir, plan.is_some())?;
     OUTPUT.status(&format!("Upgrading {}", t.name));
     let build_opts = rpkg::BuildOptions {
         lock,
@@ -1021,19 +1139,16 @@ fn upgrade_r(rc: &Receipt, args: &ArgMatches) -> Result<bool, Box<dyn Error>> {
             return Err(err);
         }
     };
-    store::replace_dir(&tmp, &install_dir)?;
-    update_links(Some(rc), &receipt.tool.entrypoints, &install_dir, &remove)?;
-    if receipt.tool.version == t.version {
-        OUTPUT.success(&format!(
-            "Upgraded the dependencies of {} {}",
-            t.name, t.version
-        ));
-    } else {
-        OUTPUT.success(&format!(
-            "Upgraded {} {} -> {}",
-            t.name, t.version, receipt.tool.version
-        ));
+    if let Some(plan) = plan {
+        plan.items.push(PlanItem::R {
+            staged_dir: tmp,
+            force: false,
+            upgrade_from: Some(t.version.clone()),
+        });
+        return Ok(true);
     }
+    swap_in_r(&tmp, &receipt, Some(rc.clone()), &remove)?;
+    report_r(&receipt, Some(&t.version));
     Ok(true)
 }
 
@@ -1085,7 +1200,7 @@ fn sc_tool_upgrade(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
     let mut changed = false;
     for rc in todo {
         if rc.tool.backend() == Some(Backend::R) {
-            changed |= upgrade_r(&rc, args)?;
+            changed |= upgrade_r(&rc, args, plan.as_mut())?;
             continue;
         }
         let req = requirement_of(&rc)?;
@@ -1105,7 +1220,7 @@ fn sc_tool_upgrade(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
                 let install_dir = store::tool_install_dir(Backend::Bin, &rc.tool.name)?;
                 let mut entrypoints = entry.receipt.tool.entrypoints.clone();
                 check_links(&mut entrypoints, &install_dir, false)?;
-                plan.items.push(PlanItem {
+                plan.items.push(PlanItem::Bin {
                     cache_dir: entry.dir,
                     requirement: rc.tool.requirement.clone(),
                     force: false,
@@ -1662,6 +1777,34 @@ fn sc_tool_update_shell() -> Result<i32, Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn admin_plans_round_trip() {
+        let plan = AdminPlan {
+            items: vec![
+                PlanItem::Bin {
+                    cache_dir: PathBuf::from("/c/tools/bin/air/0.8-macos-aarch64"),
+                    requirement: "~0.8".to_string(),
+                    force: false,
+                },
+                PlanItem::R {
+                    staged_dir: PathBuf::from("/c/tools/staging/r-todo-1a2b"),
+                    force: true,
+                    upgrade_from: None,
+                },
+                PlanItem::R {
+                    staged_dir: PathBuf::from("/c/tools/staging/r-todo-3c4d"),
+                    force: false,
+                    upgrade_from: Some("1.0.0".to_string()),
+                },
+            ],
+        };
+        let text = serde_json::to_string(&plan).unwrap();
+        assert!(text.contains("\"kind\":\"bin\""), "{}", text);
+        assert!(text.contains("\"kind\":\"r\""), "{}", text);
+        let back: AdminPlan = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.items, plan.items);
+    }
 
     #[test]
     fn available_tools_are_the_ones_built_for_the_platform() {

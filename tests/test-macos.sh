@@ -1082,6 +1082,65 @@ SCRIPT
     [[ ! -e "$RIG_TOOL_DIR/bin/air" ]]
 }
 
+@test "tool, R packages in admin mode" {
+    tmp="$BATS_TEST_TMPDIR"
+    export RIG_TOOL_DIR="$tmp/tools" RIG_BINARY_DIR="$tmp/bin" RIG_CACHE_DIR="$tmp/cache"
+    pkg="$tmp/rtool"
+    cp -R "$BATS_TEST_DIRNAME/fixtures/rtool" "$pkg"
+
+    # uses the default admin-mode R
+    run rig -q --admin tool install --from "$pkg" hello
+    echo "$output"
+    [[ "$status" -eq 0 ]]
+    run "$RIG_BINARY_DIR/hello"
+    echo "$output"
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "^Hello, world!"
+    echo "$output" | grep -q "^library: .*tools/r/rtool/.rvenv/lib"
+
+    # the installed tool is a copy owned by root, built in the user's cache
+    target="$(readlink "$RIG_BINARY_DIR/hello")"
+    [[ "$target" == "$RIG_TOOL_DIR/r/rtool/"* ]]
+    [[ "$(stat -f %u "$target")" -eq 0 ]]
+    [[ "$(stat -f %u "$RIG_TOOL_DIR/r/rtool/.rvenv/lib/rtool/DESCRIPTION")" -eq 0 ]]
+    [[ -z "$(find "$RIG_CACHE_DIR" -user 0)" ]]
+    # the staged copy is gone
+    [[ -z "$(ls -A "$RIG_CACHE_DIR/tools/staging")" ]]
+    # nothing points to the staging directory
+    ! grep -rq "tools/staging" "$RIG_TOOL_DIR/r/rtool"
+
+    run rig -q --admin tool list
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "^rtool v1.0.0 (R "
+
+    # installed already, upgrade has nothing to do
+    run rig --admin tool install --from "$pkg" hello
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "already installed"
+    run rig --admin tool upgrade rtool
+    echo "$output"
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "up to date"
+    [[ -z "$(ls -A "$RIG_CACHE_DIR/tools/staging")" ]]
+
+    # --reinstall builds it again
+    run rig -q --admin tool install --reinstall --from "$pkg" hello
+    echo "$output"
+    [[ "$status" -eq 0 ]]
+    run "$RIG_BINARY_DIR/hello"
+    echo "$output" | grep -q "^Hello, world!"
+
+    # run uses the installed tool, without sudo
+    run rig -q --admin tool run --from rtool hello
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "^library: .*tools/r/rtool/"
+
+    run rig -q --admin tool uninstall rtool
+    [[ "$status" -eq 0 ]]
+    [[ ! -e "$RIG_BINARY_DIR/hello" ]]
+    [[ ! -e "$RIG_TOOL_DIR/r/rtool" ]]
+}
+
 @test "tool, R packages" {
     tmp="$BATS_TEST_TMPDIR"
     export RIG_TOOL_DIR="$tmp/tools" RIG_BINARY_DIR="$tmp/bin" RIG_CACHE_DIR="$tmp/cache"

@@ -52,9 +52,12 @@ In user mode the binary directory is probably on your `PATH` already. If it
 is not, `rig tool install` adds it, or you can run `rig tool update-shell`.
 
 In admin mode rig downloads the tools as you, into your cache, then uses
-`sudo` (an administrator prompt on Windows) to copy them into place. Only
+`sudo` (an administrator prompt on Windows) to copy them into place. R
+package tools work the same way: rig installs the packages as you, into a
+staging folder in your cache, then copies the finished tool into place. Only
 `rig tool install`, `rig tool upgrade` and `rig tool uninstall` need an
-administrator shell.
+administrator shell. `rig tool run` never needs it: it uses an installed tool
+where it is, and builds other tools in your own cache.
 
 `rig tool list` shows the installed tools and their commands:
 
@@ -125,7 +128,7 @@ explicit.
 A tool name without a prefix is an R package. rig installs the package and
 its dependencies into a separate, locked library for the tool, and links a
 launcher for each of the package's commands into the binary directory.
-R package tools only work in user mode for now:
+They work in both user mode and admin mode:
 
 ```sh
 rig tool install mypkg

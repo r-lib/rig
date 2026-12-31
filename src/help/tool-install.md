@@ -30,8 +30,10 @@ ones of the current directory, and `--no-startup-files` switches back.
 Each tool uses the R version it was installed with: the default R version,
 or the one `--r-version` names. The R version must be installed already.
 Changing the default R version does not change the tools. `--reinstall` moves
-a tool to the current default R version, or to the one `--r-version` names. R
-package tools only work in [user mode](../admin-vs-user-mode.qmd) for now.
+a tool to the current default R version, or to the one `--r-version` names.
+In [admin mode](../admin-vs-user-mode.qmd) rig installs the packages as you, into a staging folder in
+your cache, then uses `sudo` (an administrator prompt on Windows) to copy the
+tool into place, for all users.
 
 `--from` names the package if it is not a package of a repository, or if the
 command is not named like the package. It takes the same references as `rig
