@@ -237,10 +237,13 @@ impl Registry {
                         GROUP_PREFIX, name, err
                     )
                 })?;
-                if spec.req != VersionReq::Any || !registry.tools.contains_key(&spec.name) {
+                if spec.backend != Backend::Bin
+                    || spec.req != VersionReq::Any
+                    || !registry.tools.contains_key(&spec.name)
+                {
                     bail!(
-                        "Invalid tool registry, group `{}{}` has an unknown tool, \
-                         or a version: `{}`",
+                        "Invalid tool registry, group `{}{}` has an unknown or \
+                         non-`bin:` tool, or a version: `{}`",
                         GROUP_PREFIX,
                         name,
                         tool
@@ -936,13 +939,15 @@ pub fn fetch(
                 requirement: String::new(),
                 platform: platform.to_string(),
                 source: ReceiptSource {
-                    url: resolved.url.clone(),
+                    url: Some(resolved.url.clone()),
                     sha256: Some(actual),
+                    reference: None,
                 },
                 entrypoints,
                 env: vec![],
                 installed_at: super::store::now(),
                 rig_version: env!("CARGO_PKG_VERSION").to_string(),
+                ..Default::default()
             },
         };
 

@@ -59,12 +59,12 @@ configuration file takes precedence over rig's built-in default.
   on Windows the Rtools) installers into, before installing them. Defaults
   to `rig-<uid>` in the system temporary directory, e.g. `/tmp/rig-1000`, and
   to `rig` under `%TEMP%` on Windows. The user id is part of the default name
-  on purpose: in [admin mode](../admin-vs-user-mode.qmd) rig downloads as `root`, in user mode as you, and
-  a directory shared between them would only be writable by whoever created
-  it first. For the same reason rig refuses to use the default directory if
-  it is a symbolic link, or if it is owned by another user, or if other
-  users can write into it. A directory you configure here is created but
-  not checked.
+  on purpose: in [admin mode](../admin-vs-user-mode.qmd) rig downloads as `root`, in user mode as the
+  calling user, and a directory shared between them would only be writable
+  by whoever created it first. For the same reason rig refuses to use the
+  default directory if it is a symbolic link, or if it is owned by another
+  user, or if other users can write into it. A directory you configure here
+  is created but not checked.
 
 - `no-cache` (`RIG_NO_CACHE`): set it to `true` to stop rig from using its cache,
   the same as passing `--no-cache`. rig then neither reads nor writes cached
