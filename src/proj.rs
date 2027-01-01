@@ -9758,8 +9758,14 @@ mod tests {
         let p = |os, arch| host_platform_for_arch(os, arch);
         assert_eq!(p("macos", "x86_64").as_deref(), Some("x86_64-apple-darwin"));
         assert_eq!(p("macos", "arm64").as_deref(), Some("aarch64-apple-darwin"));
-        assert_eq!(p("windows", "x86_64").as_deref(), Some("x86_64-w64-mingw32"));
-        assert_eq!(p("windows", "aarch64").as_deref(), Some("aarch64-w64-mingw32"));
+        assert_eq!(
+            p("windows", "x86_64").as_deref(),
+            Some("x86_64-w64-mingw32")
+        );
+        assert_eq!(
+            p("windows", "aarch64").as_deref(),
+            Some("aarch64-w64-mingw32")
+        );
         assert_eq!(p("linux", "x86_64"), None);
     }
 
