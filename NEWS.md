@@ -9,6 +9,9 @@
 * `rig self update` no longer fails with `No such file or directory` on Linux
   after replacing the rig binary.
 
+* `rig run` for scripts with inline metadata now works with an x86_64 R on 
+  Windows on ARM.
+
 # rig 0.12.1
 
 * `rig proj import` now keeps every entry of a `comment` in `Authors@R`,

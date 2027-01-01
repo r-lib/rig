@@ -4399,7 +4399,7 @@ pub(crate) fn parse_upgrade_packages(
 /// first run slower.
 ///
 /// `arch` is the architecture of the R to lock for, if it is not the
-/// machine's own. Only macOS has R builds for more than one architecture.
+/// machine's own, e.g. an x86_64 R on an arm64 Mac or on Windows on ARM.
 ///
 /// `upgrade` and `upgrade_packages` are `rig run`'s `--upgrade` and
 /// `--upgrade-package`, with the same meaning as for `rig proj lock`.
@@ -4411,10 +4411,11 @@ pub(crate) fn proj_lock_host(
     upgrade_packages: Vec<(String, String)>,
     args: &ArgMatches,
 ) -> Result<(), Box<dyn Error>> {
-    let platforms = match arch {
-        Some(arch) if is_foreign_arch(arch) => vec![macos_platform_for_arch(arch)],
-        _ => vec![],
-    };
+    let platforms: Vec<String> = arch
+        .filter(|arch| is_foreign_arch(arch))
+        .and_then(|arch| host_platform_for_arch(std::env::consts::OS, arch))
+        .into_iter()
+        .collect();
     let opts = ProjLockOptions {
         r_versions: r_version.into_iter().collect(),
         upgrade,
@@ -5923,10 +5924,16 @@ pub(crate) fn is_foreign_arch(arch: &str) -> bool {
     native_arch_name(arch) != native_arch_name(std::env::consts::ARCH)
 }
 
-/// The platform string of macOS on `arch`, in the form `proj_lock` takes.
-fn macos_platform_for_arch(arch: &str) -> String {
+/// The platform string of OS `os` (`std::env::consts::OS`) on `arch`, in the
+/// form `proj_lock` takes, or `None` for an OS where rig has no R builds for
+/// other architectures.
+fn host_platform_for_arch(os: &str, arch: &str) -> Option<String> {
     let arch = if arch == "arm64" { "aarch64" } else { arch };
-    format!("{}-apple-darwin", arch)
+    match os {
+        "macos" => Some(format!("{}-apple-darwin", arch)),
+        "windows" => Some(format!("{}-w64-mingw32", arch)),
+        _ => None,
+    }
 }
 
 /// Install `r_version` for `arch` with `rig add`.
@@ -9747,9 +9754,13 @@ mod tests {
     }
 
     #[test]
-    fn macos_platform_for_arch_uses_lock_platform_names() {
-        assert_eq!(macos_platform_for_arch("x86_64"), "x86_64-apple-darwin");
-        assert_eq!(macos_platform_for_arch("arm64"), "aarch64-apple-darwin");
+    fn host_platform_for_arch_uses_lock_platform_names() {
+        let p = |os, arch| host_platform_for_arch(os, arch);
+        assert_eq!(p("macos", "x86_64").as_deref(), Some("x86_64-apple-darwin"));
+        assert_eq!(p("macos", "arm64").as_deref(), Some("aarch64-apple-darwin"));
+        assert_eq!(p("windows", "x86_64").as_deref(), Some("x86_64-w64-mingw32"));
+        assert_eq!(p("windows", "aarch64").as_deref(), Some("aarch64-w64-mingw32"));
+        assert_eq!(p("linux", "x86_64"), None);
     }
 
     #[test]
