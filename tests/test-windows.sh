@@ -455,115 +455,142 @@ teardown() {
 
     # admin mode uses the same overrides
     run rig -q --admin tool dir
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "tools"
 
     # the available tools, in any mode
     run rig -q --admin tool list --available
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "^bin:pandoc "
     run rig -q --user tool list --available --json
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q '"id": "bin:quarto"'
 
     # an old version, then the newest one
     run rig -q --user tool install --without-path bin:pandoc@3.7.0.2
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     run "$RIG_BINARY_DIR/pandoc$EXE" --version
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3.7.0.2"
     run rig -q --user tool install --without-path bin:pandoc@latest
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     run "$RIG_BINARY_DIR/pandoc$EXE" --version
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     ! (echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3.7.0.2")
     run rig -q --user tool list
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$(echo "$output" | grep -c "^bin:pandoc")" -eq 1 ]]
 
     # back to the old version, from the cache, without the network
     run env HTTPS_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 \
         rig -q --user tool install --without-path bin:pandoc@3.7.0.2
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     run "$RIG_BINARY_DIR/pandoc$EXE" --version
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3.7.0.2"
 
     # run another version, the installed one stays
     run rig -q --user tool run bin:pandoc@latest --version
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     ! (echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3.7.0.2")
     run "$RIG_BINARY_DIR/pandoc$EXE" --version
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3.7.0.2"
 
     # the exit status of the command
     run rig -q --user tool run bin:pandoc --bad-flag
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -ne 0 ]]
 
     # run a tool that is not installed, it stays not installed
     run rig -q --user tool run bin:air --version
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "air"
     run rig -q --user tool list
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     ! (echo "$output" | grep -q "bin:air")
 
     # a version requirement is kept by upgrade
     run rig -q --user tool install --without-path 'bin:pandoc@~3.8'
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     run rig -q --user tool upgrade --without-path bin:pandoc
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     run "$RIG_BINARY_DIR/pandoc$EXE" --version
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     echo "$output" | head -1 | grep -qE "pandoc(\.exe)? 3[.]8"
 
     # the installed tools do not need the cache
     run rig -q --user cache clean --category tools
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     run "$RIG_BINARY_DIR/pandoc$EXE" --version
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
 
     # a file that rig did not install is not replaced, unless --force
     echo hello > "$RIG_BINARY_DIR/jarl$EXE"
     run rig -q --user tool install --without-path bin:jarl
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -ne 0 ]]
     run rig -q --user tool install --without-path --force bin:jarl
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     run "$RIG_BINARY_DIR/jarl$EXE" --version
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
 
     # quarto
     run rig -q --user tool install --without-path bin:quarto
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     run "$RIG_BINARY_DIR/quarto$EXE" --version
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
 
     run rig -q --user tool uninstall --all
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     [[ ! -e "$RIG_BINARY_DIR/pandoc$EXE" ]]
     [[ ! -e "$RIG_BINARY_DIR/quarto$EXE" ]]
     run rig -q --user tool list --json
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$output" = "[]" ]]
 }
 
@@ -575,10 +602,12 @@ teardown() {
     # rig tool needs user mode, and this file installs R in admin mode
     # only, so install a user-mode R into the test's own directories
     run rig -q --user add release --without-pak --without-path
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     run rig -q --user default
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     [[ -n "$output" ]]
     EXE=".exe"
@@ -588,16 +617,20 @@ teardown() {
 
     # the package's command: hello.R (Rscript). notes.txt is not a command.
     run rig -q --user tool install --without-path --from "$pkg" hello
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     run "$RIG_BINARY_DIR/hello$EXE"
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "^Hello, world!"
     echo "$output" | grep -q "^utils attached: TRUE"
 
     # a command the package does not have
     run rig -q --user tool install --without-path --from "$pkg" nope
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -ne 0 ]]
     echo "$output" | grep -q "no command .nope."
 
@@ -607,62 +640,87 @@ teardown() {
     printf 'R_LIBS_USER=/broken\nR_LIBS=/broken\n' > .Renviron
     printf 'stop("this .Rprofile must not run")\n' > .Rprofile
     run "$RIG_BINARY_DIR/hello$EXE"
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "^Hello, world!"
     echo "$output" | grep -q "^library: .*tools/r/rtool/.rvenv/lib"
 
     # --startup-files: R reads them as usual, so the .Rprofile runs
     run rig -q --user tool run --startup-files --from "$pkg" hello
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -ne 0 ]]
     echo "$output" | grep -q "this .Rprofile must not run"
     run rig -q --user tool install --without-path --startup-files --from "$pkg" hello
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     run "$RIG_BINARY_DIR/hello$EXE"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -ne 0 ]]
     echo "$output" | grep -q "this .Rprofile must not run"
     run rig -q --user tool run --no-startup-files --from "$pkg" hello
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "^Hello, world!"
     run rig -q --user tool install --without-path --no-startup-files --from "$pkg" hello
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     run "$RIG_BINARY_DIR/hello$EXE"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "^Hello, world!"
     cd "$tmp"
 
     # list, with the R version
     run rig -q --user tool list
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     echo "$output" | grep -q "^rtool  *1[.]0[.]0 .*hello"
     run rig -q --user tool list --json
+    echo "status = ${status}"
+    echo "output = ${output}"
     echo "$output" | grep -q '"r_version": '
     echo "$output" | grep -q '"backend": "r"'
 
     # installed already, upgrade has nothing to do
     run rig --user tool install --without-path --from "$pkg" hello
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "already installed"
     run rig --user tool upgrade --without-path rtool
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "up to date"
 
     # run uses the installed tool, or a cached environment
     run rig -q --user tool run --from rtool hello
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "^Hello, world!"
     run rig -q --user tool run --isolated --from "$pkg" hello
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     echo "$output" | grep -q "^library: .*cache/tools/r/"
     run rig -q --user tool run rtool
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -ne 0 ]]
     echo "$output" | grep -q "has no command .rtool."
 
     # uninstall removes the links, case does not matter
     run rig -q --user tool uninstall RTOOL
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     [[ ! -e "$RIG_BINARY_DIR/hello$EXE" ]]
 
@@ -676,22 +734,33 @@ teardown() {
         printf '#!/bin/sh\n# Generated by `Rapp::install_pkg_cli_apps(package = "rtool")`. Do not edit by hand.\n' > "$rapp"
     fi
     run rig -q --user tool install --without-path --from "$pkg" hello
-    echo "$output"
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -ne 0 ]]
     echo "$output" | grep -q "Rapp::install_pkg_cli_apps()"
     run rig -q --user tool install --without-path --force --from "$pkg" hello
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     run "$RIG_BINARY_DIR/hello$EXE"
+    echo "status = ${status}"
+    echo "output = ${output}"
     echo "$output" | grep -q "^Hello, world!"
     if [[ "$EXE" = ".exe" ]]; then [[ ! -e "$rapp" ]]; fi
 
     # no version list for R packages
     run rig -q --user tool list --available-versions rapp
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -ne 0 ]]
     echo "$output" | grep -q 'only works for `bin:` tools'
 
     run rig -q --user tool uninstall --all
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$status" -eq 0 ]]
     run rig -q --user tool list --json
+    echo "status = ${status}"
+    echo "output = ${output}"
     [[ "$output" = "[]" ]]
 }
