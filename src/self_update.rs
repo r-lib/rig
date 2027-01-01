@@ -237,13 +237,17 @@ pub fn sc_self_update(args: &ArgMatches, _mainargs: &ArgMatches) -> Result<(), B
         bail!("downloaded archive did not contain {}", bin_name);
     }
 
+    // Look this up before replacing the binary. On Linux `current_exe()` reads
+    // `/proc/self/exe`, which is `<path> (deleted)` after the replacement.
+    #[cfg(unix)]
+    let current_exe = std::env::current_exe()?;
+
     OUTPUT.status("Replacing the running rig binary ...");
     self_replace::self_replace(&new_bin)?;
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let current_exe = std::env::current_exe()?;
         let mut perms = std::fs::metadata(&current_exe)?.permissions();
         perms.set_mode(0o755);
         std::fs::set_permissions(&current_exe, perms)?;

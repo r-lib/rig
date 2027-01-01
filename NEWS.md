@@ -6,6 +6,9 @@
   `bin:jarl`, `bin:pandoc`, `bin:q2` (Quarto 2), `bin:qpdf`, `bin:quarto`
   and `bin:tidy`.
 
+* `rig self update` no longer fails with `No such file or directory` on Linux
+  after replacing the rig binary.
+
 # rig 0.12.1
 
 * `rig proj import` now keeps every entry of a `comment` in `Authors@R`,
