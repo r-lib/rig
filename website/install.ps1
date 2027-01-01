@@ -114,7 +114,13 @@ $receipt = [ordered]@{
     prefix          = $Prefix
     installed_at    = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
 }
-$receipt | ConvertTo-Json | Set-Content -Path (Join-Path $receiptDir "install-receipt.json") -Encoding UTF8
+# Write UTF-8 without a BOM: Windows PowerShell 5.1's `-Encoding UTF8`
+# adds one, and older rig versions cannot parse a receipt that has it.
+[System.IO.File]::WriteAllText(
+    (Join-Path $receiptDir "install-receipt.json"),
+    ($receipt | ConvertTo-Json),
+    (New-Object System.Text.UTF8Encoding $false)
+)
 
 # --- Optionally add the bin directory to the user PATH ------------------
 

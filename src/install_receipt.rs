@@ -51,7 +51,10 @@ pub fn read_receipt_at(path: &Path) -> Result<Option<Receipt>, Box<dyn Error>> {
         return Ok(None);
     }
     let bytes = std::fs::read(path)?;
-    match serde_json::from_slice::<Receipt>(&bytes) {
+    // Windows PowerShell 5.1's `Set-Content -Encoding UTF8` writes a BOM,
+    // which serde_json rejects, so older `install.ps1` receipts have one.
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+    match serde_json::from_slice::<Receipt>(bytes) {
         Ok(r) => Ok(Some(r)),
         Err(err) => {
             debug!(
@@ -141,6 +144,17 @@ pub mod tests {
         let path = dir.path().join("install-receipt.json");
         std::fs::write(&path, b"not json").unwrap();
         assert!(read_receipt_at(&path).unwrap().is_none());
+    }
+
+    #[test]
+    fn read_receipt_at_file_with_bom() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("install-receipt.json");
+        let mut bytes = b"\xEF\xBB\xBF".to_vec();
+        bytes.extend(serde_json::to_vec(&receipt("script")).unwrap());
+        std::fs::write(&path, bytes).unwrap();
+        let r = read_receipt_at(&path).unwrap().unwrap();
+        assert_eq!(r.install_method, "script");
     }
 
     #[test]
