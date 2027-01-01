@@ -42,8 +42,9 @@ commands:
 rig tool list
 ```
 ```
-btw v1.5.1 (R 4.6.1)
-- btw
+tool  version  requirement  R      source  commands
+---------------------------------------------------
+btw   1.5.1                 4.6.1          btw
 ```
 
 If the package has no commands, `rig tool install` fails. rig cannot list the

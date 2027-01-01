@@ -1436,6 +1436,60 @@ fn sc_tool_list_available_versions(args: &ArgMatches, tool: &str) -> Result<i32,
     Ok(0)
 }
 
+/// The installed tools, one row per tool.
+fn installed_table(entries: &[ListEntry]) -> tabular::Table {
+    let mut tab = tabular::Table::new("{:<}  {:<}  {:<}  {:<}  {:<}  {:<}");
+    tab.add_row(tabular::row!(
+        "tool",
+        "version",
+        "requirement",
+        "R",
+        "source",
+        "commands"
+    ));
+    for e in entries {
+        let commands: Vec<&str> = e.entrypoints.iter().map(|ep| ep.name.as_str()).collect();
+        tab.add_row(tabular::row!(
+            &e.id,
+            &e.version,
+            &e.requirement,
+            e.r_version.as_deref().unwrap_or(""),
+            e.source.as_deref().unwrap_or(""),
+            commands.join(", ")
+        ));
+    }
+    tab
+}
+
+/// The installed tools with their paths, one row per command. The cells of
+/// the tool are only filled in for its first command.
+fn installed_paths_table(entries: &[ListEntry]) -> tabular::Table {
+    let mut tab = tabular::Table::new("{:<}  {:<}  {:<}  {:<}  {:<}  {:<}");
+    tab.add_row(tabular::row!(
+        "tool",
+        "version",
+        "R",
+        "command",
+        "link",
+        "directory"
+    ));
+    for e in entries {
+        let first = e.entrypoints.first();
+        tab.add_row(tabular::row!(
+            &e.id,
+            &e.version,
+            e.r_version.as_deref().unwrap_or(""),
+            first.map_or("", |ep| ep.name.as_str()),
+            first.map_or("", |ep| ep.install_path.as_str()),
+            &e.path
+        ));
+        for ep in e.entrypoints.iter().skip(1) {
+            tab.add_row(tabular::row!("", "", "", &ep.name, &ep.install_path, ""));
+        }
+    }
+    tab
+}
+
 fn sc_tool_list(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
     if let Some(tool) = args.get_one::<String>("available-versions") {
         return sc_tool_list_available_versions(args, tool);
@@ -1478,25 +1532,11 @@ fn sc_tool_list(args: &ArgMatches) -> Result<i32, Box<dyn Error>> {
         OUTPUT.info("No tools installed");
         return Ok(0);
     }
-    let show_paths = args.get_flag("show-paths");
-    for e in entries {
-        let r = match &e.r_version {
-            Some(v) => format!(" (R {})", v),
-            None => String::new(),
-        };
-        if show_paths {
-            println!("{} v{}{} ({})", e.id, e.version, r, e.path);
-        } else {
-            println!("{} v{}{}", e.id, e.version, r);
-        }
-        for ep in e.entrypoints {
-            if show_paths {
-                println!("- {} ({})", ep.name, ep.install_path);
-            } else {
-                println!("- {}", ep.name);
-            }
-        }
-    }
+    print_table(if args.get_flag("show-paths") {
+        installed_paths_table(&entries)
+    } else {
+        installed_table(&entries)
+    });
     Ok(0)
 }
 
@@ -1777,6 +1817,74 @@ fn sc_tool_update_shell() -> Result<i32, Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn list_entries() -> Vec<ListEntry> {
+        let entrypoint = |name: &str| ListEntrypoint {
+            name: name.to_string(),
+            path: format!("/t/{}", name),
+            install_path: format!("/b/{}", name),
+        };
+        vec![
+            ListEntry {
+                name: "air".to_string(),
+                backend: "bin".to_string(),
+                id: "bin:air".to_string(),
+                version: "0.13.0".to_string(),
+                requirement: String::new(),
+                path: "/t/bin/air".to_string(),
+                entrypoints: vec![entrypoint("air")],
+                r_version: None,
+                with: None,
+                source: None,
+            },
+            ListEntry {
+                name: "btw".to_string(),
+                backend: "r".to_string(),
+                id: "btw".to_string(),
+                version: "1.5.1".to_string(),
+                requirement: "~1.5".to_string(),
+                path: "/t/r/btw".to_string(),
+                entrypoints: vec![entrypoint("btw"), entrypoint("btw2")],
+                r_version: Some("4.6.1".to_string()),
+                with: Some(vec![]),
+                source: Some("posit-dev/btw".to_string()),
+            },
+        ]
+    }
+
+    fn table_lines(tab: tabular::Table) -> Vec<String> {
+        tab.to_string()
+            .lines()
+            .map(|l| l.trim_end().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn installed_table_has_one_row_per_tool() {
+        assert_eq!(
+            table_lines(installed_table(&list_entries())),
+            [
+                "tool     version  requirement  R      source         commands",
+                "bin:air  0.13.0                                      air",
+                "btw      1.5.1    ~1.5         4.6.1  posit-dev/btw  btw, btw2",
+            ]
+        );
+    }
+
+    #[test]
+    fn installed_paths_table_has_one_row_per_command() {
+        let mut entries = list_entries();
+        entries[0].entrypoints.clear();
+        assert_eq!(
+            table_lines(installed_paths_table(&entries)),
+            [
+                "tool     version  R      command  link     directory",
+                "bin:air  0.13.0                            /t/bin/air",
+                "btw      1.5.1    4.6.1  btw      /b/btw   /t/r/btw",
+                "                         btw2     /b/btw2",
+            ]
+        );
+    }
 
     #[test]
     fn admin_plans_round_trip() {

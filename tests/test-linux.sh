@@ -1032,7 +1032,7 @@ SCRIPT
 
     run rig -q --admin tool list
     [[ "$status" -eq 0 ]]
-    echo "$output" | grep -q "^rtool v1.0.0 (R "
+    echo "$output" | grep -q "^rtool  *1[.]0[.]0 .*hello"
 
     # installed already, upgrade has nothing to do
     run rig --admin tool install --from "$pkg" hello

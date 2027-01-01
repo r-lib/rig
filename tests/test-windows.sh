@@ -608,8 +608,7 @@ teardown() {
     # list, with the R version
     run rig -q --user tool list
     echo "$output"
-    echo "$output" | grep -q "^rtool v1.0.0 (R "
-    echo "$output" | grep -q "^- hello"
+    echo "$output" | grep -q "^rtool  *1[.]0[.]0 .*hello"
     run rig -q --user tool list --json
     echo "$output" | grep -q '"r_version": '
     echo "$output" | grep -q '"backend": "r"'

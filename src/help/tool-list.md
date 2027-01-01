@@ -2,9 +2,13 @@ List the installed or the available tools [alias: ls]
 
 ## Description
 
-List the installed tools, with their versions and commands, and the R
-version they use, if they are R packages. `--show-paths` also shows the tool
-directories and the links of the commands.
+List the installed tools in a table, with their versions, version
+requirements and commands. For R packages the table also has the R version
+they use, and their source, if they were installed with `--from`.
+
+`--show-paths` prints one row for each command instead, with the link of the
+command and the directory of the tool. It does not show the version
+requirements and the sources.
 
 `--available` lists the [external tools](#external-tools) that rig can install on this platform
 instead, with a short description and the tool's homepage. Tools that need
