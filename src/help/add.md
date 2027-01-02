@@ -53,6 +53,14 @@ Requests that mean the same R version, e.g. `4.6` and `release`, or `4.4` and
 `4.4.3`, install it only once. If some versions fail to install, rig still
 installs the others, and then exits with an error.
 
+On macOS and Windows you can add an architecture suffix to a version number
+or a symbolic version, to select the build to install: `-x86_64`, or `-arm64`
+(`-aarch64` is the same). E.g. on an arm64 machine `rig add 4.5 4.5-x86_64`
+installs both the arm64 and the x86_64 build of the latest R 4.5.x. The
+suffix overrides `--arch`, which still applies to the versions without a
+suffix. There are no arm64 builds for R versions before 4.1.0 on macOS, and
+before 4.4.0 on Windows.
+
 In user mode rig installs R into your home directory and never needs `sudo`.
 In admin mode you usually need to run this command with `sudo`: `sudo rig add
 ...`, otherwise rig will need to ask for your password.
@@ -139,6 +147,9 @@ rig add -a arm64 release
 
 # Install x86_64 build of R (default on x86_64 machines)
 rig add -a x86_64 release
+
+# Install both the arm64 and x86_64 builds on an arm64 machine
+rig add release release-x86_64
 
 # Install all needed Rtools versions (Windows only)
 rig add rtools

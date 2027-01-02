@@ -21,6 +21,10 @@ An R version can be specified in various ways:
   branch (`oldrel` is the same as `oldrel/1`, and `oldrel-n` is the same as
   `oldrel/n`).
 
+On macOS and Windows you can add an architecture suffix, `-x86_64` or `-arm64`
+(`-aarch64` is the same), e.g. `rig resolve release-x86_64`. It overrides
+`--arch`.
+
 ## Examples
 
 ```sh
@@ -35,4 +39,7 @@ rig resolve 4.1.2
 
 # Latest version within a minor branch
 rig resolve 4.1
+
+# x86_64 build of the latest release (macOS and Windows)
+rig resolve release-x86_64
 ```

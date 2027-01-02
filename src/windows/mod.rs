@@ -626,17 +626,18 @@ pub fn add_check_pinned(
     args: &ArgMatches,
     spec: &str,
 ) -> Result<Option<AlreadyInstalled>, Box<dyn Error>> {
-    let rolling = spec == "devel" || spec == "next";
-    if args.get_flag("reinstall") || rolling || !is_pinned_version_string(spec) {
+    let (base, _) = split_arch_suffix(spec);
+    let rolling = base == "devel" || base == "next";
+    if args.get_flag("reinstall") || rolling || !is_pinned_version_string(base) {
         return Ok(None);
     }
     let platform = get_platform(args)?;
-    let arch = get_arch(&platform, args);
-    let candidate = rig_name_for_arch(spec, &arch);
+    let arch = get_arch_for_spec(args, &platform, spec);
+    let candidate = rig_name_for_arch(base, &arch);
     Ok(
-        find_installed_matching(&[candidate], spec)?.map(|name| AlreadyInstalled {
+        find_installed_matching(&[candidate], base)?.map(|name| AlreadyInstalled {
             name,
-            alias: alias_with_arch_suffix(alias_for_spec(spec), &arch),
+            alias: alias_with_arch_suffix(alias_for_spec(base), &arch),
         }),
     )
 }
@@ -650,14 +651,16 @@ pub fn add_prepare(args: &ArgMatches, spec: &str) -> Result<AddPlan<PendingAdd>,
         return Ok(AddPlan::Installed(inst));
     }
 
-    let alias = alias_for_spec(spec);
+    // `devel-x86_64` is the same kind of request as `devel`.
+    let (base, _) = split_arch_suffix(spec);
+    let alias = alias_for_spec(base);
     let reinstall = args.get_flag("reinstall");
     // `devel`/`next` are rebuilt daily under the same version number, so
     // they are reinstalled, unless the installer's ETag says that the
     // installed build is the current one. Everything else only matches an
     // installed released version, never a devel/next build of the same
     // version.
-    let rolling = spec == "devel" || spec == "next";
+    let rolling = base == "devel" || base == "next";
     let check_existing = !reinstall && !rolling;
 
     // General check: for requests that don't pin a full version (`release`,
@@ -693,7 +696,7 @@ pub fn add_prepare(args: &ArgMatches, spec: &str) -> Result<AddPlan<PendingAdd>,
     let etag = if rolling { get_etag_(&url) } else { None };
     if rolling && !reinstall && etag.is_some() {
         if let Some(v) = &version_info.version {
-            if let Some(name) = find_installed_dev_build(spec, v, &installed_arch)? {
+            if let Some(name) = find_installed_dev_build(base, v, &installed_arch)? {
                 if installed_etag_matches(&name, etag.as_deref()) {
                     debug!("The R-{} installer at {} has not changed", spec, url);
                     return Ok(AddPlan::Installed(AlreadyInstalled {

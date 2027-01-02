@@ -76,6 +76,27 @@ teardown() {
     echo "$output" | grep -q "^$devel$"
 }
 
+@test "add with arch suffix" {
+    run rig resolve 4.4-x86_64
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "win[.]exe"
+    # the suffix overrides --arch
+    run rig resolve --arch x86_64 4.4-arm64
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "aarch64[.]exe"
+
+    if ! rig resolve 4.4 | grep -q "aarch64[.]exe"; then
+	skip "needs an arm64 machine"
+    fi
+    run rig add --without-pak 4.4.2 4.4.2-x86_64
+    [[ "$status" -eq 0 ]]
+    run rig ls
+    echo "$output" | grep -q "^[* ] 4.4.2 "
+    echo "$output" | grep -q "^[* ] 4.4.2-x86_64"
+    run rig rm 4.4.2 4.4.2-x86_64
+    [[ "$status" -eq 0 ]]
+}
+
 @test "default" {
     # no default initially
     if [[ ! -e "/mnt/c/Program Files/R/bin/RS.exe" &&

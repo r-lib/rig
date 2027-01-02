@@ -28,7 +28,8 @@ use crate::library::*;
 use crate::output::OUTPUT;
 use crate::repos::*;
 use crate::resolve::{
-    get_resolve_for_spec, is_pinned_version_string, resolve_versions, validate_version_arg,
+    get_arch_for_spec, get_resolve_for_spec, is_pinned_version_string, resolve_versions,
+    split_arch_suffix, validate_version_arg,
 };
 use crate::run::*;
 use crate::rversion::*;
@@ -159,16 +160,17 @@ pub fn add_check_pinned(
     args: &ArgMatches,
     spec: &str,
 ) -> Result<Option<AlreadyInstalled>, Box<dyn Error>> {
-    let rolling = spec == "devel" || spec == "next";
-    if args.get_flag("reinstall") || rolling || !is_pinned_version_string(spec) {
+    let (base, _) = split_arch_suffix(spec);
+    let rolling = base == "devel" || base == "next";
+    if args.get_flag("reinstall") || rolling || !is_pinned_version_string(base) {
         return Ok(None);
     }
     let platform = get_platform(args)?;
-    let arch = get_arch(&platform, args);
+    let arch = get_arch_for_spec(args, &platform, spec);
     Ok(
-        find_installed_version_arch(spec, &arch, None)?.map(|name| AlreadyInstalled {
+        find_installed_version_arch(base, &arch, None)?.map(|name| AlreadyInstalled {
             name,
-            alias: alias_with_arch_suffix(alias_for_spec(spec), &arch),
+            alias: alias_with_arch_suffix(alias_for_spec(base), &arch),
         }),
     )
 }
@@ -182,14 +184,16 @@ pub fn add_prepare(args: &ArgMatches, spec: &str) -> Result<AddPlan<PendingAdd>,
         return Ok(AddPlan::Installed(inst));
     }
 
-    let alias = alias_for_spec(spec);
+    // `devel-x86_64` is the same kind of request as `devel`.
+    let (base, _) = split_arch_suffix(spec);
+    let alias = alias_for_spec(base);
     let reinstall = args.get_flag("reinstall");
     // `devel`/`next` are rebuilt daily under the same version number, so
     // they are reinstalled, unless the installer's ETag says that the
     // installed build is the current one. Everything else only matches an
     // installed released version, never a devel/next build of the same
     // version.
-    let rolling = spec == "devel" || spec == "next";
+    let rolling = base == "devel" || base == "next";
     let check_existing = !reinstall && !rolling;
 
     let platform = get_platform(args)?;
@@ -217,11 +221,10 @@ pub fn add_prepare(args: &ArgMatches, spec: &str) -> Result<AddPlan<PendingAdd>,
     let url: String = match &version.url {
         Some(s) => s.to_string(),
         None => {
-            let archarg: &String = args.get_one("arch").unwrap();
             bail!(
                 "Cannot find a download url for R version {}, {}",
                 verstr,
-                archarg
+                version.arch.as_deref().unwrap_or("unknown arch")
             );
         }
     };
@@ -230,7 +233,7 @@ pub fn add_prepare(args: &ArgMatches, spec: &str) -> Result<AddPlan<PendingAdd>,
     let etag = if rolling { get_etag_(&url) } else { None };
     if rolling && !reinstall && etag.is_some() {
         if let (Some(v), Some(a)) = (&ver, &arch) {
-            if let Some(name) = find_installed_version_arch(v, a, Some(spec))? {
+            if let Some(name) = find_installed_version_arch(v, a, Some(base))? {
                 if installed_etag_matches(&name, etag.as_deref()) {
                     debug!("The R-{} installer at {} has not changed", spec, url);
                     return Ok(AddPlan::Installed(AlreadyInstalled {

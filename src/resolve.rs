@@ -34,12 +34,14 @@ pub fn get_resolve_for(args: &ArgMatches, platform: &str) -> Result<Rversion, Bo
 /// Resolve the R version `arg_str` (e.g. `release`, `4.5`, a URL), instead of
 /// the `str` argument of `args`. `rig add` uses it to resolve several
 /// versions, the other arguments (e.g. `--arch`) still come from `args`.
+/// An arch suffix in `arg_str`, e.g. `release-x86_64`, overrides `--arch`.
 pub fn get_resolve_for_spec(
     args: &ArgMatches,
     arg_str: &str,
     platform: &str,
 ) -> Result<Rversion, Box<dyn Error>> {
-    let mut arch = get_arch(platform, args);
+    let mut arch = get_arch_for_spec(args, platform, arg_str);
+    let (arg_str, arch_suffix) = split_arch_suffix(arg_str);
     let resolved_ver = if is_renv_lockfile_path(arg_str) {
         Some(crate::renv::parse_r_version(std::path::PathBuf::from(
             arg_str,
@@ -57,8 +59,9 @@ pub fn get_resolve_for_spec(
     // older than that, use the x86_64 build instead (it runs fine via
     // Rosetta). See https://github.com/r-lib/rig/issues/133.
     if platform == "macos" && arch == "aarch64" {
-        let arch_explicit = args.try_contains_id("arch").is_ok()
-            && args.value_source("arch") == Some(clap::parser::ValueSource::CommandLine);
+        let arch_explicit = arch_suffix.is_some()
+            || (args.try_contains_id("arch").is_ok()
+                && args.value_source("arch") == Some(clap::parser::ValueSource::CommandLine));
         if !arch_explicit {
             if let Some(ver) = parse_plain_version(str) {
                 if ver < semver::Version::new(4, 1, 0) {
@@ -85,10 +88,42 @@ pub fn get_resolve_for_spec(
     }
 }
 
+/// Split the arch suffix off a requested R version: `release-x86_64` is
+/// `("release", Some("x86_64"))`. `-arm64` and `-aarch64` both mean
+/// `aarch64`, like in `get_arch()`. URLs and `renv.lock` paths have no arch
+/// suffix, and neither does anything on Linux, where rig only installs R for
+/// the native arch.
+pub fn split_arch_suffix(spec: &str) -> (&str, Option<&'static str>) {
+    if cfg!(target_os = "linux") {
+        return (spec, None);
+    }
+    for (suffix, arch) in [
+        ("-x86_64", "x86_64"),
+        ("-aarch64", "aarch64"),
+        ("-arm64", "aarch64"),
+    ] {
+        if let Some(base) = spec.strip_suffix(suffix) {
+            if is_valid_version_string(base) {
+                return (base, Some(arch));
+            }
+        }
+    }
+    (spec, None)
+}
+
+/// The arch to use for the requested R version `spec`: its arch suffix, if it
+/// has one, otherwise the same as `get_arch()`.
+pub fn get_arch_for_spec(args: &ArgMatches, platform: &str, spec: &str) -> String {
+    match split_arch_suffix(spec).1 {
+        Some(arch) => arch.to_string(),
+        None => get_arch(platform, args),
+    }
+}
+
 // Checked before escalating to admin, so a bad value fails once, without
 // prompting for a password first. See https://github.com/r-lib/rig/issues/371.
 pub fn validate_version_arg(str: &str) -> Result<(), Box<dyn Error>> {
-    if is_url(str) || is_valid_version_string(str) {
+    if is_url(str) || is_valid_version_string(split_arch_suffix(str).0) {
         return Ok(());
     }
     // Actually read the file here (not just check the basename), so a
@@ -97,9 +132,14 @@ pub fn validate_version_arg(str: &str) -> Result<(), Box<dyn Error>> {
         crate::renv::parse_r_version(std::path::PathBuf::from(str))?;
         return Ok(());
     }
+    let suffix_note = if cfg!(target_os = "linux") {
+        ""
+    } else {
+        " Versions may have an architecture suffix: \"-x86_64\" or \"-arm64\"."
+    };
     let msg = format!(
-        "Unknown value \"{}\". Accepted values: version numbers, \"devel\", \"next\", \"release\", \"oldrel/n\" (or \"oldrel-n\"), a URL, or a path to an renv.lock file.",
-        str
+        "Unknown value \"{}\". Accepted values: version numbers, \"devel\", \"next\", \"release\", \"oldrel/n\" (or \"oldrel-n\"), a URL, or a path to an renv.lock file.{}",
+        str, suffix_note
     );
     bail!(msg)
 }
@@ -272,4 +312,51 @@ pub fn get_rtools_version(version: &str, arch: &str) -> Result<RtoolsVersion, Bo
         version, arch
     );
     bail!(msg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(not(target_os = "linux"))]
+    fn split_arch_suffix_splits_versions() {
+        for base in [
+            "4", "4.3", "4.3.3", "release", "devel", "next", "oldrel", "oldrel/2",
+        ] {
+            assert_eq!(split_arch_suffix(base), (base, None));
+            for (suffix, arch) in [
+                ("x86_64", "x86_64"),
+                ("arm64", "aarch64"),
+                ("aarch64", "aarch64"),
+            ] {
+                let spec = format!("{}-{}", base, suffix);
+                assert_eq!(split_arch_suffix(&spec), (base, Some(arch)));
+                assert!(validate_version_arg(&spec).is_ok());
+            }
+        }
+    }
+
+    #[test]
+    fn split_arch_suffix_keeps_everything_else() {
+        for spec in [
+            "https://example.com/R-4.3.3-x86_64",
+            "4.3-x86_64/renv.lock",
+            "foo-x86_64",
+            "-x86_64",
+            "4.3-i386",
+            "4.3-x86_64-x86_64",
+        ] {
+            assert_eq!(split_arch_suffix(spec), (spec, None));
+        }
+        assert!(validate_version_arg("foo-x86_64").is_err());
+        assert!(validate_version_arg("4.3-i386").is_err());
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn no_arch_suffix_on_linux() {
+        assert_eq!(split_arch_suffix("4.3-x86_64"), ("4.3-x86_64", None));
+        assert!(validate_version_arg("4.3-x86_64").is_err());
+    }
 }

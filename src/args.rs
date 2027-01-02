@@ -64,11 +64,16 @@ fn pak_version_values() -> clap::builder::PossibleValuesParser {
 
 // The R version argument of `rig add` and `rig resolve`. Accepts `oldrel-n`
 // as a synonym of `oldrel/n`, and normalizes it to `oldrel/n`, so the rest of
-// the code only needs to handle one form.
+// the code only needs to handle one form. An arch suffix is kept, e.g.
+// `oldrel-1-x86_64` is `oldrel/1-x86_64`.
 fn normalize_rversion_arg(s: &str) -> Result<String, std::convert::Infallible> {
-    if let Some(n) = s.strip_prefix("oldrel-") {
+    if let Some(rest) = s.strip_prefix("oldrel-") {
+        let (n, arch) = match rest.find('-') {
+            Some(pos) => rest.split_at(pos),
+            None => (rest, ""),
+        };
         if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) {
-            return Ok(format!("oldrel/{}", n));
+            return Ok(format!("oldrel/{}{}", n, arch));
         }
     }
     Ok(s.to_string())
@@ -775,7 +780,10 @@ pub fn rig_app() -> Command {
     cmd_add = cmd_add
         .arg(
             Arg::new("str")
-                .help("R version(s) to install")
+                .help(
+                    "R version(s) to install. On macOS and Windows a version may have an\n\
+                    architecture suffix, e.g. release-x86_64.",
+                )
                 .value_parser(normalize_rversion_arg)
                 .action(clap::ArgAction::Append)
                 .num_args(1..)
@@ -4897,6 +4905,21 @@ mod tests {
             .iter()
             .map(|x| x.to_string_lossy().into_owned())
             .collect()
+    }
+
+    #[test]
+    fn normalize_rversion_arg_handles_oldrel_and_arch_suffix() {
+        for (input, expected) in [
+            ("oldrel-1", "oldrel/1"),
+            ("oldrel-1-x86_64", "oldrel/1-x86_64"),
+            ("oldrel-12-arm64", "oldrel/12-arm64"),
+            ("oldrel/1-x86_64", "oldrel/1-x86_64"),
+            ("oldrel-x86_64", "oldrel-x86_64"),
+            ("release-x86_64", "release-x86_64"),
+            ("4.3-x86_64", "4.3-x86_64"),
+        ] {
+            assert_eq!(normalize_rversion_arg(input).unwrap(), expected);
+        }
     }
 
     #[test]
