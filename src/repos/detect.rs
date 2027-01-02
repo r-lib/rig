@@ -1105,12 +1105,13 @@ fn metadata_offline(what: &str, url: &str, probe: &UrlProbe) -> bool {
 
 /// Detect the type of the repository at `url`.
 pub fn detect_repo_type(url: &str) -> Result<DetectedRepo, Box<dyn Error>> {
+    // Not in the async block, because it may need to download, too.
+    let bioc_version = match latest_bioc_release() {
+        Some(v) => v,
+        None => bail!("Cannot determine the current Bioconductor version"),
+    };
     crate::utils::block_on(async move {
         let url = normalize_url(url);
-        let bioc_version = match latest_bioc_release() {
-            Some(v) => v,
-            None => bail!("Cannot determine the current Bioconductor version"),
-        };
         let paths = probe_paths(&bioc_version);
 
         if url.to_lowercase().starts_with("file://") {

@@ -14,6 +14,10 @@
 * `rig run` for scripts with inline metadata now works with an x86_64 R on 
   Windows on ARM.
 
+* rig now uses Bioconductor 3.24 by default for R 4.6. It also looks up new
+  Bioconductor releases from Posit Package Manager, so it can use them
+  without a rig update (#578).
+
 # rig 0.12.1
 
 * `rig add` now takes several R versions, e.g. `rig add 4.5 release devel`.

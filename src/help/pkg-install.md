@@ -87,7 +87,7 @@ A CRAN-like repository has binary packages for macOS and Windows, if it has
 
 rig installs Bioconductor packages if the Bioconductor repositories are
 enabled for the R version, see [`rig repos enable`](repos.qmd#rig-repos-enable), from the Bioconductor
-release of the R version, e.g. Bioconductor 3.23 for R 4.6. Then `rig pkg
+release of the R version, e.g. Bioconductor 3.24 for R 4.6. Then `rig pkg
 install limma` works like `rig pkg install dplyr`. `R_BIOC_VERSION` selects
 another Bioconductor release. See "Bioconductor packages" in [`rig proj lock`](proj.qmd#rig-proj-lock).
 
