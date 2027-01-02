@@ -195,19 +195,23 @@ below.
 ## Bioconductor packages
 
 rig solves from CRAN and from the Bioconductor release that belongs to the
-target's R version, e.g. Bioconductor 3.23 for R 4.6. You do not need to
+target's R version, e.g. Bioconductor 3.24 for R 4.6. You do not need to
 set up anything: `rig proj add limma` works like `rig proj add dplyr`. Some R
 versions have two Bioconductor releases, e.g. 3.21 and 3.22 for R 4.5, and
 rig uses the newer one. With `--exclude-newer` it uses the release that was
 current on the cutoff day, see below.
 
-A `bioc` entry in `[[repository]]` pins the Bioconductor release, e.g. to use
-the development version, or turns Bioconductor off:
+rig knows the Bioconductor releases that came out before rig itself, and
+looks up newer ones in the status of Posit Package Manager.
+
+A `bioc` entry in `[[repository]]` pins the Bioconductor release, e.g. to stay
+on an older release or to use the development version, or turns
+Bioconductor off:
 
 ```toml
 [[repository]]
 name = "bioc"
-version = "3.24"
+version = "3.23"
 ```
 
 ```toml

@@ -1407,6 +1407,12 @@ impl PpmStatus {
         PpmStatus::parse(&fs::read(&path)?)
     }
 
+    /// The cached status document, however old it is, without any download.
+    /// For falling back to it if [`PpmStatus::load`] fails, e.g. offline.
+    pub fn load_cached() -> Result<PpmStatus, Box<dyn Error>> {
+        PpmStatus::parse(&fs::read(PpmStatus::local_file()?)?)
+    }
+
     /// The generic glibc Linux build, used for any Linux without a specific
     /// target. It is excluded from the normal search because it is listed
     /// against the distro it is built on (CentOS 8), which would otherwise make

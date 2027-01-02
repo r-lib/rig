@@ -42,5 +42,5 @@
     {"bioc_version": "3.21", "r_version": "4.5", "release_date": "2025-04-16"},
     {"bioc_version": "3.22", "r_version": "4.5", "release_date": "2025-10-30"},
     {"bioc_version": "3.23", "r_version": "4.6", "release_date": "2026-04-29"},
-    {"bioc_version": "3.24", "r_version": "4.6"}
+    {"bioc_version": "3.24", "r_version": "4.6", "release_date": "2026-11-25"}
 ]
