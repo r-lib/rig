@@ -1,5 +1,19 @@
 # rig 0.12.2-dev (development version)
 
+* New `rig tool` command to install, upgrade and run the command line apps
+  of R packages. `rig tool` also handles external tools often needed for R
+  development: `bin:air`, `bin:checkbashisms`, `bin:ghostscript`,
+  `bin:jarl`, `bin:pandoc`, `bin:q2` (Quarto 2), `bin:qpdf`, `bin:quarto`
+  and `bin:tidy`.
+
+* `rig self update` no longer fails with `No such file or directory` on Linux
+  after replacing the rig binary.
+
+* `rig self update` now works again on Windows.
+
+* `rig run` for scripts with inline metadata now works with an x86_64 R on 
+  Windows on ARM.
+
 # rig 0.12.1
 
 * `rig add` now takes several R versions, e.g. `rig add 4.5 release devel`.

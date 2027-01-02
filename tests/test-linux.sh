@@ -967,3 +967,99 @@ SCRIPT
     run rig run --locked plain.R
     [[ "$status" -ne 0 ]]
 }
+
+@test "tool in admin mode" {
+    tmp="$BATS_TEST_TMPDIR"
+    export RIG_TOOL_DIR="$tmp/tools" RIG_BINARY_DIR="$tmp/bin" RIG_CACHE_DIR="$tmp/cache"
+
+    run rig -q --admin tool install bin:air
+    [[ "$status" -eq 0 ]]
+    run "$RIG_BINARY_DIR/air" --version
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "air"
+
+    # the installed tool is a copy owned by root, not a link into the cache
+    target="$(readlink "$RIG_BINARY_DIR/air")"
+    [[ "$target" == "$RIG_TOOL_DIR/bin/air/"* ]]
+    [[ "$(stat -c %u "$target")" -eq 0 ]]
+
+    run rig -q --admin tool list
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "^bin:air "
+
+    # already installed, nothing to do
+    run rig -q --admin tool install bin:air
+    [[ "$status" -eq 0 ]]
+
+    run rig -q --admin tool uninstall bin:air
+    [[ "$status" -eq 0 ]]
+    [[ ! -e "$RIG_BINARY_DIR/air" ]]
+    [[ ! -e "$RIG_TOOL_DIR/bin/air" ]]
+}
+
+@test "tool, R packages in admin mode" {
+    tmp="$BATS_TEST_TMPDIR"
+    export RIG_TOOL_DIR="$tmp/tools" RIG_BINARY_DIR="$tmp/bin" RIG_CACHE_DIR="$tmp/cache"
+    pkg="$tmp/rtool"
+    cp -R "$BATS_TEST_DIRNAME/fixtures/rtool" "$pkg"
+
+    # uses the default admin-mode R
+    run rig -q --admin tool install --from "$pkg" hello
+    echo "$output"
+    [[ "$status" -eq 0 ]]
+    run "$RIG_BINARY_DIR/hello"
+    echo "$output"
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "^Hello, world!"
+    echo "$output" | grep -q "^library: .*tools/r/rtool/.rvenv/lib"
+
+    # the installed tool is a copy owned by root, built in the user's cache
+    target="$(readlink "$RIG_BINARY_DIR/hello")"
+    [[ "$target" == "$RIG_TOOL_DIR/r/rtool/"* ]]
+    [[ "$(stat -c %u "$target")" -eq 0 ]]
+    [[ "$(stat -c %u "$RIG_TOOL_DIR/r/rtool/.rvenv/lib/rtool/DESCRIPTION")" -eq 0 ]]
+    # As root (e.g. on CI) rig is elevated already, and it builds the tool
+    # in place, without staging it in the cache and without sudo. So these
+    # checks only make sense for a regular user.
+    if [[ "$EUID" -ne 0 ]]; then
+        [[ -z "$(find "$RIG_CACHE_DIR" -user 0)" ]]
+        # the staged copy is gone
+        [[ -z "$(ls -A "$RIG_CACHE_DIR/tools/staging")" ]]
+        # nothing points to the staging directory
+        # (bats ignores the status of `! cmd`, hence the `|| false`)
+        ! grep -rq "tools/staging" "$RIG_TOOL_DIR/r/rtool" || false
+    fi
+
+    run rig -q --admin tool list
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "^rtool  *1[.]0[.]0 .*hello"
+
+    # installed already, upgrade has nothing to do
+    run rig --admin tool install --from "$pkg" hello
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "already installed"
+    run rig --admin tool upgrade rtool
+    echo "$output"
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "up to date"
+    if [[ "$EUID" -ne 0 ]]; then
+        [[ -z "$(ls -A "$RIG_CACHE_DIR/tools/staging")" ]]
+    fi
+
+    # --reinstall builds it again
+    run rig -q --admin tool install --reinstall --from "$pkg" hello
+    echo "$output"
+    [[ "$status" -eq 0 ]]
+    run "$RIG_BINARY_DIR/hello"
+    echo "$output" | grep -q "^Hello, world!"
+
+    # run uses the installed tool, without sudo
+    run rig -q --admin tool run --from rtool hello
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "^library: .*tools/r/rtool/"
+
+    run rig -q --admin tool uninstall rtool
+    [[ "$status" -eq 0 ]]
+    [[ ! -e "$RIG_BINARY_DIR/hello" ]]
+    [[ ! -e "$RIG_TOOL_DIR/r/rtool" ]]
+}

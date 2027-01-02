@@ -351,7 +351,7 @@ fn prepend_dir_to_path(dir: &str, current_path: &str) -> String {
     }
 }
 
-pub(super) fn add_user_bin_to_path() -> Result<(), Box<dyn Error>> {
+pub(crate) fn add_user_bin_to_path() -> Result<(), Box<dyn Error>> {
     let bin_dir = get_binary_dir()?;
 
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);

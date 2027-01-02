@@ -193,15 +193,34 @@ fn download(url: &str, path: &Path) -> Result<(), String> {
     // complete file into place is atomic, so the others never see a partial
     // download.
     let tmp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
-    let status = Command::new("curl")
-        .args(["-fsSL", "--retry", "3", "-o"])
-        .arg(&tmp)
-        .arg(url)
-        .status()
-        .map_err(|e| format!("cannot run curl to download {}: {}", url, e))?;
-    if !status.success() {
+    // curl's --retry only retries some errors, not e.g. a connection reset
+    // during the transfer (exit status 56), and --retry-all-errors needs a
+    // newer curl than some build containers have, so retry here as well.
+    const ATTEMPTS: u32 = 4;
+    let mut attempt = 1;
+    loop {
+        let status = Command::new("curl")
+            .args(["-fsSL", "--retry", "3", "-o"])
+            .arg(&tmp)
+            .arg(url)
+            .status()
+            .map_err(|e| format!("cannot run curl to download {}: {}", url, e))?;
+        if status.success() {
+            break;
+        }
         let _ = fs::remove_file(&tmp);
-        return Err(format!("downloading {} failed ({})", url, status));
+        if attempt >= ATTEMPTS {
+            return Err(format!(
+                "downloading {} failed after {} attempts ({})",
+                url, ATTEMPTS, status
+            ));
+        }
+        println!(
+            "cargo:warning=downloading {} failed ({}), retrying",
+            url, status
+        );
+        std::thread::sleep(std::time::Duration::from_secs(5 * attempt as u64));
+        attempt += 1;
     }
     fs::rename(&tmp, path).map_err(|e| e.to_string())
 }

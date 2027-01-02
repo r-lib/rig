@@ -23,14 +23,15 @@ configuration file takes precedence over rig's built-in default.
   Files\R\bin` and `%USERPROFILE%\.local\bin`.
 
 - `data-dir` (`RIG_DATA_DIR`): rig's data directory. It holds the R
-  installations (in `r`, unless `r-install-dir` is set) and on Linux the files
-  that the portable R builds share. On Windows it holds the Rtools
-  installations as well (in `rtools`, unless `rtools-install-dir` is set).
-  Defaults to `~/.local/share/rig` (`%APPDATA%\rig\data` on Windows) in user
-  mode. In admin mode there is no data directory by default: R goes into
-  the platform's system-wide location, and the shared files on Linux into
-  `/opt/rig`. On Windows this entry only applies in user mode. This is not
-  the directory of the configuration file, see `rig config config-file-path`.
+  installations (in `r`, unless `r-install-dir` is set), the tools of `rig tool`
+  (in `tools`, unless `tool-dir` is set) and on Linux the files that the
+  portable R builds share. On Windows it holds the Rtools installations as
+  well (in `rtools`, unless `rtools-install-dir` is set). Defaults to
+  `~/.local/share/rig` (`%APPDATA%\rig\data` on Windows) in user mode. In admin
+  mode there is no data directory by default: R goes into the platform's
+  system-wide location, and the shared files on Linux into `/opt/rig`. On
+  Windows this entry only applies in user mode. This is not the directory
+  of the configuration file, see `rig config config-file-path`.
 
 - `r-install-dir` (`RIG_R_INSTALL_DIR`): the root directory of the R
   installations, i.e. the directory that holds the directories of the
@@ -48,16 +49,22 @@ configuration file takes precedence over rig's built-in default.
   Rtools 4.5 goes into `C:\rtools45`) and to `rtools` in the data directory,
   i.e. `%APPDATA%\rig\data\rtools`, in user mode.
 
+- `tool-dir` (`RIG_TOOL_DIR`): the directory of the tools that [`rig tool`](tool.qmd)
+  installs. Defaults to `tools` in the data directory, i.e.
+  `~/.local/share/rig/tools` (`%APPDATA%\rig\data\tools` on Windows), in user
+  mode, and to `/opt/rig/tools` (`C:\Program Files\R\rig-tools` on Windows) in
+  admin mode.
+
 - `download-dir` (`RIG_DOWNLOAD_DIR`): the directory rig downloads the R (and
   on Windows the Rtools) installers into, before installing them. Defaults
   to `rig-<uid>` in the system temporary directory, e.g. `/tmp/rig-1000`, and
   to `rig` under `%TEMP%` on Windows. The user id is part of the default name
-  on purpose: in [admin mode](../admin-vs-user-mode.qmd) rig downloads as `root`, in user mode as you, and
-  a directory shared between them would only be writable by whoever created
-  it first. For the same reason rig refuses to use the default directory if
-  it is a symbolic link, or if it is owned by another user, or if other
-  users can write into it. A directory you configure here is created but
-  not checked.
+  on purpose: in [admin mode](../admin-vs-user-mode.qmd) rig downloads as `root`, in user mode as the
+  calling user, and a directory shared between them would only be writable
+  by whoever created it first. For the same reason rig refuses to use the
+  default directory if it is a symbolic link, or if it is owned by another
+  user, or if other users can write into it. A directory you configure here
+  is created but not checked.
 
 - `no-cache` (`RIG_NO_CACHE`): set it to `true` to stop rig from using its cache,
   the same as passing `--no-cache`. rig then neither reads nor writes cached

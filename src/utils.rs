@@ -690,11 +690,48 @@ pub fn get_rig_data_dir() -> Result<Option<String>, Box<dyn Error>> {
     Ok(Some(format!("{}\\rig\\data", appdata)))
 }
 
+/// The default directory of the tools in admin mode, next to the R
+/// installations.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub const ADMIN_TOOL_DIR: &str = "/opt/rig/tools";
+#[cfg(target_os = "windows")]
+pub const ADMIN_TOOL_DIR: &str = "C:\\Program Files\\R\\rig-tools";
+
+/// The directory of the tools that `rig tool install` installs, see
+/// `src/tool/`. `RIG_TOOL_DIR` and the `tool-dir` config key set it
+/// directly. Otherwise it is `tools` in the rig data directory in user mode,
+/// and [`ADMIN_TOOL_DIR`] in admin mode.
+pub fn get_tool_dir() -> Result<PathBuf, Box<dyn Error>> {
+    if let Ok(val) = std::env::var("RIG_TOOL_DIR") {
+        if !val.is_empty() {
+            return Ok(PathBuf::from(val));
+        }
+    }
+
+    if let Some(val) = crate::config::get_global_config_value("tool-dir")? {
+        if !val.is_empty() {
+            return Ok(PathBuf::from(val));
+        }
+    }
+
+    if get_mode()? == Mode::Admin {
+        return Ok(PathBuf::from(ADMIN_TOOL_DIR));
+    }
+
+    match get_rig_data_dir()? {
+        Some(dir) => Ok(Path::new(&dir).join("tools")),
+        None => bail!("Cannot find the rig data directory for the tools"),
+    }
+}
+
 /// The root directory for centralized `rig proj` package libraries, if
 /// configured. `None` means no override: each project's library stays at
 /// its default, in-project location.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn get_proj_library_root() -> Result<Option<String>, Box<dyn Error>> {
+    if IGNORE_PROJ_LIBRARY_ROOT.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
     if let Ok(val) = std::env::var("RIG_PROJ_LIBRARY_ROOT") {
         return Ok(Some(val.trim_end_matches('/').to_string()));
     }
@@ -711,6 +748,9 @@ pub fn get_proj_library_root() -> Result<Option<String>, Box<dyn Error>> {
 /// its default, in-project location.
 #[cfg(target_os = "windows")]
 pub fn get_proj_library_root() -> Result<Option<String>, Box<dyn Error>> {
+    if IGNORE_PROJ_LIBRARY_ROOT.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
     if let Ok(val) = std::env::var("RIG_PROJ_LIBRARY_ROOT") {
         return Ok(Some(val.trim_end_matches('\\').to_string()));
     }
@@ -956,6 +996,15 @@ fish_add_path --prepend --move \"$HOME/.local/bin\"
 // on macOS and Linux, the user PATH on Windows) alone. Set once from the
 // parsed arguments; the PATH is edited from helpers that take no arguments.
 static SKIP_PATH_SETUP: AtomicBool = AtomicBool::new(false);
+
+/// Set by `rig tool`: the library of an R package tool is always inside the
+/// tool's directory, so [`get_proj_library_root`] ignores
+/// `RIG_PROJ_LIBRARY_ROOT` and the `proj-library-root` config key then.
+static IGNORE_PROJ_LIBRARY_ROOT: AtomicBool = AtomicBool::new(false);
+
+pub fn ignore_proj_library_root() {
+    IGNORE_PROJ_LIBRARY_ROOT.store(true, Ordering::Relaxed);
+}
 
 pub fn set_skip_path_setup(skip: bool) {
     SKIP_PATH_SETUP.store(skip, Ordering::Relaxed);

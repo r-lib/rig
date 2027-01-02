@@ -38,11 +38,12 @@ enum CacheCategory {
     GitMirrors,
     UrlPkgs,
     Scripts,
+    Tools,
     Locks,
 }
 
 impl CacheCategory {
-    const ALL: [CacheCategory; 8] = [
+    const ALL: [CacheCategory; 9] = [
         CacheCategory::Built,
         CacheCategory::Packages,
         CacheCategory::Metadata,
@@ -50,6 +51,7 @@ impl CacheCategory {
         CacheCategory::GitMirrors,
         CacheCategory::UrlPkgs,
         CacheCategory::Scripts,
+        CacheCategory::Tools,
         CacheCategory::Locks,
     ];
 
@@ -62,6 +64,7 @@ impl CacheCategory {
             CacheCategory::GitMirrors => "Git mirrors",
             CacheCategory::UrlPkgs => "URL packages",
             CacheCategory::Scripts => "Script environments",
+            CacheCategory::Tools => "Tools",
             CacheCategory::Locks => "Lock files",
         }
     }
@@ -77,6 +80,7 @@ impl CacheCategory {
             CacheCategory::GitMirrors => "git-mirrors",
             CacheCategory::UrlPkgs => "url-pkgs",
             CacheCategory::Scripts => "scripts",
+            CacheCategory::Tools => "tools",
             CacheCategory::Locks => LOCKS_DIR,
         }
     }
@@ -92,6 +96,7 @@ fn classify_entry(name: &str) -> CacheCategory {
         "git-mirrors" => CacheCategory::GitMirrors,
         "url-pkgs" => CacheCategory::UrlPkgs,
         "scripts" => CacheCategory::Scripts,
+        "tools" => CacheCategory::Tools,
         LOCKS_DIR => CacheCategory::Locks,
         _ => CacheCategory::Metadata,
     }
@@ -202,6 +207,8 @@ struct CacheInfo {
     url_pkgs_count: u64,
     scripts_size: u64,
     scripts_count: u64,
+    tools_size: u64,
+    tools_count: u64,
     locks_size: u64,
     locks_count: u64,
     total_size: u64,
@@ -234,8 +241,10 @@ pub fn sc_cache_info(args: &ArgMatches) -> Result<(), Box<dyn Error>> {
             url_pkgs_count: totals[5].count,
             scripts_size: totals[6].size,
             scripts_count: totals[6].count,
-            locks_size: totals[7].size,
-            locks_count: totals[7].count,
+            tools_size: totals[7].size,
+            tools_count: totals[7].count,
+            locks_size: totals[8].size,
+            locks_count: totals[8].count,
             total_size: total.size,
             total_count: total.count,
         };
@@ -414,6 +423,7 @@ mod tests {
         assert_eq!(classify_entry("git-mirrors"), CacheCategory::GitMirrors);
         assert_eq!(classify_entry("url-pkgs"), CacheCategory::UrlPkgs);
         assert_eq!(classify_entry("scripts"), CacheCategory::Scripts);
+        assert_eq!(classify_entry("tools"), CacheCategory::Tools);
         assert_eq!(classify_entry("locks"), CacheCategory::Locks);
     }
 
