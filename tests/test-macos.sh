@@ -241,6 +241,27 @@ teardown() {
     fi
 }
 
+@test "add with arch suffix" {
+    if [[ "$(arch)" != "arm64" ]]; then
+        skip "needs an arm64 machine"
+    fi
+    run rig resolve 4.3-x86_64
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "x86_64[.]pkg"
+    # the suffix overrides --arch
+    run rig resolve --arch x86_64 4.3-arm64
+    [[ "$status" -eq 0 ]]
+    echo "$output" | grep -q "arm64[.]pkg"
+
+    run sudo rig add --without-pak 4.3 4.3-x86_64
+    [[ "$status" -eq 0 ]]
+    run rig ls
+    echo "$output" | grep -q "^[* ] 4.3-arm64"
+    echo "$output" | grep -q "^[* ] 4.3-x86_64"
+    run sudo rig rm 4.3-arm64 4.3-x86_64
+    [[ "$status" -eq 0 ]]
+}
+
 @test "default" {
     run rig default
     [[ "$status" -eq 0 ]]

@@ -15,6 +15,7 @@ use lazy_static::lazy_static;
 #[macro_use]
 mod macros;
 
+mod add_many;
 mod alias;
 mod args;
 mod auth;

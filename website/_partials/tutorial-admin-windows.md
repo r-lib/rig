@@ -14,8 +14,9 @@ sets R up to use a user package library, creates the quick links, and (if this
 is your first R version) makes it the default.
 
 On arm64 Windows rig installs arm64 R builds by default. Use the
-`--arch x86_64` flag to install an x86_64 R build. You can mix x86_64 and
-arm64 builds of R and Rtools.
+`--arch x86_64` flag or an `-x86_64` suffix to install an x86_64 R build, e.g.
+`rig add release release-x86_64` installs both. You can mix x86_64 and arm64
+builds of R and Rtools.
 
 ### 2. See what you have
 

@@ -26,7 +26,7 @@ use crate::output::OUTPUT;
 use crate::platform::*;
 use crate::repos::*;
 use crate::resolve::{
-    get_resolve_for, is_pinned_version_string, resolve_versions, validate_version_arg,
+    get_resolve_for_spec, is_pinned_version_string, resolve_versions, validate_version_arg,
 };
 use crate::run::*;
 use crate::utils::*;
@@ -269,35 +269,30 @@ pub fn maybe_expand_portable(platform: &str) -> Result<String, Box<dyn Error>> {
 }
 
 pub fn sc_add(args: &ArgMatches) -> Result<Option<AddResult>, Box<dyn Error>> {
-    if args.value_source("arch") == Some(clap::parser::ValueSource::CommandLine) {
-        bail!("`--arch` is not supported on Linux");
-    }
-
     let str: &String = args.get_one("str").unwrap();
-    validate_version_arg(str)?;
+    crate::add_many::add_one(args, str)
+}
 
-    let mode = get_mode()?;
-    let alias = get_alias(args);
-    let reinstall = args.get_flag("reinstall");
-    crate::utils::set_skip_path_setup(args.get_flag("without-path"));
-    // `devel`/`next` are rebuilt daily under the same version number, so
-    // they are reinstalled, unless the installer's ETag says that the
-    // installed build is the current one. Everything else only matches an
-    // installed released version, never a devel/next build of the same
-    // version.
-    let rolling = str == "devel" || str == "next";
-    let check_existing = !reinstall && !rolling;
+/// One R version that `rig add` is going to install, see [`add_prepare`].
+pub struct PendingAdd {
+    /// The version as requested, e.g. `release` or `4.5`.
+    pub spec: String,
+    /// URL of the installer. Requests with the same URL install the same R.
+    pub url: String,
+    /// Aliases to add, e.g. `release`.
+    pub aliases: Vec<String>,
+    rolling: bool,
+    etag: Option<String>,
+    install_platform: String,
+    version: Rversion,
+    target: PathBuf,
+    /// Whether this is a portable build, known after [`add_unpack`].
+    portable: bool,
+}
 
-    // Fast path: a fully pinned version's exact version number is already
-    // known without resolving anything over the network (and, since pinned
-    // versions never get an alias, without escalating privileges either).
-    if check_existing && is_pinned_version_string(str) {
-        if let Some(name) = find_installed_by_version(str, None)? {
-            return report_already_installed(&name, alias);
-        }
-    }
-
-    if mode == Mode::Admin {
+/// Escalate privileges once, before installing R versions.
+pub fn add_begin() -> Result<(), Box<dyn Error>> {
+    if get_mode()? == Mode::Admin {
         escalate("adding new R versions")?;
     }
 
@@ -307,10 +302,55 @@ pub fn sc_add(args: &ArgMatches) -> Result<Option<AddResult>, Box<dyn Error>> {
         println!("{}", uid);
     }
 
+    Ok(())
+}
+
+/// Fast path: a fully pinned version's exact version number is already
+/// known without resolving anything over the network (and, since pinned
+/// versions never get an alias, without escalating privileges either).
+pub fn add_check_pinned(
+    args: &ArgMatches,
+    spec: &str,
+) -> Result<Option<AlreadyInstalled>, Box<dyn Error>> {
+    if args.value_source("arch") == Some(clap::parser::ValueSource::CommandLine) {
+        bail!("`--arch` is not supported on Linux");
+    }
+    let rolling = spec == "devel" || spec == "next";
+    if args.get_flag("reinstall") || rolling || !is_pinned_version_string(spec) {
+        return Ok(None);
+    }
+    Ok(
+        find_installed_by_version(spec, None)?.map(|name| AlreadyInstalled {
+            name,
+            alias: alias_for_spec(spec),
+        }),
+    )
+}
+
+/// Resolve `spec` and decide whether it needs to be installed. Does not
+/// change anything on the system, so it can run in parallel.
+pub fn add_prepare(args: &ArgMatches, spec: &str) -> Result<AddPlan<PendingAdd>, Box<dyn Error>> {
+    validate_version_arg(spec)?;
+    crate::utils::set_skip_path_setup(args.get_flag("without-path"));
+    if let Some(inst) = add_check_pinned(args, spec)? {
+        return Ok(AddPlan::Installed(inst));
+    }
+
+    let mode = get_mode()?;
+    let alias = alias_for_spec(spec);
+    let reinstall = args.get_flag("reinstall");
+    // `devel`/`next` are rebuilt daily under the same version number, so
+    // they are reinstalled, unless the installer's ETag says that the
+    // installed build is the current one. Everything else only matches an
+    // installed released version, never a devel/next build of the same
+    // version.
+    let rolling = spec == "devel" || spec == "next";
+    let check_existing = !reinstall && !rolling;
+
     // Decide which build to install.
     let platform = get_platform(args)?;
     let mut install_platform = platform.clone();
-    let version = match get_resolve_for(args, &platform) {
+    let version = match get_resolve_for_spec(args, spec, &platform) {
         Ok(v) => v,
         Err(e) => {
             if mode == Mode::Admin
@@ -324,7 +364,7 @@ pub fn sc_add(args: &ArgMatches) -> Result<Option<AddResult>, Box<dyn Error>> {
                     platform, portable
                 ));
                 install_platform = portable.clone();
-                get_resolve_for(args, &portable)?
+                get_resolve_for_spec(args, spec, &portable)?
             } else {
                 return Err(e);
             }
@@ -338,7 +378,7 @@ pub fn sc_add(args: &ArgMatches) -> Result<Option<AddResult>, Box<dyn Error>> {
     if check_existing {
         if let Some(ref v) = ver {
             if let Some(name) = find_installed_by_version(v, None)? {
-                return report_already_installed(&name, alias);
+                return Ok(AddPlan::Installed(AlreadyInstalled { name, alias }));
             }
         }
     }
@@ -358,35 +398,71 @@ pub fn sc_add(args: &ArgMatches) -> Result<Option<AddResult>, Box<dyn Error>> {
     let etag = if rolling { get_etag_(&url) } else { None };
     if rolling && !reinstall && etag.is_some() {
         if let Some(ref v) = ver {
-            if let Some(name) = find_installed_by_version(v, Some(str))? {
+            if let Some(name) = find_installed_by_version(v, Some(spec))? {
                 if installed_etag_matches(&name, etag.as_deref()) {
-                    debug!("The R-{} installer at {} has not changed", str, url);
-                    return report_already_installed(&name, alias);
+                    debug!("The R-{} installer at {} has not changed", spec, url);
+                    return Ok(AddPlan::Installed(AlreadyInstalled { name, alias }));
                 }
             }
         }
     }
 
     let filename = installer_file_name(&url);
-    let tmp_dir = ensure_download_dir()?;
-    let target = tmp_dir.join(filename);
-    download_installer(&url, &target, etag.as_deref())?;
+    let target = ensure_download_dir()?.join(filename);
 
-    let portable = is_portable_archive(&target);
-    let dirname = if portable {
-        safe_user_install(&target, &version, &install_platform)?
+    Ok(AddPlan::Install(PendingAdd {
+        spec: spec.to_string(),
+        url,
+        aliases: alias.into_iter().collect(),
+        rolling,
+        etag,
+        install_platform,
+        version,
+        target,
+        portable: false,
+    }))
+}
+
+/// Download the installer. Can run in parallel.
+pub fn add_download(p: &PendingAdd) -> Result<(), Box<dyn Error>> {
+    download_installer(&p.url, &p.target, p.etag.as_deref())
+}
+
+/// Whether [`add_unpack`] can run for several versions at the same time.
+/// In admin mode the distro's package manager holds a lock.
+pub fn add_unpack_parallel() -> Result<bool, Box<dyn Error>> {
+    Ok(get_mode()? == Mode::User)
+}
+
+/// Install R from the downloaded installer, without changing the default
+/// version or the links. Returns the name of the new installation.
+pub fn add_unpack(_args: &ArgMatches, p: &mut PendingAdd) -> Result<String, Box<dyn Error>> {
+    p.portable = is_portable_archive(&p.target);
+    let dirname = if p.portable {
+        safe_user_install(&p.target, &p.version, &p.install_platform)?
     } else {
         // Re-parse the already-resolved platform (honors `--platform`, then
         // `RIG_PLATFORM`, then auto-detection) rather than re-detecting from
         // scratch, so `--platform` overrides also pick the right package tool.
-        let platform = parse_platform_string(&install_platform)?;
-        add_package(target.as_os_str(), &platform)?
+        let platform = parse_platform_string(&p.install_platform)?;
+        add_package(p.target.as_os_str(), &platform)?
     };
-    if rolling {
-        record_installed_etag(&dirname, etag.as_deref());
-    }
+    crate::cache::remove_download_if_no_cache(&p.target);
+    Ok(dirname)
+}
 
-    crate::cache::remove_download_if_no_cache(&target);
+/// Set up a newly installed R version: default, links, aliases,
+/// repositories, pak. Changes shared state, so it runs for one version at a
+/// time.
+pub fn add_finish(
+    args: &ArgMatches,
+    p: &PendingAdd,
+    dirname: &str,
+) -> Result<AddResult, Box<dyn Error>> {
+    let mode = get_mode()?;
+    if p.rolling {
+        record_installed_etag(dirname, p.etag.as_deref());
+    }
 
     if !args.get_flag("no-default") {
         set_default_if_none(dirname.to_string())?;
@@ -406,26 +482,26 @@ pub fn sc_add(args: &ArgMatches) -> Result<Option<AddResult>, Box<dyn Error>> {
         }
     }
 
-    if portable {
+    if p.portable {
         check_usr_bin_which();
-        if let Err(e) = setup_user_cert(&dirname.to_string(), false) {
+        if let Err(e) = setup_user_cert(dirname, false) {
             OUTPUT.warn(&format!("Could not set up CA certificate bundle: {}", e));
         }
         // Unlike the CA bundle this is fatal: the portable builds bundle
         // libfontconfig but no fontconfig configuration and no fonts, so
         // without this R crashes on the first plot on a minimal system.
-        setup_user_fonts(&dirname.to_string(), !args.get_flag("without-fonts"), false)?;
+        setup_user_fonts(dirname, !args.get_flag("without-fonts"), false)?;
     }
 
-    library_update_rprofile(&dirname.to_string())?;
+    library_update_rprofile(dirname)?;
     // The `SED = /usr/bin/sed` fixup only matters for distro-compiled R.
-    if mode == Mode::Admin && !portable {
-        check_usr_bin_sed(&dirname.to_string())?;
+    if mode == Mode::Admin && !p.portable {
+        check_usr_bin_sed(dirname)?;
     }
     sc_system_make_links()?;
-    if let Some(alias) = alias {
-        add_alias(&dirname, &alias)?
-    };
+    for alias in &p.aliases {
+        add_alias(dirname, alias)?
+    }
 
     let setup = interpret_repos_args(args, true);
     repos_setup(Some(vec![dirname.to_string()]), setup)?;
@@ -445,10 +521,10 @@ pub fn sc_add(args: &ArgMatches) -> Result<Option<AddResult>, Box<dyn Error>> {
         )?;
     }
 
-    Ok(Some(AddResult {
+    Ok(AddResult {
         name: dirname.to_string(),
         new_install: true,
-    }))
+    })
 }
 
 fn select_linux_tools(platform: &OsVersion) -> Result<LinuxTools, Box<dyn Error>> {

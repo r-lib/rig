@@ -1,5 +1,16 @@
 # rig 0.12.2-dev (development version)
 
+* `rig add` now takes several R versions, e.g. `rig add 4.5 release devel`.
+  Requests that mean the same R version are installed once, and versions
+  that are already installed are skipped. The downloads run in parallel,
+  and in user mode on macOS and Linux the installations too. With `--json`
+  it prints an array if you add several versions.
+
+* `rig add` and `rig resolve` now accept an architecture suffix on macOS and
+  Windows: `-x86_64`, `-arm64` or `-aarch64`. E.g. on an arm64 machine
+  `rig add release release-x86_64` installs both builds of the latest R
+  release.
+
 * New `rig tool` command to install, upgrade and run the command line apps
   of R packages. `rig tool` also handles external tools often needed for R
   development: `bin:air`, `bin:checkbashisms`, `bin:ghostscript`,
